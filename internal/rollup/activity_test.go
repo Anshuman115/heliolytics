@@ -5,13 +5,13 @@ import (
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/activity"
-	"github.com/Anshuman115/heliolytics/internal/store"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
-func minuteRows(from, count int) []store.ActivityMinute {
-	out := make([]store.ActivityMinute, 0, count)
+func minuteRows(from, count int) []activity.Minute {
+	out := make([]activity.Minute, 0, count)
 	for i := range count {
-		out = append(out, store.ActivityMinute{At: at(1, from+i), Steps: 100})
+		out = append(out, activity.Minute{At: at(1, from+i), Steps: 100})
 	}
 	return out
 }
@@ -19,13 +19,13 @@ func minuteRows(from, count int) []store.ActivityMinute {
 func TestActivityBoundariesMatchDetectorResets(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
-		rows        []store.ActivityMinute
-		workouts    []store.WorkoutInterval
+		rows        []activity.Minute
+		workouts    []health.InstantInterval
 		left, right int
 		reset       bool
 	}{
 		{"missing", append(minuteRows(0, 2), minuteRows(3, 3)...), nil, 3, 2, true},
-		{"workout", minuteRows(0, 6), []store.WorkoutInterval{{Start: at(1, 2).Add(30 * time.Second), End: at(1, 4)}}, 4, 2, true},
+		{"workout", minuteRows(0, 6), []health.InstantInterval{{From: at(1, 2).Add(30 * time.Second), To: at(1, 4)}}, 4, 2, true},
 		{"movement", minuteRows(0, 6), nil, 0, 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -96,10 +96,10 @@ func TestActivityIdleResetCarriesAcrossChunkEdges(t *testing.T) {
 }
 
 func TestIntervalBoundsAndMerge(t *testing.T) {
-	a := store.InstantInterval{From: at(1, 0), To: at(1, 30)}
-	b := store.InstantInterval{From: at(1, 20), To: at(1, 40)}
-	c := store.InstantInterval{From: at(3, 0), To: at(3, 10)}
-	merged := mergeIntIntervals([]store.InstantInterval{c, a, b})
+	a := health.InstantInterval{From: at(1, 0), To: at(1, 30)}
+	b := health.InstantInterval{From: at(1, 20), To: at(1, 40)}
+	c := health.InstantInterval{From: at(3, 0), To: at(3, 10)}
+	merged := mergeIntIntervals([]health.InstantInterval{c, a, b})
 	if len(merged) != 2 {
 		t.Fatalf("merged = %d spans, want 2", len(merged))
 	}
@@ -113,7 +113,7 @@ func TestIntervalBoundsAndMerge(t *testing.T) {
 	if _, _, ok := intervalBounds(nil); ok {
 		t.Fatal("empty intervals must report false")
 	}
-	if _, _, ok := intervalBounds([]store.InstantInterval{{From: at(1, 0), To: at(1, 0)}}); ok {
+	if _, _, ok := intervalBounds([]health.InstantInterval{{From: at(1, 0), To: at(1, 0)}}); ok {
 		t.Fatal("an empty interval must report false")
 	}
 }

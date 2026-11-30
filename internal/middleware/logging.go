@@ -8,6 +8,29 @@ import (
 	"time"
 )
 
+// Reasons recorded on Outcome and written to the access log.
+const (
+	ReasonAuthMalformed    = "auth_malformed"
+	ReasonAuthMissing      = "auth_missing"
+	ReasonAuthReplay       = "auth_replay"
+	ReasonAuthSignature    = "auth_signature"
+	ReasonAuthTime         = "auth_time"
+	ReasonAuthUnknownKey   = "auth_unknown_key"
+	ReasonBodyBusy         = "body_busy"
+	ReasonBodyHash         = "body_hash"
+	ReasonBodyInvalid      = "body_invalid"
+	ReasonForbiddenWrite   = "forbidden_write"
+	ReasonInternal         = "internal"
+	ReasonMethodNotAllowed = "method_not_allowed"
+	ReasonNonceError       = "nonce_error"
+	ReasonNotFound         = "not_found"
+	ReasonPanic            = "panic"
+	ReasonProxyHeader      = "proxy_header"
+	ReasonRateLimitedIP    = "rate_limited_ip"
+	ReasonRateLimitedKey   = "rate_limited_key"
+	ReasonRequestTimeout   = "request_timeout"
+)
+
 type Outcome struct {
 	mu     sync.Mutex
 	route  string
@@ -40,10 +63,18 @@ func (o *Outcome) SetClient(client string) {
 	o.mu.Unlock()
 }
 
+// snapshot returns route, kid, reason and client, with "-" for unset fields.
 func (o *Outcome) snapshot() (route, kid, reason, client string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.route, o.kid, o.reason, o.client
+	return orDash(o.route), orDash(o.kid), orDash(o.reason), orDash(o.client)
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
 }
 
 type outcomeKey struct{}
@@ -78,18 +109,6 @@ func RequestLog(logger *log.Logger) func(http.Handler) http.Handler {
 				status = http.StatusOK
 			}
 			route, kid, reason, client := outcome.snapshot()
-			if route == "" {
-				route = "-"
-			}
-			if kid == "" {
-				kid = "-"
-			}
-			if reason == "" {
-				reason = "-"
-			}
-			if client == "" {
-				client = "-"
-			}
 			logger.Printf(
 				"access method=%s route=%s status=%d bytes=%d duration=%s client=%s kid=%s reason=%s",
 				r.Method, route, status, bytes, time.Since(start).Round(time.Microsecond), client, kid, reason,

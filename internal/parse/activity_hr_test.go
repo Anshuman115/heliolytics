@@ -4,10 +4,12 @@ import (
 	"encoding/binary"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func activityCatalog(roundStart string) Catalog {
-	return Catalog{Chunked: []CatalogEntry{{Code: typeActivity, RoundStart: roundStart}}}
+	return Catalog{Chunked: []catalogEntry{{Code: health.TypeActivity, RoundStart: roundStart}}}
 }
 
 func activityMinute(steps, bpm byte) []byte {
@@ -17,25 +19,25 @@ func activityMinute(steps, bpm byte) []byte {
 func TestActivityHeartRateMatchesZepp(t *testing.T) {
 	catalog := loadFixtureCatalog(t)
 	window := loadFixtureWindow(t)
-	batch, err := ParseBlobs(catalog, map[string][]byte{typeActivity: fixtureBytes(t, typeActivity)}, window)
+	batch, err := ParseBlobs(catalog, map[string][]byte{health.TypeActivity: fixtureBytes(t, health.TypeActivity)}, window)
 	if err != nil {
 		t.Fatalf("parse 0x01: %v", err)
 	}
 	zepp := zeppSeries(t, "heartrate-auto.csv")
-	if len(batch.HeartRate) != len(zepp) {
-		t.Fatalf("0x01 HR rows = %d, Zepp rows = %d", len(batch.HeartRate), len(zepp))
+	if len(batch.Observations.HeartRate) != len(zepp) {
+		t.Fatalf("0x01 HR rows = %d, Zepp rows = %d", len(batch.Observations.HeartRate), len(zepp))
 	}
-	for _, row := range batch.HeartRate {
-		if row.Source != typeActivity {
+	for _, row := range batch.Observations.HeartRate {
+		if row.Source != health.TypeActivity {
 			t.Fatalf("unexpected HR source %q", row.Source)
 		}
-		want, ok := zepp[row.SampledAt.Unix()]
+		want, ok := zepp[row.At.Unix()]
 		if !ok {
-			t.Errorf("HR minute %s is absent from the Zepp export", formatFixtureTime(row.SampledAt))
+			t.Errorf("HR minute %s is absent from the Zepp export", formatFixtureTime(row.At))
 			continue
 		}
 		if row.BPM != want {
-			t.Errorf("HR minute %s = %d, Zepp %d", formatFixtureTime(row.SampledAt), row.BPM, want)
+			t.Errorf("HR minute %s = %d, Zepp %d", formatFixtureTime(row.At), row.BPM, want)
 		}
 	}
 }
@@ -50,23 +52,23 @@ func TestHeartRateSourceCollisionKeepsBothRows(t *testing.T) {
 	frame[8] = 120
 
 	batch, err := ParseBlobs(catalog, map[string][]byte{
-		typeActivity:     activityMinute(5, 60),
-		typeContinuousHR: frame,
+		health.TypeActivity:     activityMinute(5, 60),
+		health.TypeContinuousHR: frame,
 	}, Window{StartedAt: at.Add(-30 * time.Minute), EndedAt: at})
 	if err != nil {
 		t.Fatalf("parse blobs: %v", err)
 	}
-	if len(batch.HeartRate) != 2 {
-		t.Fatalf("HR rows = %d, want both sources at one instant", len(batch.HeartRate))
+	if len(batch.Observations.HeartRate) != 2 {
+		t.Fatalf("HR rows = %d, want both sources at one instant", len(batch.Observations.HeartRate))
 	}
 	bySource := map[string]int{}
-	for _, row := range batch.HeartRate {
-		if !row.SampledAt.Equal(at) {
-			t.Errorf("HR row at %s, want %s", formatFixtureTime(row.SampledAt), formatFixtureTime(at))
+	for _, row := range batch.Observations.HeartRate {
+		if !row.At.Equal(at) {
+			t.Errorf("HR row at %s, want %s", formatFixtureTime(row.At), formatFixtureTime(at))
 		}
 		bySource[row.Source] = row.BPM
 	}
-	if bySource[typeActivity] != 60 || bySource[typeContinuousHR] != 120 {
+	if bySource[health.TypeActivity] != 60 || bySource[health.TypeContinuousHR] != 120 {
 		t.Fatalf("HR by source = %v, want 0x01=60 and 0x46=120", bySource)
 	}
 }
@@ -77,27 +79,27 @@ func TestZeroStepVersusAbsentReading(t *testing.T) {
 	raw = append(raw, activityMinute(7, 0xFF)...)
 	catalog := activityCatalog("2026-07-26T05:30:00")
 
-	batch, err := ParseBlobs(catalog, map[string][]byte{typeActivity: raw}, catalogWindow())
+	batch, err := ParseBlobs(catalog, map[string][]byte{health.TypeActivity: raw}, catalogWindow())
 	if err != nil {
 		t.Fatalf("parse blobs: %v", err)
 	}
-	if len(batch.Steps) != 2 {
-		t.Fatalf("step rows = %d, want the known zero and the step of 7", len(batch.Steps))
+	if len(batch.Observations.Steps) != 2 {
+		t.Fatalf("step rows = %d, want the known zero and the step of 7", len(batch.Observations.Steps))
 	}
-	if batch.Steps[0].Steps != 0 || !batch.Steps[0].SampledAt.Equal(base) {
-		t.Errorf("first step row = %+v, want a known zero at %s", batch.Steps[0], formatFixtureTime(base))
+	if batch.Observations.Steps[0].Steps != 0 || !batch.Observations.Steps[0].At.Equal(base) {
+		t.Errorf("first step row = %+v, want a known zero at %s", batch.Observations.Steps[0], formatFixtureTime(base))
 	}
-	if batch.Steps[1].Steps != 7 || !batch.Steps[1].SampledAt.Equal(base.Add(2*time.Minute)) {
-		t.Errorf("second step row = %+v, want 7 at +2m", batch.Steps[1])
+	if batch.Observations.Steps[1].Steps != 7 || !batch.Observations.Steps[1].At.Equal(base.Add(2*time.Minute)) {
+		t.Errorf("second step row = %+v, want 7 at +2m", batch.Observations.Steps[1])
 	}
-	if len(batch.HeartRate) != 2 {
-		t.Fatalf("HR rows = %d, want the two 70 readings", len(batch.HeartRate))
+	if len(batch.Observations.HeartRate) != 2 {
+		t.Fatalf("HR rows = %d, want the two 70 readings", len(batch.Observations.HeartRate))
 	}
-	if !batch.HeartRate[1].SampledAt.Equal(base.Add(time.Minute)) {
+	if !batch.Observations.HeartRate[1].At.Equal(base.Add(time.Minute)) {
 		t.Errorf("second HR row = %s, want %s",
-			formatFixtureTime(batch.HeartRate[1].SampledAt), formatFixtureTime(base.Add(time.Minute)))
+			formatFixtureTime(batch.Observations.HeartRate[1].At), formatFixtureTime(base.Add(time.Minute)))
 	}
-	if result := batch.Types[typeActivity]; result.Dropped != 2 {
+	if result := batch.Types[health.TypeActivity]; result.Dropped != 2 {
 		t.Errorf("dropped = %d, want one step and one HR sentinel", result.Dropped)
 	}
 }

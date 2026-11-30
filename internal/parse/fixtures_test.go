@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 const (
@@ -19,7 +21,7 @@ const (
 )
 
 func istLocation() *time.Location {
-	return time.FixedZone("IST", int(istOffsetSec))
+	return health.IST
 }
 
 func mustReadFixture(t testing.TB, name ...string) []byte {
@@ -84,7 +86,7 @@ func loadFixtureWindow(t testing.TB) Window {
 
 func loadFixtureCatalog(t testing.TB) Catalog {
 	t.Helper()
-	catalog, err := ParseCatalog(mustReadFixture(t, "catalog.json"))
+	catalog, err := ParseCatalog(mustReadFixture(t, "catalog.json"), "fixture-dumpp-2026-06-22")
 	if err != nil {
 		t.Fatalf("decode catalog.json: %v", err)
 	}
@@ -340,9 +342,9 @@ func segmentCatalog(code string, offsets []int) Catalog {
 	if len(offsets) == 0 {
 		return Catalog{}
 	}
-	segments := make([]RoundSegment, len(offsets))
+	segments := make([]roundSegment, len(offsets))
 	for i, offset := range offsets {
-		segments[i] = RoundSegment{ByteOffset: offset}
+		segments[i] = roundSegment{ByteOffset: offset}
 	}
-	return Catalog{Chunked: []CatalogEntry{{Code: code, RoundSegments: segments}}}
+	return Catalog{Chunked: []catalogEntry{{Code: code, RoundSegments: segments}}}
 }

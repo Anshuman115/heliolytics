@@ -57,7 +57,7 @@ func (h *metricsHandler) days(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.st.ListDays(r.Context(), from, to)
 	if err != nil {
-		writeStoreFailure(w, "days", err)
+		writeStoreFailure(w, "days", err, "")
 		return
 	}
 	out := make([]dayMetric, 0, len(rows))

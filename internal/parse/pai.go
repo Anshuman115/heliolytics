@@ -3,7 +3,9 @@ package parse
 import (
 	"encoding/binary"
 	"math"
-	"sort"
+	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 const (
@@ -12,70 +14,53 @@ const (
 	paiEpochAt    = 1
 	paiTimezoneAt = 5
 	paiScoreAt    = 59
-	paiMaxScore   = 1000.0
 )
 
 // parsePAI decodes 102-byte records that start with the 0x05 marker. The score
 // is the float32 total at marker+59, never a byte read from the exponent.
-func parsePAI(raw []byte, window Window) ([]PAIRow, TypeResult, error) {
-	offsets, trailing, err := fixedRecords(typePAI, raw, paiStride)
+func parsePAI(raw []byte, window Window) ([]health.PAIScore, TypeResult, error) {
+	offsets, trailing, err := fixedRecords(health.TypePAI, raw, paiStride)
 	if err != nil {
 		return nil, TypeResult{}, err
 	}
-	byDay := make(map[string]PAIRow, len(offsets))
+	byDay := make(map[int64]health.PAIScore, len(offsets))
 	dropped := 0
 	for _, off := range offsets {
 		if raw[off] != paiMarker {
-			return nil, TypeResult{}, newError(ErrCodeInvalidFraming, typePAI, off,
+			return nil, TypeResult{}, newError(ErrCodeInvalidFraming, health.TypePAI, off,
 				"record does not start with the 0x05 marker")
 		}
 		if raw[off+paiTimezoneAt] != istTimezoneQuarter {
-			return nil, TypeResult{}, timezoneError(typePAI, off+paiTimezoneAt, raw[off+paiTimezoneAt])
+			return nil, TypeResult{}, timezoneError(health.TypePAI, off+paiTimezoneAt, raw[off+paiTimezoneAt])
 		}
 		epoch := int64(binary.LittleEndian.Uint32(raw[off+paiEpochAt:]))
 		score, ok := paiScore(raw[off : off+paiStride])
-		at := EpochUTC(epoch)
+		at := epochUTC(epoch)
 		if !ok || !window.contains(at) {
 			dropped++
 			continue
 		}
-		row := PAIRow{SampledAt: at, DayKey: IstDayKey(epoch), Score: score}
-		previous, exists := byDay[row.DayKey]
+		row := health.PAIScore{SampledAt: at, DayKey: health.DayOf(at), Score: score}
+		dayKey := row.DayKey.Unix()
+		previous, exists := byDay[dayKey]
 		if !exists || !row.SampledAt.Before(previous.SampledAt) {
-			byDay[row.DayKey] = row
+			byDay[dayKey] = row
 		}
 	}
-	out := make([]PAIRow, 0, len(byDay))
-	for _, row := range byDay {
-		out = append(out, row)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].DayKey != out[j].DayKey {
-			return out[i].DayKey < out[j].DayKey
+	out := sortedValues(byDay, func(a, b health.PAIScore) bool {
+		if !a.DayKey.Equal(b.DayKey) {
+			return a.DayKey.Before(b.DayKey)
 		}
-		return out[i].SampledAt.Before(out[j].SampledAt)
+		return a.SampledAt.Before(b.SampledAt)
 	})
-	result := TypeResult{
-		Status:        statusFor(trailing),
-		Rows:          len(out),
-		Dropped:       dropped,
-		TrailingBytes: trailing,
-	}
-	if trailing > 0 {
-		result.Warnings = append(result.Warnings, Warning{
-			Code: "trailing_fragment", ByteOffset: len(raw) - trailing, Count: trailing,
-		})
-	}
-	for i := range out {
-		result.ProcessedThrough = maxTime(result.ProcessedThrough, out[i].SampledAt)
-	}
-	return out, result, nil
+	through := latest(out, func(r health.PAIScore) time.Time { return r.SampledAt })
+	return out, newResult(len(raw), trailing, len(out), dropped, through), nil
 }
 
 func paiScore(record []byte) (int, bool) {
 	value := math.Float32frombits(binary.LittleEndian.Uint32(record[paiScoreAt:]))
 	total := float64(value)
-	if math.IsNaN(total) || math.IsInf(total, 0) || total < 0 || total > paiMaxScore {
+	if math.IsNaN(total) || math.IsInf(total, 0) || total < 0 || total > health.MaxPAIScore {
 		return 0, false
 	}
 	return int(math.Round(total)), true

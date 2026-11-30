@@ -1,10 +1,7 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
-	"log"
 	"math"
 	"net/http"
 	"strconv"
@@ -12,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
@@ -77,7 +75,7 @@ func (h *profileHandler) put(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.update(r.Context(), profile); err != nil {
-		writeProfileError(w, err)
+		writeStoreFailure(w, "profile", err, middleware.CodeInvalidProfile)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -95,11 +93,11 @@ func (h *profileHandler) validate(payload *profilePayload) (*store.Profile, *mid
 		profile.Name = &name
 	}
 	if payload.birthDate != nil {
-		birthDate, err := parseDay(*payload.birthDate)
+		birthDate, err := health.ParseDay(*payload.birthDate)
 		if err != nil {
 			return nil, invalid
 		}
-		if !birthDate.After(store.Day(1900, time.January, 1)) || birthDate.After(istToday(h.now())) {
+		if !birthDate.After(health.Day(1900, time.January, 1)) || birthDate.After(health.DayOf(h.now())) {
 			return nil, invalid
 		}
 		profile.BirthDate = &birthDate
@@ -146,17 +144,4 @@ func hasControl(value string) bool {
 		}
 	}
 	return false
-}
-
-func writeProfileError(w http.ResponseWriter, err error) {
-	var invalidRow *store.InvalidRowError
-	switch {
-	case errors.As(err, &invalidRow):
-		middleware.WriteCode(w, http.StatusUnprocessableEntity, middleware.CodeInvalidProfile)
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		middleware.WriteCode(w, http.StatusServiceUnavailable, middleware.CodeRequestTimeout)
-	default:
-		log.Printf("profile update failed: %v", err)
-		middleware.WriteCode(w, http.StatusInternalServerError, middleware.CodeInternal)
-	}
 }

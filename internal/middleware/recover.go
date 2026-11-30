@@ -25,20 +25,11 @@ func Recover(logger *log.Logger) func(http.Handler) http.Handler {
 					panic(recovered)
 				}
 				route, kid, _, client := outcome.snapshot()
-				if route == "" {
-					route = "-"
-				}
-				if kid == "" {
-					kid = "-"
-				}
-				if client == "" {
-					client = "-"
-				}
 				logger.Printf(
 					"panic method=%s route=%s client=%s kid=%s value=%v\n%s",
 					r.Method, route, client, kid, recovered, debug.Stack(),
 				)
-				outcome.SetReason("panic")
+				outcome.SetReason(ReasonPanic)
 				if tracked.HeaderWritten() || HeaderWritten(w) {
 					panic(http.ErrAbortHandler)
 				}

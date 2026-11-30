@@ -2,10 +2,15 @@ package store
 
 import (
 	"encoding/json"
+	"regexp"
 	"time"
 )
 
-func validateSessionMeta(m SessionMeta) error {
+var macPattern = regexp.MustCompile(`^[0-9A-F]{2}(:[0-9A-F]{2}){5}$`)
+
+// Validate applies the session envelope domain rules shared by the API
+// boundary and persistence.
+func (m SessionMeta) Validate() error {
 	if len(m.ID) == 0 || len(m.ID) > 64 {
 		return invalidRow("sync_sessions", "session_id must be 1 to 64 characters")
 	}
@@ -14,8 +19,8 @@ func validateSessionMeta(m SessionMeta) error {
 			return invalidRow("sync_sessions", "session_id must be printable ASCII")
 		}
 	}
-	if m.DeviceMAC == "" {
-		return invalidRow("sync_sessions", "device_mac required")
+	if !macPattern.MatchString(m.DeviceMAC) {
+		return invalidRow("sync_sessions", "device_mac invalid")
 	}
 	if m.StartedAt.IsZero() {
 		return invalidRow("sync_sessions", "started_at required")

@@ -1,6 +1,6 @@
 package rollup
 
-import "github.com/Anshuman115/heliolytics/internal/store"
+import "github.com/Anshuman115/heliolytics/internal/health"
 
 const (
 	hrvSamplesPerNight  = 60
@@ -8,7 +8,7 @@ const (
 	spo2SamplesMinimum  = 3
 )
 
-func meanNightHRV(rows []store.HRVSample, w []span) *float64 {
+func meanNightHRV(rows []health.HRVSample, w []span) *float64 {
 	total := totalMinutes(w)
 	if total == 0 || len(rows) < hrvSamplesPerNight {
 		return nil
@@ -23,7 +23,7 @@ func meanNightHRV(rows []store.HRVSample, w []span) *float64 {
 	return new(sum / float64(len(rows)))
 }
 
-func meanNightResp(rows []store.RespSample) *float64 {
+func meanNightResp(rows []health.RespSample) *float64 {
 	if len(rows) < respSamplesPerNight {
 		return nil
 	}
@@ -34,7 +34,7 @@ func meanNightResp(rows []store.RespSample) *float64 {
 	return new(sum / float64(len(rows)))
 }
 
-func spo2Summary(rows []store.SpO2Sample) (*float64, *int, int) {
+func spo2Summary(rows []health.SpO2Sample) (*float64, *int, int) {
 	n := len(rows)
 	if n == 0 {
 		return nil, nil, 0

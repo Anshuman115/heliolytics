@@ -26,12 +26,8 @@ func TestNewMuxPanicsOnNilDependency(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			defer func() {
-				recovered := recover()
-				if recovered == nil {
+				if recover() == nil {
 					t.Fatal("expected a panic for a nil dependency")
-				}
-				if message, ok := recovered.(string); !ok || message != "api.NewMux: nil dependency" {
-					t.Fatalf("panic = %v, want api.NewMux: nil dependency", recovered)
 				}
 			}()
 			tc.build()

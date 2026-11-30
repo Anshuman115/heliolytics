@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store"
 	"github.com/Anshuman115/heliolytics/internal/testutil"
-	"github.com/jackc/pgx/v5"
 )
 
 const testMAC = "02:00:00:00:00:01"
@@ -17,32 +17,38 @@ var testCatalog = []byte(`{"chunked":[{"code":"0x01","roundStart":"2026-10-20T00
 
 func openTestStore(t *testing.T) *store.Store {
 	t.Helper()
+	st, _ := openTestStoreDSN(t)
+	return st
+}
+
+func openTestStoreDSN(t *testing.T) (*store.Store, string) {
+	t.Helper()
 	dsn := testutil.NewDB(t)
 	st, err := store.New(context.Background(), dsn)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(st.Close)
-	return st
+	return st, dsn
 }
 
-func seed(t *testing.T, st *store.Store, sessionID string, fn func(ctx context.Context, tx pgx.Tx) error) {
+// seed stores one session whose observations were observed at endedAt.
+func seed(t *testing.T, st *store.Store, sessionID string, endedAt time.Time, obs health.Observations) {
 	t.Helper()
 	ctx := context.Background()
-	err := st.WithTx(ctx, func(tx pgx.Tx) error {
-		if err := st.LockCanonical(ctx, tx); err != nil {
-			return err
-		}
-		_, err := st.WriteSession(ctx, tx, store.SessionMeta{
-			ID:        sessionID,
-			DeviceMAC: testMAC,
-			StartedAt: testDay,
-			EndedAt:   testDay.Add(time.Hour),
-		}, testCatalog, []store.RawBlob{{TypeCode: "0x01", Payload: []byte{0x01}}})
-		if err != nil {
-			return err
-		}
-		return fn(ctx, tx)
+	err := st.WithTx(ctx, func(tx *store.Tx) error {
+		_, err := tx.WriteUpload(ctx, store.Upload{
+			Meta: store.SessionMeta{
+				ID:        sessionID,
+				DeviceMAC: testMAC,
+				StartedAt: testDay,
+				EndedAt:   endedAt,
+			},
+			Catalog:      testCatalog,
+			Blobs:        []store.RawBlob{{TypeCode: "0x01", Payload: []byte{0x01}}},
+			Observations: obs,
+		})
+		return err
 	})
 	if err != nil {
 		t.Fatalf("seed: %v", err)
@@ -52,8 +58,8 @@ func seed(t *testing.T, st *store.Store, sessionID string, fn func(ctx context.C
 func runRollup(t *testing.T, st *store.Store, in RunInput) {
 	t.Helper()
 	ctx := context.Background()
-	if err := st.WithTx(ctx, func(tx pgx.Tx) error {
-		return runAt(ctx, st, tx, in, testDay)
+	if err := st.WithTx(ctx, func(tx *store.Tx) error {
+		return runAt(ctx, tx, in, testDay)
 	}); err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -61,11 +67,7 @@ func runRollup(t *testing.T, st *store.Store, in RunInput) {
 
 func TestRunPersistsHonestZeroStepsAndExactDomain(t *testing.T) {
 	st := openTestStore(t)
-	seed(t, st, "s1", func(ctx context.Context, tx pgx.Tx) error {
-		_, err := st.WriteSteps(ctx, tx,
-			[]store.StepSample{{At: at(9, 0), Steps: 0}}, "s1", testDay.Add(time.Hour))
-		return err
-	})
+	seed(t, st, "s1", testDay.Add(time.Hour), health.Observations{Steps: []health.StepSample{{At: at(9, 0), Steps: 0}}})
 	runRollup(t, st, RunInput{
 		TouchedDays: []time.Time{testDay.AddDate(0, 0, -1), testDay},
 	})
@@ -94,14 +96,11 @@ func TestRunPersistsHonestZeroStepsAndExactDomain(t *testing.T) {
 
 func TestRunExcludesSnapshotHeartRateFromDailyMean(t *testing.T) {
 	st := openTestStore(t)
-	seed(t, st, "s1", func(ctx context.Context, tx pgx.Tx) error {
-		_, err := st.WriteHeartRate(ctx, tx, []store.HeartRateSample{
-			{At: at(9, 0), Source: "0x01", BPM: 60},
-			{At: at(9, 1), Source: "0x01", BPM: 80},
-			{At: at(9, 0), Source: "0x46", BPM: 180},
-		}, "s1", testDay.Add(time.Hour))
-		return err
-	})
+	seed(t, st, "s1", testDay.Add(time.Hour), health.Observations{HeartRate: []health.HeartRateSample{
+		{At: at(9, 0), Source: "0x01", BPM: 60},
+		{At: at(9, 1), Source: "0x01", BPM: 80},
+		{At: at(9, 0), Source: "0x46", BPM: 180},
+	}})
 	runRollup(t, st, RunInput{TouchedDays: []time.Time{testDay}})
 
 	days, err := st.ListDays(context.Background(), "2026-10-20", "2026-10-20")
@@ -118,16 +117,12 @@ func TestRunExcludesSnapshotHeartRateFromDailyMean(t *testing.T) {
 
 func TestRunRollsBackWithCallerFailure(t *testing.T) {
 	st := openTestStore(t)
-	seed(t, st, "s1", func(ctx context.Context, tx pgx.Tx) error {
-		_, err := st.WriteSteps(ctx, tx,
-			[]store.StepSample{{At: at(9, 0), Steps: 10}}, "s1", testDay.Add(time.Hour))
-		return err
-	})
+	seed(t, st, "s1", testDay.Add(time.Hour), health.Observations{Steps: []health.StepSample{{At: at(9, 0), Steps: 10}}})
 
 	ctx := context.Background()
 	forced := errors.New("forced failure")
-	err := st.WithTx(ctx, func(tx pgx.Tx) error {
-		if err := runAt(ctx, st, tx, RunInput{TouchedDays: []time.Time{testDay}}, testDay); err != nil {
+	err := st.WithTx(ctx, func(tx *store.Tx) error {
+		if err := runAt(ctx, tx, RunInput{TouchedDays: []time.Time{testDay}}, testDay); err != nil {
 			return err
 		}
 		return forced
@@ -146,20 +141,17 @@ func TestRunRollsBackWithCallerFailure(t *testing.T) {
 
 func TestRunDetectsAutoActivityAndCountsItsDay(t *testing.T) {
 	st := openTestStore(t)
-	seed(t, st, "s1", func(ctx context.Context, tx pgx.Tx) error {
-		steps := make([]store.StepSample, 0, 20)
-		for i := range 20 {
-			steps = append(steps, store.StepSample{At: at(9, i), Steps: 130})
-		}
-		_, err := st.WriteSteps(ctx, tx, steps, "s1", testDay.Add(time.Hour))
-		return err
-	})
+	steps := make([]health.StepSample, 0, 20)
+	for i := range 20 {
+		steps = append(steps, health.StepSample{At: at(9, i), Steps: 130})
+	}
+	seed(t, st, "s1", testDay.Add(time.Hour), health.Observations{Steps: steps})
 
 	ctx := context.Background()
-	err := st.WithTx(ctx, func(tx pgx.Tx) error {
-		return runAt(ctx, st, tx, RunInput{
+	err := st.WithTx(ctx, func(tx *store.Tx) error {
+		return runAt(ctx, tx, RunInput{
 			TouchedDays:       []time.Time{testDay},
-			MutationIntervals: []store.InstantInterval{{From: at(9, 0), To: at(9, 20)}},
+			MutationIntervals: []health.InstantInterval{{From: at(9, 0), To: at(9, 20)}},
 			Auto:              &AutoTrigger{SessionID: "s1", ObservedAt: at(9, 30)},
 		}, testDay)
 	})
@@ -196,18 +188,15 @@ func TestRunDetectsAutoActivityAndCountsItsDay(t *testing.T) {
 
 func TestRunWithoutAutoTriggerSkipsDetection(t *testing.T) {
 	st := openTestStore(t)
-	seed(t, st, "s1", func(ctx context.Context, tx pgx.Tx) error {
-		steps := make([]store.StepSample, 0, 20)
-		for i := range 20 {
-			steps = append(steps, store.StepSample{At: at(9, i), Steps: 130})
-		}
-		_, err := st.WriteSteps(ctx, tx, steps, "s1", testDay.Add(time.Hour))
-		return err
-	})
+	steps := make([]health.StepSample, 0, 20)
+	for i := range 20 {
+		steps = append(steps, health.StepSample{At: at(9, i), Steps: 130})
+	}
+	seed(t, st, "s1", testDay.Add(time.Hour), health.Observations{Steps: steps})
 
 	ctx := context.Background()
-	err := st.WithTx(ctx, func(tx pgx.Tx) error {
-		return runAt(ctx, st, tx, RunInput{TouchedDays: []time.Time{testDay}}, testDay)
+	err := st.WithTx(ctx, func(tx *store.Tx) error {
+		return runAt(ctx, tx, RunInput{TouchedDays: []time.Time{testDay}}, testDay)
 	})
 	if err != nil {
 		t.Fatalf("run: %v", err)
@@ -223,31 +212,28 @@ func TestRunWithoutAutoTriggerSkipsDetection(t *testing.T) {
 
 func TestRunReadsSleepHaloSamplesAcrossMidnight(t *testing.T) {
 	st := openTestStore(t)
-	seed(t, st, "s1", func(ctx context.Context, tx pgx.Tx) error {
-		sleep := store.SleepRow{
-			StartedAt: at(-2, 0),
-			EndedAt:   at(1, 0),
-			DayKey:    dayStart(testDay),
-			Score:     new(80),
-			TotalMins: 170,
-			DeepMins:  60,
-			RemMins:   50,
-			LightMins: 60,
-			WakeMins:  10,
-		}
-		if _, err := st.WriteSleep(ctx, tx, []store.SleepRow{sleep}, "s1", testDay.Add(time.Hour), false); err != nil {
-			return err
-		}
-		hr := make([]store.HeartRateSample, 0, 180)
-		for i := range 180 {
-			hr = append(hr, store.HeartRateSample{
-				At:     at(-2, 0).Add(time.Duration(i) * time.Minute),
-				Source: "0x01",
-				BPM:    52,
-			})
-		}
-		_, err := st.WriteHeartRate(ctx, tx, hr, "s1", testDay.Add(time.Hour))
-		return err
+	sleep := health.SleepRow{
+		StartedAt: at(-2, 0),
+		EndedAt:   at(1, 0),
+		DayKey:    health.DayOf(testDay),
+		Score:     new(80),
+		TotalMins: 170,
+		DeepMins:  60,
+		RemMins:   50,
+		LightMins: 60,
+		WakeMins:  10,
+	}
+	hr := make([]health.HeartRateSample, 0, 180)
+	for i := range 180 {
+		hr = append(hr, health.HeartRateSample{
+			At:     at(-2, 0).Add(time.Duration(i) * time.Minute),
+			Source: health.TypeActivity,
+			BPM:    52,
+		})
+	}
+	seed(t, st, "s1", testDay.Add(time.Hour), health.Observations{
+		Sleep:     []health.SleepRow{sleep},
+		HeartRate: hr,
 	})
 	runRollup(t, st, RunInput{TouchedDays: []time.Time{testDay}})
 

@@ -10,7 +10,7 @@ const (
 	maxAnchorSec        = int64(4102444800) // 2100-01-01T00:00:00Z
 )
 
-func EpochUTC(sec int64) time.Time {
+func epochUTC(sec int64) time.Time {
 	return time.Unix(sec, 0).UTC()
 }
 

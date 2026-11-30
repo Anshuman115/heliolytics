@@ -6,51 +6,46 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store"
-	"github.com/jackc/pgx/v5"
 )
 
-var profileDay = store.Day(2026, 10, 19)
+var profileDay = health.Day(2026, 10, 19)
 
 func seedLoadDay(t *testing.T, st *store.Store) {
 	t.Helper()
 	ctx := context.Background()
-	err := st.WithTx(ctx, func(tx pgx.Tx) error {
-		if err := st.LockCanonical(ctx, tx); err != nil {
-			return err
-		}
-		_, err := st.WriteSession(ctx, tx, store.SessionMeta{
-			ID:        "profile-session",
-			DeviceMAC: testMAC,
-			StartedAt: profileDay,
-			EndedAt:   profileDay.Add(time.Hour),
-		}, []byte(`{"chunked":[]}`), []store.RawBlob{{TypeCode: "0x01", Payload: []byte{0x02}}})
-		if err != nil {
-			return err
-		}
-		sleep := store.SleepRow{
-			StartedAt: profileDay,
-			EndedAt:   profileDay.Add(3 * time.Hour),
-			DayKey:    profileDay,
-			Score:     new(70),
-			TotalMins: 160,
-			DeepMins:  60,
-			RemMins:   50,
-			LightMins: 50,
-			WakeMins:  20,
-		}
-		if _, err := st.WriteSleep(ctx, tx, []store.SleepRow{sleep}, "profile-session", profileDay.Add(time.Hour), false); err != nil {
-			return err
-		}
-		hr := make([]store.HeartRateSample, 0, 720)
-		for i := range 720 {
-			hr = append(hr, store.HeartRateSample{
-				At:     profileDay.Add(time.Duration(i) * time.Minute),
-				Source: "0x01",
-				BPM:    100,
-			})
-		}
-		_, err = st.WriteHeartRate(ctx, tx, hr, "profile-session", profileDay.Add(time.Hour))
+	sleep := health.SleepRow{
+		StartedAt: profileDay,
+		EndedAt:   profileDay.Add(3 * time.Hour),
+		DayKey:    profileDay,
+		Score:     new(70),
+		TotalMins: 160,
+		DeepMins:  60,
+		RemMins:   50,
+		LightMins: 50,
+		WakeMins:  20,
+	}
+	hr := make([]health.HeartRateSample, 0, 720)
+	for i := range 720 {
+		hr = append(hr, health.HeartRateSample{
+			At:     profileDay.Add(time.Duration(i) * time.Minute),
+			Source: health.TypeActivity,
+			BPM:    100,
+		})
+	}
+	err := st.WithTx(ctx, func(tx *store.Tx) error {
+		_, err := tx.WriteUpload(ctx, store.Upload{
+			Meta: store.SessionMeta{
+				ID:        "profile-session",
+				DeviceMAC: testMAC,
+				StartedAt: profileDay,
+				EndedAt:   profileDay.Add(time.Hour),
+			},
+			Catalog:      []byte(`{"chunked":[]}`),
+			Blobs:        []store.RawBlob{{TypeCode: "0x01", Payload: []byte{0x02}}},
+			Observations: health.Observations{Sleep: []health.SleepRow{sleep}, HeartRate: hr},
+		})
 		return err
 	})
 	if err != nil {
@@ -86,7 +81,7 @@ func TestUpdateProfileDOBAndSexRecomputeLoad(t *testing.T) {
 	seedLoadDay(t, st)
 	ctx := context.Background()
 
-	birth := store.Day(1990, 1, 1)
+	birth := health.Day(1990, 1, 1)
 	profile := store.Profile{BirthDate: &birth, Sex: new("male")}
 	if err := UpdateProfile(ctx, st, &profile); err != nil {
 		t.Fatalf("update profile: %v", err)

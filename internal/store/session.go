@@ -13,12 +13,12 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// WriteSession stores one immutable envelope with its complete raw set. It
+// writeSession stores one immutable envelope with its complete raw set. It
 // returns true when an identical envelope already exists, which is a legal
 // retry and never permission to skip parsing.
-func (s *Store) WriteSession(ctx context.Context, tx pgx.Tx, meta SessionMeta,
+func (t *Tx) writeSession(ctx context.Context, meta SessionMeta,
 	catalog []byte, blobs []RawBlob) (bool, error) {
-	if err := validateSessionMeta(meta); err != nil {
+	if err := meta.Validate(); err != nil {
 		return false, err
 	}
 	meta = meta.Normalized()
@@ -31,7 +31,7 @@ func (s *Store) WriteSession(ctx context.Context, tx pgx.Tx, meta SessionMeta,
 		return false, err
 	}
 
-	q := db.New(tx)
+	q := t.q
 	stored, err := q.GetSessionEnvelope(ctx, meta.ID)
 	switch {
 	case err == nil:

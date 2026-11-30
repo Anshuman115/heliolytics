@@ -3,6 +3,8 @@ package store
 import (
 	"sort"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 const (
@@ -32,109 +34,15 @@ type RawBlob struct {
 	Payload  []byte
 }
 
-type TypeResult struct {
-	Status        string     `json:"status"`
-	Rows          int        `json:"rows"`
-	Dropped       int        `json:"dropped"`
-	TrailingBytes int        `json:"trailingBytes"`
-	Warnings      []string   `json:"warnings"`
-	DataThrough   *time.Time `json:"dataThrough"`
-}
-
-type IngestResult struct {
-	SessionID string                `json:"sessionId"`
-	Complete  bool                  `json:"complete"`
-	Types     map[string]TypeResult `json:"types"`
-	Warnings  []string              `json:"warnings"`
-}
-
-type HeartRateSample struct {
-	At     time.Time
-	Source string
-	BPM    int
-}
-
-type StepSample struct {
-	At    time.Time
-	Steps int
-}
-
-type TemperatureSample struct {
-	At     time.Time
-	CentiC int
-}
-
 type TemperatureReadRow struct {
 	At      time.Time
 	CentiC  int
 	OnWrist bool
 }
 
-type HRVSample struct {
-	At      time.Time
-	RMSSDMS float64
-}
-
-type StressSample struct {
-	At     time.Time
-	Stress int
-}
-
-type RespSample struct {
-	At    time.Time
-	BRMin float64
-}
-
-type SpO2Sample struct {
-	At     time.Time
-	Source string
-	Mode   string
-	Pct    int
-}
-
-type SleepRow struct {
-	StartedAt       time.Time
-	EndedAt         time.Time
-	DayKey          time.Time
-	IsNap           bool
-	Score           *int
-	TotalMins       int
-	DeepMins        int
-	RemMins         int
-	LightMins       int
-	WakeMins        int
-	Stages          []SleepStagePoint
-	StagesTruncated bool
-}
-
-type ActivityRow struct {
-	StartedAt time.Time
-	EndedAt   time.Time
-	Kind      string
-	SportType int
-	SportName string
-	Calories  *int
-	AvgHR     *int
-	MaxHR     *int
-	MinHR     *int
-	Steps     *int
-	HasDetail bool
-}
-
-type PAIScore struct {
-	DayKey    time.Time
-	SampledAt time.Time
-	Score     int
-}
-
-type InstantInterval struct {
-	From time.Time
-	To   time.Time
-}
-
 type Mutation struct {
 	Days      []time.Time
-	Intervals []InstantInterval
+	Intervals []health.InstantInterval
 	Changed   bool
 }
 
@@ -147,7 +55,7 @@ type DataCoverage struct {
 
 type mutationBuilder struct {
 	days  map[time.Time]struct{}
-	spans []InstantInterval
+	spans []health.InstantInterval
 }
 
 func newMutation() *mutationBuilder {
@@ -155,14 +63,14 @@ func newMutation() *mutationBuilder {
 }
 
 func (m *mutationBuilder) addDay(d time.Time) {
-	m.days[dayOf(d)] = struct{}{}
+	m.days[health.DayOf(d)] = struct{}{}
 }
 
 func (m *mutationBuilder) addSpan(from, to time.Time) {
 	if !to.After(from) {
 		return
 	}
-	m.spans = append(m.spans, InstantInterval{From: from, To: to})
+	m.spans = append(m.spans, health.InstantInterval{From: from, To: to})
 }
 
 func (m *mutationBuilder) addPoint(at time.Time) {
@@ -181,11 +89,11 @@ func (m *mutationBuilder) result() Mutation {
 	return out
 }
 
-func mergeIntervals(spans []InstantInterval) []InstantInterval {
+func mergeIntervals(spans []health.InstantInterval) []health.InstantInterval {
 	if len(spans) == 0 {
 		return nil
 	}
-	sorted := make([]InstantInterval, len(spans))
+	sorted := make([]health.InstantInterval, len(spans))
 	copy(sorted, spans)
 	sort.Slice(sorted, func(i, j int) bool {
 		if sorted[i].From.Equal(sorted[j].From) {
@@ -193,7 +101,7 @@ func mergeIntervals(spans []InstantInterval) []InstantInterval {
 		}
 		return sorted[i].From.Before(sorted[j].From)
 	})
-	out := make([]InstantInterval, 0, len(sorted))
+	out := make([]health.InstantInterval, 0, len(sorted))
 	out = append(out, sorted[0])
 	for _, s := range sorted[1:] {
 		last := &out[len(out)-1]
@@ -239,21 +147,4 @@ func tupleAfter(observedAt time.Time, sessionID string, storedAt time.Time, stor
 		return false
 	}
 	return sessionID > storedSessionID
-}
-
-func dedupeSamples[T any](table string, rows []T, key func(T) sampleKey, value func(T) any) ([]T, error) {
-	seen := make(map[sampleKey]int, len(rows))
-	out := make([]T, 0, len(rows))
-	for _, r := range rows {
-		k := key(r)
-		if i, ok := seen[k]; ok {
-			if value(out[i]) != value(r) {
-				return nil, invalidRow(table, "conflicting duplicate row for one key")
-			}
-			continue
-		}
-		seen[k] = len(out)
-		out = append(out, r)
-	}
-	return out, nil
 }

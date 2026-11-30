@@ -5,22 +5,23 @@ import (
 	"encoding/json"
 )
 
-type RoundSegment struct {
+type roundSegment struct {
 	ByteOffset int    `json:"byteOffset"`
 	RoundStart string `json:"roundStart"`
 }
 
-type CatalogEntry struct {
+type catalogEntry struct {
 	Code          string         `json:"code"`
 	RoundStart    string         `json:"roundStart"`
-	RoundSegments []RoundSegment `json:"roundSegments"`
+	RoundSegments []roundSegment `json:"roundSegments"`
 }
 
 type Catalog struct {
-	Chunked []CatalogEntry `json:"chunked"`
+	SessionID string         `json:"sessionId"`
+	Chunked   []catalogEntry `json:"chunked"`
 }
 
-func ParseCatalog(data []byte) (Catalog, error) {
+func ParseCatalog(data []byte, sessionID string) (Catalog, error) {
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 {
 		return Catalog{}, newError(ErrCodeInvalidCatalog, "", 0, "catalog is empty")
@@ -32,10 +33,23 @@ func ParseCatalog(data []byte) (Catalog, error) {
 	if err := json.Unmarshal(trimmed, &catalog); err != nil {
 		return Catalog{}, newError(ErrCodeInvalidCatalog, "", 0, "malformed catalog JSON: %v", err)
 	}
+	if catalog.SessionID != "" && catalog.SessionID != sessionID {
+		return Catalog{}, newError(ErrCodeInvalidCatalog, "", 0, "catalog session does not match the upload session")
+	}
+	seen := make(map[string]struct{}, len(catalog.Chunked))
+	for _, entry := range catalog.Chunked {
+		if entry.Code == "" {
+			continue
+		}
+		if _, dup := seen[entry.Code]; dup {
+			return Catalog{}, newError(ErrCodeInvalidCatalog, "", 0, "catalog repeats code %s", entry.Code)
+		}
+		seen[entry.Code] = struct{}{}
+	}
 	return catalog, nil
 }
 
-func FindEntry(catalog Catalog, code string) *CatalogEntry {
+func findEntry(catalog Catalog, code string) *catalogEntry {
 	for i := range catalog.Chunked {
 		if catalog.Chunked[i].Code == code {
 			return &catalog.Chunked[i]

@@ -1,8 +1,8 @@
 package rollup
 
-import "github.com/Anshuman115/heliolytics/internal/store"
+import "github.com/Anshuman115/heliolytics/internal/health"
 
-func sumSteps(rows []store.StepSample) *int {
+func sumSteps(rows []health.StepSample) *int {
 	if len(rows) == 0 {
 		return nil
 	}

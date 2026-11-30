@@ -1,17 +1,12 @@
 package rollup
 
-import "github.com/Anshuman115/heliolytics/internal/store"
+import "github.com/Anshuman115/heliolytics/internal/health"
 
-const (
-	sourceContinuousHR = "0x01"
-	sourceSnapshotHR   = "0x46"
-)
-
-func meanDayHeartRate(rows []store.HeartRateSample) *float64 {
+func meanDayHeartRate(rows []health.HeartRateSample) *float64 {
 	var sum float64
 	n := 0
 	for _, r := range rows {
-		if r.Source != sourceContinuousHR {
+		if r.Source != health.TypeActivity {
 			continue
 		}
 		sum += float64(r.BPM)

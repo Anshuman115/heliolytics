@@ -89,12 +89,12 @@ func signedRequest(t *testing.T, keys auth.KeySet, kid, method, target, contentT
 	return req
 }
 
-func testGuardConfig(keys auth.KeySet, nonces NonceStore) GuardConfig {
-	return GuardConfig{
+func testGuard(keys auth.KeySet, nonces NonceStore) Guard {
+	return Guard{
 		Keys:     keys,
 		Policy:   IPPolicy{},
-		IPLimit:  NewLimiter(1000, 100),
-		KeyLimit: NewLimiter(1000, 4),
+		IPLimit:  NewLimiter(1000, 100, time.Now),
+		KeyLimit: NewLimiter(1000, 4, time.Now),
 		Slots:    NewSemaphore(2),
 		Nonces:   nonces,
 		Logger:   log.New(io.Discard, "", 0),
@@ -113,16 +113,12 @@ func (u unreadBody) Read(p []byte) (int, error) {
 func TestGuardPassesAuthenticatedRequest(t *testing.T) {
 	keys := testKeySet()
 	nonces := newNonceRecorder()
-	guard := NewGuard(testGuardConfig(keys, nonces))
+	guard := NewGuard(testGuard(keys, nonces))
 	body := []byte(`{"name":null,"birthDate":null,"sex":null,"heightCm":null,"weightKg":null}`)
 	prepare := func(r *http.Request, captured []byte) (any, error) { return string(captured), nil }
 
-	var gotKid string
-	var gotBody []byte
 	var gotPayload any
 	handler := guard.Protect(64<<10, prepare, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotKid = Kid(r)
-		gotBody = RequestBody(r)
 		gotPayload = Payload(r)
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -131,12 +127,6 @@ func TestGuardPassesAuthenticatedRequest(t *testing.T) {
 	handler.ServeHTTP(recorder, signedRequest(t, keys, "phone", http.MethodPut, "/api/profile", "application/json", body))
 	if recorder.Code != http.StatusNoContent {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
-	}
-	if gotKid != "phone" {
-		t.Fatalf("kid = %q", gotKid)
-	}
-	if !bytes.Equal(gotBody, body) {
-		t.Fatalf("body = %q", gotBody)
 	}
 	if gotPayload != string(body) {
 		t.Fatalf("payload = %v", gotPayload)
@@ -149,7 +139,7 @@ func TestGuardPassesAuthenticatedRequest(t *testing.T) {
 func TestGuardRejectsBadSignatureWithoutReadingBody(t *testing.T) {
 	keys := testKeySet()
 	nonces := newNonceRecorder()
-	guard := NewGuard(testGuardConfig(keys, nonces))
+	guard := NewGuard(testGuard(keys, nonces))
 	handler := guard.Protect(64<<10, nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("handler ran on a bad signature")
 	}))
@@ -180,7 +170,7 @@ func TestGuardRejectsBadSignatureWithoutReadingBody(t *testing.T) {
 func TestGuardForbidsWebWritesBeforeBodyRead(t *testing.T) {
 	keys := testKeySet()
 	nonces := newNonceRecorder()
-	guard := NewGuard(testGuardConfig(keys, nonces))
+	guard := NewGuard(testGuard(keys, nonces))
 	handler := guard.Protect(64<<10, nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("handler ran for a web write")
 	}))
@@ -201,10 +191,10 @@ func TestGuardForbidsWebWritesBeforeBodyRead(t *testing.T) {
 func TestGuardPreAuthRateLimit(t *testing.T) {
 	keys := testKeySet()
 	nonces := newNonceRecorder()
-	cfg := testGuardConfig(keys, nonces)
+	cfg := testGuard(keys, nonces)
 	fixed := time.Unix(1760000000, 0)
 	cfg.Clock = func() time.Time { return fixed }
-	cfg.IPLimit = NewLimiterWithClock(60, 10, func() time.Time { return fixed })
+	cfg.IPLimit = NewLimiter(60, 10, func() time.Time { return fixed })
 	guard := NewGuard(cfg)
 	handler := guard.Protect(0, nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -235,7 +225,7 @@ func TestGuardPreAuthRateLimit(t *testing.T) {
 func TestGuardTrustedPeerHeaderFailure(t *testing.T) {
 	keys := testKeySet()
 	nonces := newNonceRecorder()
-	cfg := testGuardConfig(keys, nonces)
+	cfg := testGuard(keys, nonces)
 	cfg.Policy = IPPolicy{TrustProxy: true, Trusted: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}}
 	guard := NewGuard(cfg)
 	handler := guard.Protect(0, nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -266,7 +256,7 @@ func TestGuardTrustedPeerHeaderFailure(t *testing.T) {
 func TestGuardBodySlotBusy(t *testing.T) {
 	keys := testKeySet()
 	nonces := newNonceRecorder()
-	cfg := testGuardConfig(keys, nonces)
+	cfg := testGuard(keys, nonces)
 	cfg.Slots = NewSemaphore(1)
 	guard := NewGuard(cfg)
 

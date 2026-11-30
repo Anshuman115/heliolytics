@@ -19,7 +19,7 @@ func (h *metricsHandler) hr(w http.ResponseWriter, r *http.Request) {
 	}
 	days, err := h.st.ListHeartRateSamplesCompact(r.Context(), from, to)
 	if err != nil {
-		writeStoreFailure(w, "hr", err)
+		writeStoreFailure(w, "hr", err, "")
 		return
 	}
 	for i := range days {

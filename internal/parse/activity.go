@@ -1,6 +1,10 @@
 package parse
 
-import "time"
+import (
+	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
+)
 
 const activityStride = 8
 
@@ -14,7 +18,7 @@ type activityRecord struct {
 }
 
 func activityRecords(raw []byte, catalog Catalog) ([]activityRecord, int, error) {
-	minutes, trailing, err := minuteRecords(typeActivity, raw, FindEntry(catalog, typeActivity), activityStride)
+	minutes, trailing, err := minuteRecords(health.TypeActivity, raw, findEntry(catalog, health.TypeActivity), activityStride)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -30,29 +34,17 @@ func activityRecords(raw []byte, catalog Catalog) ([]activityRecord, int, error)
 	return out, trailing, nil
 }
 
-func parseActivity(raw []byte, catalog Catalog, window Window) ([]HeartRateRow, []StepRow, TypeResult, error) {
+func parseActivity(raw []byte, catalog Catalog, window Window) ([]health.HeartRateSample, []health.StepSample, TypeResult, error) {
 	records, trailing, err := activityRecords(raw, catalog)
 	if err != nil {
 		return nil, nil, TypeResult{}, err
 	}
 	heartRate, heartRateDropped := heartRateRows(records, window)
 	steps, stepsDropped := stepRows(records, window)
-	result := TypeResult{
-		Status:        statusFor(trailing),
-		Rows:          len(heartRate) + len(steps),
-		Dropped:       heartRateDropped + stepsDropped,
-		TrailingBytes: trailing,
+	through := latest(heartRate, func(r health.HeartRateSample) time.Time { return r.At })
+	if stepsThrough := latest(steps, func(r health.StepSample) time.Time { return r.At }); stepsThrough != nil {
+		through = maxTime(through, *stepsThrough)
 	}
-	if trailing > 0 {
-		result.Warnings = append(result.Warnings, Warning{
-			Code: "trailing_fragment", ByteOffset: len(raw) - trailing, Count: trailing,
-		})
-	}
-	for i := range heartRate {
-		result.ProcessedThrough = maxTime(result.ProcessedThrough, heartRate[i].SampledAt)
-	}
-	for i := range steps {
-		result.ProcessedThrough = maxTime(result.ProcessedThrough, steps[i].SampledAt)
-	}
+	result := newResult(len(raw), trailing, len(heartRate)+len(steps), heartRateDropped+stepsDropped, through)
 	return heartRate, steps, result, nil
 }

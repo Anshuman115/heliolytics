@@ -3,6 +3,8 @@ package parse
 import (
 	"bytes"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 var workoutDetailHeader = []byte{1, 12, 'p', 's', 'm', 'h'}
@@ -18,18 +20,18 @@ type detailBlock struct {
 
 func parseWorkoutDetailBlocks(raw []byte) ([]detailBlock, error) {
 	if !bytes.HasPrefix(raw, workoutDetailHeader) {
-		return nil, newError(ErrCodeInvalidFraming, typeWorkoutDetail, 0,
+		return nil, newError(ErrCodeInvalidFraming, health.TypeWorkoutDetail, 0,
 			"payload does not start with a detail block header")
 	}
 	var out []detailBlock
 	pos := 0
 	for {
 		if !bytes.HasPrefix(raw[pos:], workoutDetailHeader) {
-			return nil, newError(ErrCodeInvalidFraming, typeWorkoutDetail, pos,
+			return nil, newError(ErrCodeInvalidFraming, health.TypeWorkoutDetail, pos,
 				"unexpected detail block boundary")
 		}
 		if len(raw)-pos < workoutDetailHeaderSize {
-			return nil, newError(ErrCodeInvalidFraming, typeWorkoutDetail, pos,
+			return nil, newError(ErrCodeInvalidFraming, health.TypeWorkoutDetail, pos,
 				"detail block header is truncated")
 		}
 		millis := int64(0)

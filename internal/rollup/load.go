@@ -5,7 +5,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/Anshuman115/heliolytics/internal/store"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 const (
@@ -37,7 +37,7 @@ func loadCoefficients(sex string) (a, b float64, ok bool) {
 	return 0, 0, false
 }
 
-func trimp(day time.Time, hr []store.HeartRateSample, hrRest *float64,
+func trimp(day time.Time, hr []health.HeartRateSample, hrRest *float64,
 	birth *time.Time, sex string) *float64 {
 	if birth == nil || sex == "" || hrRest == nil {
 		return nil
@@ -52,7 +52,7 @@ func trimp(day time.Time, hr []store.HeartRateSample, hrRest *float64,
 	}
 	slots := make(map[int64]int, len(hr))
 	for _, r := range hr {
-		if r.Source != sourceContinuousHR {
+		if r.Source != health.TypeActivity {
 			continue
 		}
 		slots[r.At.Unix()/60] = r.BPM

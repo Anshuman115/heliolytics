@@ -6,46 +6,27 @@ import (
 
 	"github.com/Anshuman115/heliolytics/internal/rollup"
 	"github.com/Anshuman115/heliolytics/internal/store"
-	"github.com/jackc/pgx/v5"
 )
 
 // UpdateProfile replaces the singleton profile. A birth date or sex change
 // recomputes every historical load and readiness row in the same transaction.
 func UpdateProfile(ctx context.Context, st *store.Store, profile *store.Profile) error {
-	return st.WithTx(ctx, func(tx pgx.Tx) error {
-		if err := st.LockCanonical(ctx, tx); err != nil {
-			return err
-		}
-		view := store.NewTxView(tx)
-		before, err := view.GetProfile(ctx)
+	return st.WithTx(ctx, func(tx *store.Tx) error {
+		before, err := tx.GetProfile(ctx)
 		if err != nil {
 			return err
 		}
-		if err := view.PutProfile(ctx, *profile); err != nil {
+		if err := tx.PutProfile(ctx, *profile); err != nil {
 			return err
 		}
 		if !formulaChanged(before, *profile) {
-			_, err := view.NormalizeDailyDomainTx(ctx, nil)
-			return err
-		}
-
-		first, last, err := view.CanonicalDayBounds(ctx)
-		if err != nil {
-			return err
-		}
-		if first == nil || last == nil {
 			return nil
 		}
-		now := time.Now().In(store.IST)
-		end := store.Day(now.Year(), now.Month(), now.Day())
-		if last.After(end) {
-			end = *last
+		first, _, err := tx.CanonicalDayBounds(ctx)
+		if err != nil || first == nil {
+			return err
 		}
-		days := make([]time.Time, 0, 64)
-		for day := *first; !day.After(end); day = day.AddDate(0, 0, 1) {
-			days = append(days, day)
-		}
-		return rollup.Run(ctx, st, tx, rollup.RunInput{TouchedDays: days})
+		return rollup.Run(ctx, tx, rollup.RunInput{TouchedDays: []time.Time{*first}})
 	})
 }
 

@@ -1,105 +1,82 @@
 # Metrics API
 
-The route table lives in `internal/api/routes.go`. The router resolves the exact
-escaped path, then the method, before any authentication or body work. It never
-redirects and never canonicalizes a slash or dot segment, so
-`GET /api/daily-metrics/` is a 404.
+The route table is in `internal/api/routes.go`. The router matches the exact escaped path, then the method, before any authentication or body work. It never redirects and never cleans a path, so `GET /api/daily-metrics/` gets 404.
 
-Successful responses are JSON objects with named fields. Errors are JSON too:
-`{"error":{"code":"...","message":"..."}}`. The message comes from a fixed table,
-never from the request or the database.
+A successful response is a JSON object with named fields, except `GET /health` and the 204 from `PUT /api/profile`. An error is JSON too: `{"error":{"code":"...","message":"..."}}`. The message comes from a fixed table in `internal/middleware/response.go`, never from the request or the database. A parse error can add the band type, for example "for band type 0x01".
 
 ## Routes
 
-| Method and path | Auth | Range | Response |
+| Method and path | Auth | Range cap | Response |
 |---|---|---|---|
-| `GET /health` | public | none | Text `ok`. It never touches the database |
-| `GET /version` | public | none | `commit` and `builtAt`, null when the build injected neither |
-| `GET /api/daily-metrics` | signed | 366 days | `days`: one C3.3 row per stored IST day |
+| `GET /health` | public | none | Text `ok`. It never reads the database |
+| `GET /version` | public | none | `commit` and `builtAt`. Each is null when the build did not set it |
+| `GET /api/daily-metrics` | signed | 366 days | `days`: one row for each stored IST day |
 | `GET /api/sleep` | signed | 366 days | `days`: `dayKey`, `main`, `naps` |
-| `GET /api/activities` | signed | 366 days | `activities`: workouts and derived auto activities |
+| `GET /api/activities` | signed | 366 days | `activities`: workouts and auto activities |
 | `GET /api/metrics/hr` | signed | 31 days | `days`: compact heart rate blocks |
 | `GET /api/metrics/temperature` | signed | 31 days | `days`: compact temperature blocks |
-| `GET /api/metrics/series` | signed | 31 days | `days`: compact vital blocks |
+| `GET /api/metrics/series` | signed | 31 days | `days`: compact blocks with a `metric` key |
 | `GET /api/metrics/coverage` | signed | no parameters | `hasData`, `lastIngestAt`, `dataThrough`, `types` |
 | `PUT /api/profile` | `phone` only | none | 204 with an empty body |
-| `POST /api/ingest` | `phone` only | none | The C2 per-type result |
+| `POST /api/ingest` | `phone` only | none | The per-type ingest result |
 
-An unknown path returns 404 `not_found`. A known path with any other method,
-including `HEAD`, returns 405 `method_not_allowed` and lists the accepted methods
-in `Allow`.
+An unknown path gets 404 `not_found`. A known path with another method, including `HEAD`, gets 405 `method_not_allowed`. The `Allow` header lists the accepted methods.
 
-No other route exists. Workout lists, activity sessions, HRV points, resting HR
-points, VO2 max, recovery, strain, daily health scores and reparse are not served;
-clients read the same values from the daily row, the sleep route, the activity
-route or the series route.
+No other route exists. The API does not serve separate routes for workout lists, HRV points, resting heart rate points, VO2 max, recovery, strain or reparse. Clients read these values from the daily, sleep, activity or series routes.
 
 ## Date ranges
 
-`from` and `to` must appear together as `YYYY-MM-DD` and each may appear exactly
-once. Anything else is 400 `invalid_date`. An inverted range is 400
-`invalid_range`. A span above the route cap is 400 `range_too_large`. Omitting
-both means the last 30 IST days, ending today.
+`from` and `to` must appear together, once each, as `YYYY-MM-DD`. Any other form gets 400 `invalid_date`. A `from` after `to` gets 400 `invalid_range`. A range longer than the route cap gets 400 `range_too_large`. Both ends are inclusive. Without both parameters, the range is the last 30 IST days, ending today.
 
 ## Day rows
 
-Every key is present. A metric the store does not hold is null, never zero.
-`spo2Samples`, `napCount`, `workoutCount` and `autoActivityCount` are counts and
-always numbers.
+Every key is present. A metric that the store does not hold is null, never zero. `spo2Samples`, `napCount`, `workoutCount` and `autoActivityCount` are counts and are always numbers.
 
-`readiness` and `readinessComponents` come from the stored row. `readinessStatus`
-is the `status` field inside those components, and `readinessBand` is derived from
-the stored score (`good` at 67 or more, `fair` at 34 to 66, `low` at 33 or less).
-Clients never derive the band themselves. A day whose inputs were insufficient
-keeps its status and a null score.
+`readiness` and `readinessComponents` come from the stored row. `readinessStatus` is the `status` field inside the components. `readinessBand` comes from the stored score: `good` at 67 or more, `fair` at 34 to 66, and `low` at 33 or less. Clients do not compute the band. A day with too few inputs keeps its status and has a null score.
 
-Only stored IST days appear. A calendar gap is not a row, so clients draw gaps as
-gaps and never as zero or `no_data` days. The same rule applies to the sleep,
-activity and series routes.
+Only stored IST days appear. A calendar gap has no row. Clients draw a gap as a gap, never as a zero or a `no_data` day. The sleep, activity and series routes follow the same rule.
 
-Compact blocks carry `dayKey`, `startTime`, second `offsets` and `values`. Clients
-pair each offset with its value to rebuild a timestamp. This expands timestamps,
-never raw blobs.
+A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A client adds each offset to `startTime` to get the time of the matching value.
 
 ## Coverage
 
-`types` has exactly the eleven measured codes: `0x01`, `0x05`, `0x06`, `0x0D`,
-`0x13`, `0x25`, `0x2E`, `0x38`, `0x46`, `0x48`, `0x49`. Each value is the canonical
-watermark of stored rows, or null before the first one. `0x26` is raw-only, so it
-never appears. `lastIngestAt` is the latest committed session and `dataThrough` is
-the greatest canonical watermark.
+`types` has exactly the eleven measured codes: `0x01`, `0x05`, `0x06`, `0x0D`, `0x13`, `0x25`, `0x2E`, `0x38`, `0x46`, `0x48` and `0x49`. Each value is the watermark of the stored canonical rows, or null when there are none. `0x26` is raw only and never appears. `lastIngestAt` is the time the server received the latest stored session. `dataThrough` is the latest watermark of all types.
 
 ## Writes
 
-`PUT /api/profile` replaces the whole profile. All five keys are required and
-an explicit null clears that field: `name`, `birthDate`, `sex`, `heightCm`,
-`weightKg`. Values are bounded (birth date after 1900-01-01 and not after today,
-50..250 cm, 20..300 kg, sex `male` or `female`). A shape failure is 400
-`invalid_body` and a semantic failure is 422 `invalid_profile`. The 204 is sent
-only after the transaction commits, and a changed birth date or sex recomputes
-every stored load and readiness row in that same transaction.
+`PUT /api/profile` replaces the whole profile. The body must have exactly these five keys: `name`, `birthDate`, `sex`, `heightCm` and `weightKg`. A null value clears that field. The rules are:
 
-`POST /api/ingest` accepts at most 16 MiB, 40 parts, and requires the `session`
-and `catalog` parts plus one non-empty `0xNN_raw.bin` part. An unknown or
-duplicate part is 400. A structural type failure rejects the whole upload with 422
-and writes nothing. `0x26` returns `raw_only`.
+- `name` is at most 100 characters and has no control characters.
+- `birthDate` is after 1900-01-01 and not after today.
+- `sex` is `male` or `female`.
+- `heightCm` is from 50 to 250.
+- `weightKg` is from 20 to 300.
+
+A shape error gets 400 `invalid_body`. A rule error gets 422 `invalid_profile`. The server sends the 204 only after the transaction commits. A changed birth date or sex recomputes every stored load and readiness value in the same transaction.
+
+`POST /api/ingest` accepts at most 16 MiB and 40 parts. It needs a `session` part, a `catalog` part and at least one non-empty `0xNN_raw.bin` part. An unknown part gets 400 `unknown_part`, and a repeated part gets 400 `invalid_body`. A catalog or type failure rejects the whole upload with 422 and writes nothing. `0x26` returns `raw_only`. See [ingest and parsing](ingest-and-parsing.md).
 
 ## Request path
 
-Logging, then the request timeout, then panic recovery, then the router, then the
-guard: IP limit, MAC, permission, key limit, body slot, bounded read and hash,
-route preparation, nonce, handler. `/health` and `/version` skip the guard
-entirely.
+Each request passes these layers in order: the access log, the request timeout, panic recovery, the router, then the guard on signed routes. `/health` and `/version` skip the guard. The guard runs these steps in order:
+
+1. It checks the headers.
+2. It applies the client rate limit.
+3. It checks the MAC.
+4. It checks the permission.
+5. It applies the kid rate limit.
+6. On `PUT /api/profile` and `POST /api/ingest` only, it takes a body slot, reads the bounded body and checks its hash.
+7. It runs the route preparation.
+8. It consumes the nonce.
+
+Then the handler runs.
 
 ## Source files
 
-- `internal/api/routes.go`: the exact route table and guard assembly.
-- `internal/api/metrics_common.go`: range rules, JSON writer, error mapping.
-- `internal/api/metrics_coverage.go`: the measured coverage shape.
-- `internal/api/ingest.go` and `internal/api/profile.go`: the write envelopes.
-- `internal/store/metrics_list.go`: stored rows to JSON models.
+- `internal/api/routes.go`: the route table and the guard setup.
+- `internal/api/metrics_common.go`: range rules, the JSON writer and store error mapping.
+- `internal/api/metrics_coverage.go`: the coverage shape.
+- `internal/api/ingest.go` and `internal/api/profile.go`: the write bodies.
+- `internal/store/metrics_list.go`: stored rows to models.
 
-See [the request walkthrough](go-request-walkthrough.md) for a line-by-line
-example.
-
-Validation: not run for this revision.
+See [the request walkthrough](go-request-walkthrough.md) for a step-by-step example.

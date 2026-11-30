@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func appendVarint(dst []byte, value uint64) []byte {
@@ -152,15 +154,15 @@ func TestWorkoutWithoutVersionMarkerIsRejected(t *testing.T) {
 func TestDetailOnlyInputCreatesNoWorkout(t *testing.T) {
 	start := time.Date(2026, 6, 22, 2, 20, 16, 0, time.UTC)
 	batch, err := ParseBlobs(Catalog{}, map[string][]byte{
-		typeWorkoutDetail: detailStream(start.Add(280 * time.Millisecond)),
+		health.TypeWorkoutDetail: detailStream(start.Add(280 * time.Millisecond)),
 	}, workoutWindow(start))
 	if err != nil {
 		t.Fatalf("parse detail: %v", err)
 	}
-	if len(batch.Workouts) != 0 {
-		t.Fatalf("detail only input produced %d workouts", len(batch.Workouts))
+	if len(batch.Observations.Workouts) != 0 {
+		t.Fatalf("detail only input produced %d workouts", len(batch.Observations.Workouts))
 	}
-	result := batch.Types[typeWorkoutDetail]
+	result := batch.Types[health.TypeWorkoutDetail]
 	if result.Rows != 0 || result.Dropped != 1 {
 		t.Fatalf("result = %+v, want one unmatched block and no rows", result)
 	}
@@ -170,16 +172,16 @@ func TestDetailBlockAttachesInsideTheSummaryWindow(t *testing.T) {
 	start := time.Date(2026, 6, 22, 2, 20, 16, 0, time.UTC)
 	summary := encodeWorkout(workoutSpec{start: start.Unix(), duration: 600, sport: new(92)})
 	batch, err := ParseBlobs(Catalog{}, map[string][]byte{
-		typeWorkout:       summary,
-		typeWorkoutDetail: detailStream(start.Add(280 * time.Millisecond)),
+		health.TypeWorkout:       summary,
+		health.TypeWorkoutDetail: detailStream(start.Add(280 * time.Millisecond)),
 	}, workoutWindow(start))
 	if err != nil {
 		t.Fatalf("parse blobs: %v", err)
 	}
-	if len(batch.Workouts) != 1 || !batch.Workouts[0].HasDetail {
-		t.Fatalf("workouts = %+v, want one summary with detail", batch.Workouts)
+	if len(batch.Observations.Workouts) != 1 || !batch.Observations.Workouts[0].HasDetail {
+		t.Fatalf("workouts = %+v, want one summary with detail", batch.Observations.Workouts)
 	}
-	if result := batch.Types[typeWorkoutDetail]; result.ProcessedThrough == nil ||
+	if result := batch.Types[health.TypeWorkoutDetail]; result.ProcessedThrough == nil ||
 		!result.ProcessedThrough.Equal(start.Add(600*time.Second)) {
 		t.Fatalf("0x06 processedThrough = %v, want the attached workout end", result.ProcessedThrough)
 	}
@@ -189,8 +191,8 @@ func TestDetailTrailerBlocksKeepTheWorkoutCount(t *testing.T) {
 	start := time.Date(2026, 6, 22, 2, 20, 16, 0, time.UTC)
 	summary := encodeWorkout(workoutSpec{start: start.Unix(), duration: 600, sport: new(92)})
 	batch, err := ParseBlobs(Catalog{}, map[string][]byte{
-		typeWorkout: summary,
-		typeWorkoutDetail: detailStream(
+		health.TypeWorkout: summary,
+		health.TypeWorkoutDetail: detailStream(
 			start.Add(time.Second),
 			start.Add(700*time.Second),
 		),
@@ -198,10 +200,10 @@ func TestDetailTrailerBlocksKeepTheWorkoutCount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse blobs: %v", err)
 	}
-	if len(batch.Workouts) != 1 || !batch.Workouts[0].HasDetail {
-		t.Fatalf("workouts = %+v, want one summary with attached detail", batch.Workouts)
+	if len(batch.Observations.Workouts) != 1 || !batch.Observations.Workouts[0].HasDetail {
+		t.Fatalf("workouts = %+v, want one summary with attached detail", batch.Observations.Workouts)
 	}
-	result := batch.Types[typeWorkoutDetail]
+	result := batch.Types[health.TypeWorkoutDetail]
 	if result.Dropped != 1 || len(result.Warnings) != 1 ||
 		result.Warnings[0].String() != "unmatched_workout_detail offset=12 count=1" {
 		t.Fatalf("result = %+v, want the trailer block warned at offset 12", result)
@@ -213,21 +215,21 @@ func TestAmbiguousDetailBlockIsNotAttached(t *testing.T) {
 	first := encodeWorkout(workoutSpec{start: start.Unix(), duration: 600, sport: new(92)})
 	second := encodeWorkout(workoutSpec{start: start.Add(300 * time.Second).Unix(), duration: 600, sport: new(92)})
 	batch, err := ParseBlobs(Catalog{}, map[string][]byte{
-		typeWorkout:       append(first, second...),
-		typeWorkoutDetail: detailStream(start.Add(400 * time.Second)),
+		health.TypeWorkout:       append(first, second...),
+		health.TypeWorkoutDetail: detailStream(start.Add(400 * time.Second)),
 	}, workoutWindow(start))
 	if err != nil {
 		t.Fatalf("parse blobs: %v", err)
 	}
-	if len(batch.Workouts) != 2 {
-		t.Fatalf("workouts = %d, want both overlapping summaries", len(batch.Workouts))
+	if len(batch.Observations.Workouts) != 2 {
+		t.Fatalf("workouts = %d, want both overlapping summaries", len(batch.Observations.Workouts))
 	}
-	for _, workout := range batch.Workouts {
+	for _, workout := range batch.Observations.Workouts {
 		if workout.HasDetail {
 			t.Fatalf("ambiguous block attached to %+v", workout)
 		}
 	}
-	if result := batch.Types[typeWorkoutDetail]; result.Dropped != 1 {
+	if result := batch.Types[health.TypeWorkoutDetail]; result.Dropped != 1 {
 		t.Fatalf("result = %+v, want the ambiguous block counted", result)
 	}
 }

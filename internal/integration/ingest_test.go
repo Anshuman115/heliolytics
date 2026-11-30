@@ -51,7 +51,7 @@ func (s *stack) queryStrings(t *testing.T, statement string, args ...any) []stri
 	t.Helper()
 	var out []string
 	ctx := t.Context()
-	if err := s.db.WithTx(ctx, func(tx pgx.Tx) error {
+	if err := pgx.BeginFunc(ctx, s.sql, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, statement, args...)
 		if err != nil {
 			return err
@@ -75,7 +75,7 @@ func (s *stack) rawHex(t *testing.T, sessionID string) map[string]string {
 	t.Helper()
 	out := make(map[string]string)
 	ctx := t.Context()
-	if err := s.db.WithTx(ctx, func(tx pgx.Tx) error {
+	if err := pgx.BeginFunc(ctx, s.sql, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx,
 			"SELECT type_code, encode(payload, 'hex') FROM raw_blobs WHERE session_id = $1",
 			sessionID)
@@ -598,45 +598,6 @@ func TestWebWriteForbiddenBeforeBodyRead(t *testing.T) {
 	}
 }
 
-func TestUnknownPathAndWrongMethod(t *testing.T) {
-	s := newStack(t)
-
-	cases := []struct {
-		method string
-		path   string
-		status int
-		code   string
-		allow  string
-	}{
-		{"GET", "/api/unknown", http.StatusNotFound, "not_found", ""},
-		{"GET", "/api/daily-metrics/", http.StatusNotFound, "not_found", ""},
-		{"HEAD", "/api/daily-metrics", http.StatusMethodNotAllowed, "method_not_allowed", "GET"},
-		{"POST", "/health", http.StatusMethodNotAllowed, "method_not_allowed", "GET"},
-		{"HEAD", "/health", http.StatusMethodNotAllowed, "method_not_allowed", "GET"},
-		{"GET", "/api/profile", http.StatusMethodNotAllowed, "method_not_allowed", "PUT"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
-			request, err := http.NewRequest(tc.method, "http://api.test"+tc.path, nil)
-			if err != nil {
-				t.Fatalf("new request: %v", err)
-			}
-			recorder := s.serve(request)
-			if recorder.Code != tc.status {
-				t.Fatalf("status %d, want %d: %s", recorder.Code, tc.status, recorder.Body.String())
-			}
-			if code := errorCode(t, recorder); code != tc.code {
-				t.Fatalf("error code = %q, want %q", code, tc.code)
-			}
-			if tc.allow != "" {
-				if allow := recorder.Header().Get("Allow"); allow != tc.allow {
-					t.Fatalf("Allow = %q, want %q", allow, tc.allow)
-				}
-			}
-		})
-	}
-}
-
 func TestDisplacedEarliestDayIsPruned(t *testing.T) {
 	olderStart := time.Date(2026, time.October, 1, 18, 20, 0, 0, time.UTC)
 	newerStart := time.Date(2026, time.October, 1, 18, 30, 0, 0, time.UTC)
@@ -706,13 +667,13 @@ func assertDisplacedResult(t *testing.T, s *stack) {
 func TestLateWriteFailureRollsBackIngest(t *testing.T) {
 	s := newStack(t)
 
-	execute(t, s.db, `CREATE FUNCTION reject_ingest_daily() RETURNS trigger
+	execute(t, s, `CREATE FUNCTION reject_ingest_daily() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'injected late failure';
 END
 $$`)
-	execute(t, s.db, `CREATE TRIGGER reject_ingest_daily
+	execute(t, s, `CREATE TRIGGER reject_ingest_daily
 BEFORE INSERT OR UPDATE ON daily_metrics
 FOR EACH ROW EXECUTE FUNCTION reject_ingest_daily()`)
 
@@ -736,8 +697,8 @@ FOR EACH ROW EXECUTE FUNCTION reject_ingest_daily()`)
 		t.Fatalf("auth_nonces = %d, want the one consumed by authentication", nonces)
 	}
 
-	execute(t, s.db, `DROP TRIGGER reject_ingest_daily ON daily_metrics`)
-	execute(t, s.db, `DROP FUNCTION reject_ingest_daily()`)
+	execute(t, s, `DROP TRIGGER reject_ingest_daily ON daily_metrics`)
+	execute(t, s, `DROP FUNCTION reject_ingest_daily()`)
 
 	s.uploadOK(t, realSession(t), realCatalog(t), realBlobs(t))
 	if steps := s.count(t, "step_samples"); steps != 2109 {

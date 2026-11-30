@@ -19,7 +19,7 @@ func (h *metricsHandler) series(w http.ResponseWriter, r *http.Request) {
 	}
 	days, err := h.st.ListHealthSamplesCompact(r.Context(), from, to)
 	if err != nil {
-		writeStoreFailure(w, "series", err)
+		writeStoreFailure(w, "series", err, "")
 		return
 	}
 	for i := range days {

@@ -14,7 +14,7 @@ func (h *metricsHandler) temperature(w http.ResponseWriter, r *http.Request) {
 	}
 	days, err := h.st.ListTemperatureCompact(r.Context(), from, to)
 	if err != nil {
-		writeStoreFailure(w, "temperature", err)
+		writeStoreFailure(w, "temperature", err, "")
 		return
 	}
 	for i := range days {

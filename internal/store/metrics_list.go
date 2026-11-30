@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store/db"
 )
 
@@ -46,13 +47,13 @@ type DayMetric struct {
 
 type SleepMetric struct {
 	DayKey string
-	Row    SleepRow
+	Row    health.SleepRow
 }
 
 type ActivityMetric struct {
 	DayKey      string
 	DurationSec int
-	Row         ActivityRow
+	Row         health.ActivityRow
 }
 
 type CompactDay struct {
@@ -88,7 +89,7 @@ func dayMetricFromRow(r db.DailyMetric) DayMetric {
 		components = json.RawMessage(r.ReadinessComponents)
 	}
 	return DayMetric{
-		DayKey:              r.DayKey.Time.Format(dateLayout),
+		DayKey:              r.DayKey.Time.Format(health.DateLayout),
 		Steps:               int4Val(r.Steps),
 		AvgHr:               float4Val(r.AvgHr),
 		RestingHr:           float4Val(r.RestingHr),
@@ -170,7 +171,7 @@ func (s *Store) ListSleep(ctx context.Context, from, to string) ([]SleepMetric, 
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, SleepMetric{DayKey: dateOf(r.DayKey).Format(dateLayout), Row: row})
+		out = append(out, SleepMetric{DayKey: dateOf(r.DayKey).Format(health.DateLayout), Row: row})
 	}
 	return out, nil
 }
@@ -180,30 +181,14 @@ func (s *Store) ListActivities(ctx context.Context, from, to string) ([]Activity
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListActivitiesRange(ctx, db.ListActivitiesRangeParams{
-		FromDay: pgDate(fromDay),
-		ToDay:   pgDate(toDay),
-	})
+	rows, err := listActivities(ctx, s.q, fromDay, toDay)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]ActivityMetric, 0, len(rows))
-	for _, r := range rows {
-		row := ActivityRow{
-			StartedAt: r.StartedAt.Time,
-			EndedAt:   r.EndedAt.Time,
-			Kind:      r.Kind,
-			SportType: int(r.SportType),
-			SportName: r.SportName,
-			Calories:  int2Val(r.Calories),
-			AvgHR:     int2Val(r.AvgHr),
-			MaxHR:     int2Val(r.MaxHr),
-			MinHR:     int2Val(r.MinHr),
-			Steps:     int4Val(r.Steps),
-			HasDetail: r.HasDetail,
-		}
+	for _, row := range rows {
 		out = append(out, ActivityMetric{
-			DayKey:      dayOf(row.StartedAt).Format(dateLayout),
+			DayKey:      health.DayOf(row.StartedAt).Format(health.DateLayout),
 			DurationSec: int(row.EndedAt.Sub(row.StartedAt).Seconds()),
 			Row:         row,
 		})

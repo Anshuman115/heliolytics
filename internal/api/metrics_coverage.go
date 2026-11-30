@@ -3,7 +3,7 @@ package api
 import (
 	"net/http"
 
-	"github.com/Anshuman115/heliolytics/internal/store"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 type coverageResponse struct {
@@ -16,16 +16,16 @@ type coverageResponse struct {
 func (h *metricsHandler) coverage(w http.ResponseWriter, r *http.Request) {
 	cov, err := h.st.GetCoverage(r.Context())
 	if err != nil {
-		writeStoreFailure(w, "coverage", err)
+		writeStoreFailure(w, "coverage", err, "")
 		return
 	}
 	out := coverageResponse{
 		HasData:      cov.HasData,
 		LastIngestAt: formatOptional(cov.LastIngestAt),
 		DataThrough:  formatOptional(cov.DataThrough),
-		Types:        make(map[string]*string, len(store.MeasuredTypeCodes)),
+		Types:        make(map[string]*string, len(health.MeasuredTypes)),
 	}
-	for _, code := range store.MeasuredTypeCodes {
+	for _, code := range health.MeasuredTypes {
 		out.Types[code] = formatOptional(cov.Types[code])
 	}
 	writeJSON(w, http.StatusOK, out)

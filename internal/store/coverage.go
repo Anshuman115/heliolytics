@@ -5,23 +5,24 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store/db"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// RefreshTypeCoverage recomputes exact canonical watermarks and removes empty
+// refreshTypeCoverage recomputes exact canonical watermarks and removes empty
 // ones. Workout summaries also refresh detail coverage because a summary-only
 // winner can displace a detailed workout.
-func (s *Store) RefreshTypeCoverage(ctx context.Context, tx pgx.Tx, typeCodes []string) error {
-	q := db.New(tx)
+func (t *Tx) refreshTypeCoverage(ctx context.Context, typeCodes []string) error {
+	q := t.q
 	refreshDetail := false
 	hasDetail := false
 	for _, code := range typeCodes {
-		if code == "0x05" {
+		if code == health.TypeWorkout {
 			refreshDetail = true
 		}
-		if code == "0x06" {
+		if code == health.TypeWorkoutDetail {
 			hasDetail = true
 		}
 		if !isMeasuredType(code) {
@@ -32,7 +33,7 @@ func (s *Store) RefreshTypeCoverage(ctx context.Context, tx pgx.Tx, typeCodes []
 		}
 	}
 	if refreshDetail && !hasDetail {
-		return refreshCanonicalCoverage(ctx, q, "0x06")
+		return refreshCanonicalCoverage(ctx, q, health.TypeWorkoutDetail)
 	}
 	return nil
 }
@@ -43,13 +44,6 @@ func refreshCanonicalCoverage(ctx context.Context, q *db.Queries, code string) e
 		return err
 	}
 	return writeCoverage(ctx, q, code, at)
-}
-
-func (s *Store) UpsertCoverage(ctx context.Context, tx pgx.Tx, typeCode string, dataThrough *time.Time) error {
-	if !isMeasuredType(typeCode) {
-		return invalidRow("coverage", "type_code %q is not a measured type", typeCode)
-	}
-	return writeCoverage(ctx, db.New(tx), typeCode, dataThrough)
 }
 
 func writeCoverage(ctx context.Context, q *db.Queries, typeCode string, dataThrough *time.Time) error {
@@ -68,41 +62,41 @@ func maxCanonicalAt(ctx context.Context, q *db.Queries, typeCode string, session
 		err error
 	)
 	switch typeCode {
-	case "0x01":
+	case health.TypeActivity:
 		steps, stepErr := scalarTime(q.MaxStepSampleAt(ctx, sessionID))
 		if stepErr != nil {
 			return nil, stepErr
 		}
 		heartRate, hrErr := scalarTime(q.MaxHeartRateSampleAt(ctx, db.MaxHeartRateSampleAtParams{
-			Source:    "0x01",
+			Source:    health.TypeActivity,
 			SessionID: sessionID,
 		}))
 		if hrErr != nil {
 			return nil, hrErr
 		}
 		return latestOf(timePtr(steps), timePtr(heartRate)), nil
-	case "0x46":
-		at, err = q.MaxHeartRateSampleAt(ctx, db.MaxHeartRateSampleAtParams{Source: "0x46", SessionID: sessionID})
-	case "0x05":
+	case health.TypeContinuousHR:
+		at, err = q.MaxHeartRateSampleAt(ctx, db.MaxHeartRateSampleAtParams{Source: health.TypeContinuousHR, SessionID: sessionID})
+	case health.TypeWorkout:
 		at, err = q.MaxWorkoutEndAt(ctx, db.MaxWorkoutEndAtParams{SessionID: sessionID})
-	case "0x06":
+	case health.TypeWorkoutDetail:
 		at, err = q.MaxWorkoutEndAt(ctx, db.MaxWorkoutEndAtParams{
 			HasDetail: pgtype.Bool{Bool: true, Valid: true},
 			SessionID: sessionID,
 		})
-	case "0x0D":
+	case health.TypePAI:
 		at, err = q.MaxPaiSampledAt(ctx, sessionID)
-	case "0x13":
+	case health.TypeStress:
 		at, err = q.MaxStressSampleAt(ctx, sessionID)
-	case "0x25":
+	case health.TypeSpO2:
 		at, err = q.MaxSpo2SampleAt(ctx, sessionID)
-	case "0x2E":
+	case health.TypeTemperature:
 		at, err = q.MaxTemperatureSampleAt(ctx, sessionID)
-	case "0x38":
+	case health.TypeRespiration:
 		at, err = q.MaxRespSampleAt(ctx, sessionID)
-	case "0x48":
+	case health.TypeSleep:
 		at, err = q.MaxSleepEndAt(ctx, sessionID)
-	case "0x49":
+	case health.TypeHRV:
 		at, err = q.MaxHrvSampleAt(ctx, sessionID)
 	default:
 		return nil, invalidRow("coverage", "type_code %q has no canonical mapping", typeCode)
@@ -151,8 +145,8 @@ func (s *Store) GetCoverage(ctx context.Context) (DataCoverage, error) {
 	if err != nil {
 		return DataCoverage{}, err
 	}
-	types := make(map[string]*time.Time, len(MeasuredTypeCodes))
-	for _, code := range MeasuredTypeCodes {
+	types := make(map[string]*time.Time, len(health.MeasuredTypes))
+	for _, code := range health.MeasuredTypes {
 		types[code] = nil
 	}
 	for _, r := range rows {

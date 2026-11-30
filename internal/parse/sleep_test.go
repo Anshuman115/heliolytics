@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 const (
@@ -57,7 +59,7 @@ func putNapStage(record []byte, index, start, end, stageType int) {
 	record[offset+4] = byte(stageType)
 }
 
-func parseOneSleep(t *testing.T, record []byte) ([]SleepRow, TypeResult) {
+func parseOneSleep(t *testing.T, record []byte) ([]health.SleepRow, TypeResult) {
 	t.Helper()
 	rows, result, err := parseSleep(record, sleepWindow())
 	if err != nil {
@@ -77,9 +79,9 @@ func TestSleepDayKeyComesFromMidnightField(t *testing.T) {
 		t.Fatalf("sleep rows = %d, want 1", len(rows))
 	}
 	want := time.Date(2026, 6, 21, 19, 50, 0, 0, time.UTC)
-	if rows[0].DayKey != "2026-06-22" || !rows[0].StartedAt.Equal(want) {
+	if !rows[0].DayKey.Equal(health.Day(2026, time.June, 22)) || !rows[0].StartedAt.Equal(want) {
 		t.Fatalf("row = day=%s start=%s, want day=2026-06-22 start=%s",
-			rows[0].DayKey, formatFixtureTime(rows[0].StartedAt), formatFixtureTime(want))
+			rows[0].DayKey.Format(health.DateLayout), formatFixtureTime(rows[0].StartedAt), formatFixtureTime(want))
 	}
 
 	changed := sleepRecord(sleepFixtureWrite+3*86400, sleepFixtureMidnight, 1520, 1530)
@@ -87,7 +89,7 @@ func TestSleepDayKeyComesFromMidnightField(t *testing.T) {
 	putSleepStage(changed, 0, 1520, 1529, 4)
 	putSleepTotals(changed, 0, 10, 0, 0)
 	again, _ := parseOneSleep(t, changed)
-	if len(again) != 1 || again[0].DayKey != rows[0].DayKey ||
+	if len(again) != 1 || !again[0].DayKey.Equal(rows[0].DayKey) ||
 		!again[0].StartedAt.Equal(rows[0].StartedAt) || !again[0].EndedAt.Equal(rows[0].EndedAt) {
 		t.Fatalf("changing the write epoch changed the row identity: before=%+v after=%+v", rows[0], again)
 	}
@@ -151,7 +153,7 @@ func TestSleepPhantomMainRecordKeepsIndependentNap(t *testing.T) {
 	if result.Dropped != 1 {
 		t.Errorf("dropped = %d, want the phantom main record", result.Dropped)
 	}
-	if rows[0].TotalMins != 74 || rows[0].LightMins != 59 || rows[0].DeepMins != 10 || rows[0].REMMins != 5 {
+	if rows[0].TotalMins != 74 || rows[0].LightMins != 59 || rows[0].DeepMins != 10 || rows[0].RemMins != 5 {
 		t.Errorf("nap totals = %+v, want 74/59/10/5", rows[0])
 	}
 }
@@ -267,8 +269,8 @@ func TestSleepWriteDayRegression(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("sleep rows = %d, want 1", len(rows))
 	}
-	if rows[0].DayKey != "2026-09-25" {
-		t.Fatalf("day key = %s, want 2026-09-25", rows[0].DayKey)
+	if got := rows[0].DayKey; !got.Equal(health.Day(2026, time.September, 25)) {
+		t.Fatalf("day key = %s, want 2026-09-25", got.Format(health.DateLayout))
 	}
 	wantStart := time.Date(2026, 9, 24, 19, 59, 0, 0, time.UTC)
 	if !rows[0].StartedAt.Equal(wantStart) {

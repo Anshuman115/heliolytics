@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -85,6 +86,15 @@ func serveHealth(t *testing.T, status int, body string) string {
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
 	return "http://" + listener.Addr().String() + "/health"
+}
+
+func healthAddr(t *testing.T, target string) string {
+	t.Helper()
+	u, err := url.Parse(target)
+	if err != nil {
+		t.Fatalf("parse %q: %v", target, err)
+	}
+	return u.Host
 }
 
 func TestCheckHealthAcceptsDocumentedBody(t *testing.T) {
@@ -252,10 +262,7 @@ func TestRunHealthcheckUsesProbeWithoutConfig(t *testing.T) {
 	t.Setenv("HELIOLYTICS_WEB_API_KEY", "")
 	t.Setenv("HELIOLYTICS_PHONE_API_KEY", "")
 
-	target := serveHealth(t, http.StatusOK, "ok")
-	previous := probeTarget
-	probeTarget = target
-	t.Cleanup(func() { probeTarget = previous })
+	t.Setenv("ADDR", healthAddr(t, serveHealth(t, http.StatusOK, "ok")))
 
 	var stderr syncBuffer
 	if code := run([]string{"-healthcheck"}, &stderr); code != 0 {
@@ -264,9 +271,7 @@ func TestRunHealthcheckUsesProbeWithoutConfig(t *testing.T) {
 }
 
 func TestRunHealthcheckFailsWithoutAPI(t *testing.T) {
-	previous := probeTarget
-	probeTarget = serveHealth(t, http.StatusServiceUnavailable, "ok")
-	t.Cleanup(func() { probeTarget = previous })
+	t.Setenv("ADDR", healthAddr(t, serveHealth(t, http.StatusServiceUnavailable, "ok")))
 
 	var stderr syncBuffer
 	if code := run([]string{"-healthcheck"}, &stderr); code == 0 {

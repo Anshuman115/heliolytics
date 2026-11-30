@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store/db"
 	"github.com/jackc/pgx/v5"
 )
@@ -19,7 +20,7 @@ type Profile struct {
 
 func (s *Store) GetProfile(ctx context.Context) (Profile, error) { return getProfile(ctx, s.q) }
 
-func (v *TxView) GetProfile(ctx context.Context) (Profile, error) { return getProfile(ctx, v.q) }
+func (t *Tx) GetProfile(ctx context.Context) (Profile, error) { return getProfile(ctx, t.q) }
 
 func getProfile(ctx context.Context, q *db.Queries) (Profile, error) {
 	row, err := q.SelectProfile(ctx)
@@ -40,7 +41,7 @@ func getProfile(ctx context.Context, q *db.Queries) (Profile, error) {
 	return p, nil
 }
 
-func (v *TxView) PutProfile(ctx context.Context, p Profile) error {
+func (t *Tx) PutProfile(ctx context.Context, p Profile) error {
 	if p.Sex != nil && *p.Sex != "male" && *p.Sex != "female" {
 		return invalidRow("profile", "sex must be male or female")
 	}
@@ -52,7 +53,7 @@ func (v *TxView) PutProfile(ctx context.Context, p Profile) error {
 	}
 	birthDate := p.BirthDate
 	if birthDate != nil {
-		birthDate = new(dayOf(*birthDate))
+		birthDate = new(health.DayOf(*birthDate))
 	}
 	height, err := numericPtr(p.HeightCm)
 	if err != nil {
@@ -62,7 +63,7 @@ func (v *TxView) PutProfile(ctx context.Context, p Profile) error {
 	if err != nil {
 		return invalidRow("profile", "weight_kg not representable")
 	}
-	return v.q.UpsertProfile(ctx, db.UpsertProfileParams{
+	return t.q.UpsertProfile(ctx, db.UpsertProfileParams{
 		Name:      textPtr(p.Name),
 		BirthDate: datePtr(birthDate),
 		Sex:       textPtr(p.Sex),

@@ -2,82 +2,69 @@ package parse
 
 import (
 	"encoding/binary"
-	"sort"
+	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
-type scalarSpec struct {
+type scalarSpec[T any] struct {
 	code       string
 	stride     int
 	valueAt    int
 	timezoneAt int
 	accept     func(int) bool
+	row        func(at time.Time, value int) T
+	at         func(T) time.Time
 }
 
-var hrvSpec = scalarSpec{
-	code: typeHRV, stride: 6, valueAt: 5, timezoneAt: 4,
-	accept: func(value int) bool { return value > 0 && value <= 300 },
+var hrvSpec = scalarSpec[health.HRVSample]{
+	code: health.TypeHRV, stride: 6, valueAt: 5, timezoneAt: 4,
+	accept: func(value int) bool { return value > 0 && value <= health.MaxRMSSDMS },
+	row: func(at time.Time, value int) health.HRVSample {
+		return health.HRVSample{At: at, RMSSDMS: float64(value)}
+	},
+	at: func(r health.HRVSample) time.Time { return r.At },
 }
 
-var respirationSpec = scalarSpec{
-	code: typeRespiration, stride: 8, valueAt: 5, timezoneAt: 4,
-	accept: func(value int) bool { return value >= 4 && value <= 40 },
+var respirationSpec = scalarSpec[health.RespSample]{
+	code: health.TypeRespiration, stride: 8, valueAt: 5, timezoneAt: 4,
+	accept: func(value int) bool { return value >= health.MinBreathsPerMin && value <= health.MaxBreathsPerMin },
+	row: func(at time.Time, value int) health.RespSample {
+		return health.RespSample{At: at, BRMin: float64(value)}
+	},
+	at: func(r health.RespSample) time.Time { return r.At },
 }
 
-func parseHRV(raw []byte, window Window) ([]ScalarRow, TypeResult, error) {
-	return parseScalarRecords(hrvSpec, raw, window)
-}
-
-func parseRespiration(raw []byte, window Window) ([]ScalarRow, TypeResult, error) {
-	return parseScalarRecords(respirationSpec, raw, window)
-}
-
-// parseStress decodes 0x13 as one byte per anchored minute. The wire value
-// 0xff is a missing reading and values above 100 are out of domain.
-func parseStress(raw []byte, catalog Catalog, window Window) ([]ScalarRow, TypeResult, error) {
-	records, trailing, err := minuteRecords(typeStress, raw, FindEntry(catalog, typeStress), 1)
+// parseStress decodes 0x13 as one byte per anchored minute. Values above 100,
+// including the 0xff missing marker, are out of domain.
+func parseStress(raw []byte, catalog Catalog, window Window) ([]health.StressSample, TypeResult, error) {
+	records, trailing, err := minuteRecords(health.TypeStress, raw, findEntry(catalog, health.TypeStress), 1)
 	if err != nil {
 		return nil, TypeResult{}, err
 	}
-	byTime := make(map[int64]ScalarRow, len(records))
+	byTime := make(map[int64]health.StressSample, len(records))
 	dropped := 0
 	for _, record := range records {
 		value := raw[record.off]
-		if !window.contains(record.at) || value == stepsMissing || value > 100 {
+		if !window.contains(record.at) || value > health.MaxStress {
 			dropped++
 			continue
 		}
-		byTime[record.at.Unix()] = ScalarRow{SampledAt: record.at, Value: float64(value)}
+		byTime[record.at.Unix()] = health.StressSample{At: record.at, Stress: int(value)}
 	}
-	out := make([]ScalarRow, 0, len(byTime))
-	for _, row := range byTime {
-		out = append(out, row)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].SampledAt.Before(out[j].SampledAt) })
-	result := TypeResult{
-		Status:        statusFor(trailing),
-		Rows:          len(out),
-		Dropped:       dropped,
-		TrailingBytes: trailing,
-	}
-	if trailing > 0 {
-		result.Warnings = append(result.Warnings, Warning{
-			Code: "trailing_fragment", ByteOffset: len(raw) - trailing, Count: trailing,
-		})
-	}
-	for i := range out {
-		result.ProcessedThrough = maxTime(result.ProcessedThrough, out[i].SampledAt)
-	}
-	return out, result, nil
+	out := sortedValues(byTime, func(a, b health.StressSample) bool { return a.At.Before(b.At) })
+	through := latest(out, func(r health.StressSample) time.Time { return r.At })
+	return out, newResult(len(raw), trailing, len(out), dropped, through), nil
 }
 
 // parseScalarRecords decodes records that carry their own UTC epoch, a device
 // timezone byte that must be IST and one numeric value byte.
-func parseScalarRecords(spec scalarSpec, raw []byte, window Window) ([]ScalarRow, TypeResult, error) {
+func parseScalarRecords[T any](spec scalarSpec[T], raw []byte, window Window) ([]T, TypeResult, error) {
 	offsets, trailing, err := fixedRecords(spec.code, raw, spec.stride)
 	if err != nil {
 		return nil, TypeResult{}, err
 	}
-	byTime := make(map[int64]ScalarRow, len(offsets))
+	byTime := make(map[int64]T, len(offsets))
 	dropped := 0
 	for _, off := range offsets {
 		if raw[off+spec.timezoneAt] != istTimezoneQuarter {
@@ -85,31 +72,13 @@ func parseScalarRecords(spec scalarSpec, raw []byte, window Window) ([]ScalarRow
 		}
 		epoch := int64(binary.LittleEndian.Uint32(raw[off:]))
 		value := raw[off+spec.valueAt]
-		at := EpochUTC(epoch)
+		at := epochUTC(epoch)
 		if !window.contains(at) || !spec.accept(int(value)) {
 			dropped++
 			continue
 		}
-		byTime[at.Unix()] = ScalarRow{SampledAt: at, Value: float64(value)}
+		byTime[at.Unix()] = spec.row(at, int(value))
 	}
-	out := make([]ScalarRow, 0, len(byTime))
-	for _, row := range byTime {
-		out = append(out, row)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].SampledAt.Before(out[j].SampledAt) })
-	result := TypeResult{
-		Status:        statusFor(trailing),
-		Rows:          len(out),
-		Dropped:       dropped,
-		TrailingBytes: trailing,
-	}
-	if trailing > 0 {
-		result.Warnings = append(result.Warnings, Warning{
-			Code: "trailing_fragment", ByteOffset: len(raw) - trailing, Count: trailing,
-		})
-	}
-	for i := range out {
-		result.ProcessedThrough = maxTime(result.ProcessedThrough, out[i].SampledAt)
-	}
-	return out, result, nil
+	out := sortedValues(byTime, func(a, b T) bool { return spec.at(a).Before(spec.at(b)) })
+	return out, newResult(len(raw), trailing, len(out), dropped, latest(out, spec.at)), nil
 }

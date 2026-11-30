@@ -3,19 +3,21 @@ package store
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 type RollupInputs struct {
-	HR           []HeartRateSample
-	Steps        []StepSample
+	HR           []health.HeartRateSample
+	Steps        []health.StepSample
 	Temperatures []TemperatureReadRow
-	HRV          []HRVSample
-	Stress       []StressSample
-	Resp         []RespSample
-	SpO2         []SpO2Sample
-	Sleep        []SleepRow
-	Activities   []ActivityRow
-	PAI          []PAIScore
+	HRV          []health.HRVSample
+	Stress       []health.StressSample
+	Resp         []health.RespSample
+	SpO2         []health.SpO2Sample
+	Sleep        []health.SleepRow
+	Activities   []health.ActivityRow
+	PAI          []health.PAIScore
 }
 
 type DailyAggregate struct {
@@ -58,15 +60,4 @@ type ReadinessUpdate struct {
 	Score          *int
 	Components     json.RawMessage
 	TempDeviationC *float64
-}
-
-type ActivityMinute struct {
-	At    time.Time
-	Steps int
-	HR    *int
-}
-
-type WorkoutInterval struct {
-	Start time.Time
-	End   time.Time
 }

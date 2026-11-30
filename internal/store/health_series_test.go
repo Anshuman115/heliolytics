@@ -5,13 +5,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func TestListDaysKeepsExplicitNullsAndDisplayBands(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
-	day := Day(2026, time.October, 1)
+	day := health.Day(2026, time.October, 1)
 
 	rows, err := st.ListDays(ctx, "2026-10-01", "2026-10-01")
 	if err != nil {
@@ -77,23 +77,20 @@ func TestListHealthSamplesCompactShape(t *testing.T) {
 	observedAt := day.Add(24 * time.Hour)
 	seedSession(t, st, "series-compact", day, observedAt)
 
-	mustTx(t, st, func(tx pgx.Tx) error {
-		if _, err := st.WriteHRV(ctx, tx, []HRVSample{
+	mustTx(t, st, func(tx *Tx) error {
+		if _, err := tx.writeHRV(ctx, []health.HRVSample{
 			{At: day.Add(time.Hour), RMSSDMS: 50},
 			{At: day.Add(2 * time.Hour), RMSSDMS: 55},
 		}, "series-compact", observedAt); err != nil {
 			return err
 		}
-		if _, err := st.WriteStress(ctx, tx,
-			[]StressSample{{At: day.Add(time.Hour), Stress: 30}}, "series-compact", observedAt); err != nil {
+		if _, err := tx.writeStress(ctx, []health.StressSample{{At: day.Add(time.Hour), Stress: 30}}, "series-compact", observedAt); err != nil {
 			return err
 		}
-		if _, err := st.WriteResp(ctx, tx,
-			[]RespSample{{At: day.Add(time.Hour), BRMin: 15.5}}, "series-compact", observedAt); err != nil {
+		if _, err := tx.writeResp(ctx, []health.RespSample{{At: day.Add(time.Hour), BRMin: 15.5}}, "series-compact", observedAt); err != nil {
 			return err
 		}
-		_, err := st.WriteSpO2(ctx, tx,
-			[]SpO2Sample{{At: day.Add(time.Hour), Source: "0x25", Mode: "auto", Pct: 97}},
+		_, err := tx.writeSpO2(ctx, []health.SpO2Sample{{At: day.Add(time.Hour), Source: "0x25", Mode: "auto", Pct: 97}},
 			"series-compact", observedAt)
 		return err
 	})
@@ -139,13 +136,13 @@ func TestListSleepAndActivitiesCarryAttributionDays(t *testing.T) {
 	observedAt := day.Add(24 * time.Hour)
 	seedSession(t, st, "attribution", day, observedAt)
 
-	mustTx(t, st, func(tx pgx.Tx) error {
-		if _, err := st.WriteSleep(ctx, tx, []SleepRow{
+	mustTx(t, st, func(tx *Tx) error {
+		if _, err := tx.writeSleep(ctx, []health.SleepRow{
 			sleepCandidate(day.Add(time.Hour), day.Add(2*time.Hour)),
 		}, "attribution", observedAt, false); err != nil {
 			return err
 		}
-		_, err := st.WriteWorkouts(ctx, tx, []ActivityRow{
+		_, err := tx.writeWorkouts(ctx, []health.ActivityRow{
 			workoutCandidate(day.Add(3*time.Hour), day.Add(4*time.Hour)),
 		}, "attribution", observedAt, false)
 		return err

@@ -8,27 +8,27 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 var chainDay = time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 
-func sleepCandidate(start, end time.Time) SleepRow {
-	return SleepRow{
+func sleepCandidate(start, end time.Time) health.SleepRow {
+	return health.SleepRow{
 		StartedAt:       start,
 		EndedAt:         end,
-		DayKey:          Day(2026, time.October, 1),
+		DayKey:          health.Day(2026, time.October, 1),
 		IsNap:           false,
 		Score:           new(50),
 		TotalMins:       60,
 		LightMins:       60,
-		Stages:          []SleepStagePoint{},
+		Stages:          []health.SleepStagePoint{},
 		StagesTruncated: true,
 	}
 }
 
-func workoutCandidate(start, end time.Time) ActivityRow {
-	return ActivityRow{
+func workoutCandidate(start, end time.Time) health.ActivityRow {
+	return health.ActivityRow{
 		StartedAt: start,
 		EndedAt:   end,
 		Kind:      "workout",
@@ -37,12 +37,12 @@ func workoutCandidate(start, end time.Time) ActivityRow {
 	}
 }
 
-func writeSleep(t *testing.T, st *Store, existing bool, sessionID string, observedAt time.Time, rows ...SleepRow) Mutation {
+func writeSleep(t *testing.T, st *Store, existing bool, sessionID string, observedAt time.Time, rows ...health.SleepRow) Mutation {
 	t.Helper()
 	var out Mutation
-	if err := st.WithTx(context.Background(), func(tx pgx.Tx) error {
+	if err := st.WithTx(context.Background(), func(tx *Tx) error {
 		var err error
-		out, err = st.WriteSleep(context.Background(), tx, rows, sessionID, observedAt, existing)
+		out, err = tx.writeSleep(context.Background(), rows, sessionID, observedAt, existing)
 		return err
 	}); err != nil {
 		t.Fatalf("write sleep: %v", err)
@@ -50,12 +50,12 @@ func writeSleep(t *testing.T, st *Store, existing bool, sessionID string, observ
 	return out
 }
 
-func writeWorkouts(t *testing.T, st *Store, existing bool, sessionID string, observedAt time.Time, rows ...ActivityRow) Mutation {
+func writeWorkouts(t *testing.T, st *Store, existing bool, sessionID string, observedAt time.Time, rows ...health.ActivityRow) Mutation {
 	t.Helper()
 	var out Mutation
-	if err := st.WithTx(context.Background(), func(tx pgx.Tx) error {
+	if err := st.WithTx(context.Background(), func(tx *Tx) error {
 		var err error
-		out, err = st.WriteWorkouts(context.Background(), tx, rows, sessionID, observedAt, existing)
+		out, err = tx.writeWorkouts(context.Background(), rows, sessionID, observedAt, existing)
 		return err
 	}); err != nil {
 		t.Fatalf("write workouts: %v", err)
@@ -63,13 +63,13 @@ func writeWorkouts(t *testing.T, st *Store, existing bool, sessionID string, obs
 	return out
 }
 
-func canonicalSleep(t *testing.T, st *Store) []SleepRow {
+func canonicalSleep(t *testing.T, st *Store) []health.SleepRow {
 	t.Helper()
 	metrics, err := st.ListSleep(context.Background(), "2026-09-20", "2026-10-10")
 	if err != nil {
 		t.Fatalf("list sleep: %v", err)
 	}
-	out := make([]SleepRow, 0, len(metrics))
+	out := make([]health.SleepRow, 0, len(metrics))
 	for _, m := range metrics {
 		out = append(out, m.Row)
 	}
@@ -77,13 +77,13 @@ func canonicalSleep(t *testing.T, st *Store) []SleepRow {
 	return out
 }
 
-func canonicalWorkouts(t *testing.T, st *Store) []ActivityRow {
+func canonicalWorkouts(t *testing.T, st *Store) []health.ActivityRow {
 	t.Helper()
 	metrics, err := st.ListActivities(context.Background(), "2026-09-20", "2026-10-10")
 	if err != nil {
 		t.Fatalf("list activities: %v", err)
 	}
-	out := make([]ActivityRow, 0, len(metrics))
+	out := make([]health.ActivityRow, 0, len(metrics))
 	for _, m := range metrics {
 		if m.Row.Kind != "workout" {
 			continue
@@ -280,8 +280,8 @@ func TestSleepCandidateConflictIsAtomic(t *testing.T) {
 	changed := sleepCandidate(start, end)
 	changed.LightMins = 30
 	changed.TotalMins = 30
-	err := st.WithTx(context.Background(), func(tx pgx.Tx) error {
-		_, err := st.WriteSleep(context.Background(), tx, []SleepRow{changed}, "conflict-a", chainObservedAt("a"), true)
+	err := st.WithTx(context.Background(), func(tx *Tx) error {
+		_, err := tx.writeSleep(context.Background(), []health.SleepRow{changed}, "conflict-a", chainObservedAt("a"), true)
 		return err
 	})
 	if !errors.Is(err, ErrSessionConflict) {
@@ -327,9 +327,8 @@ func TestSleepRetryWithShiftedStartConflicts(t *testing.T) {
 		sleepCandidate(startA, endA), sleepCandidate(startC, endC))
 
 	shifted := sleepCandidate(startC.Add(30*time.Minute), endC.Add(30*time.Minute))
-	err := st.WithTx(ctx, func(tx pgx.Tx) error {
-		_, err := st.WriteSleep(ctx, tx,
-			[]SleepRow{sleepCandidate(startA, endA), shifted}, "retry-shift", chainObservedAt("c"), true)
+	err := st.WithTx(ctx, func(tx *Tx) error {
+		_, err := tx.writeSleep(ctx, []health.SleepRow{sleepCandidate(startA, endA), shifted}, "retry-shift", chainObservedAt("c"), true)
 		return err
 	})
 	if !errors.Is(err, ErrSessionConflict) {
@@ -354,9 +353,8 @@ func TestWorkoutRetryWithDroppedCandidateConflicts(t *testing.T) {
 	writeWorkouts(t, st, false, "retry-drop", chainObservedAt("c"),
 		workoutCandidate(startA, endA), workoutCandidate(startC, endC))
 
-	err := st.WithTx(ctx, func(tx pgx.Tx) error {
-		_, err := st.WriteWorkouts(ctx, tx,
-			[]ActivityRow{workoutCandidate(startA, endA)}, "retry-drop", chainObservedAt("c"), true)
+	err := st.WithTx(ctx, func(tx *Tx) error {
+		_, err := tx.writeWorkouts(ctx, []health.ActivityRow{workoutCandidate(startA, endA)}, "retry-drop", chainObservedAt("c"), true)
 		return err
 	})
 	if !errors.Is(err, ErrSessionConflict) {
@@ -378,7 +376,7 @@ func TestIdenticalCandidateRetryIsANoOp(t *testing.T) {
 	startA, endA := chainInterval("a")
 	startC, endC := chainInterval("c")
 
-	sleepRows := []SleepRow{sleepCandidate(startA, endA), sleepCandidate(startC, endC)}
+	sleepRows := []health.SleepRow{sleepCandidate(startA, endA), sleepCandidate(startC, endC)}
 	if mut := writeSleep(t, st, false, "retry-same", chainObservedAt("c"), sleepRows...); !mut.Changed {
 		t.Fatal("first sleep write reported no change")
 	}
@@ -387,7 +385,7 @@ func TestIdenticalCandidateRetryIsANoOp(t *testing.T) {
 		t.Fatalf("identical sleep retry = %+v, want no mutation", mut)
 	}
 
-	workoutRows := []ActivityRow{workoutCandidate(startA, endA), workoutCandidate(startC, endC)}
+	workoutRows := []health.ActivityRow{workoutCandidate(startA, endA), workoutCandidate(startC, endC)}
 	if mut := writeWorkouts(t, st, false, "retry-same", chainObservedAt("c"), workoutRows...); !mut.Changed {
 		t.Fatal("first workout write reported no change")
 	}
@@ -418,8 +416,8 @@ func TestSleepZeroCandidateRetryWithCandidateConflicts(t *testing.T) {
 		t.Fatalf("empty retry = %+v, want no mutation", mut)
 	}
 
-	err := st.WithTx(ctx, func(tx pgx.Tx) error {
-		_, err := st.WriteSleep(ctx, tx, []SleepRow{sleepCandidate(start, end)},
+	err := st.WithTx(ctx, func(tx *Tx) error {
+		_, err := tx.writeSleep(ctx, []health.SleepRow{sleepCandidate(start, end)},
 			"zero-sleep", chainObservedAt("a"), true)
 		return err
 	})
@@ -456,8 +454,8 @@ func TestWorkoutZeroCandidateRetryWithCandidateConflicts(t *testing.T) {
 		t.Fatalf("empty retry = %+v, want no mutation", mut)
 	}
 
-	err := st.WithTx(ctx, func(tx pgx.Tx) error {
-		_, err := st.WriteWorkouts(ctx, tx, []ActivityRow{workoutCandidate(start, end)},
+	err := st.WithTx(ctx, func(tx *Tx) error {
+		_, err := tx.writeWorkouts(ctx, []health.ActivityRow{workoutCandidate(start, end)},
 			"zero-workout", chainObservedAt("a"), true)
 		return err
 	})
@@ -490,11 +488,11 @@ func TestSleepMovedAttributionDayReturnsBothDays(t *testing.T) {
 	seedSession(t, st, "moved-new", start.Add(-time.Hour), start.Add(20*24*time.Hour))
 
 	older := sleepCandidate(start, end)
-	older.DayKey = Day(2026, time.September, 26)
+	older.DayKey = health.Day(2026, time.September, 26)
 	writeSleep(t, st, false, "moved-old", start.Add(10*24*time.Hour), older)
 
 	newer := sleepCandidate(start, end)
-	newer.DayKey = Day(2026, time.September, 25)
+	newer.DayKey = health.Day(2026, time.September, 25)
 	mut := writeSleep(t, st, false, "moved-new", start.Add(20*24*time.Hour), newer)
 
 	if !mut.Changed {
@@ -503,11 +501,11 @@ func TestSleepMovedAttributionDayReturnsBothDays(t *testing.T) {
 	if len(mut.Days) != 2 {
 		t.Fatalf("mutation days = %v, want both old and new ownership", mut.Days)
 	}
-	if !mut.Days[0].Equal(Day(2026, time.September, 25)) || !mut.Days[1].Equal(Day(2026, time.September, 26)) {
+	if !mut.Days[0].Equal(health.Day(2026, time.September, 25)) || !mut.Days[1].Equal(health.Day(2026, time.September, 26)) {
 		t.Fatalf("mutation days = %v", mut.Days)
 	}
 	rows := canonicalSleep(t, st)
-	if len(rows) != 1 || !rows[0].DayKey.Equal(Day(2026, time.September, 25)) {
+	if len(rows) != 1 || !rows[0].DayKey.Equal(health.Day(2026, time.September, 25)) {
 		t.Fatalf("canonical sleep = %+v, want day 2026-09-25", rows)
 	}
 }
@@ -538,7 +536,7 @@ func TestSleepChangedStartReplacesWinner(t *testing.T) {
 
 func TestCrossMidnightWorkoutDisplacement(t *testing.T) {
 	st := newTestStore(t)
-	day := Day(2026, time.October, 2)
+	day := health.Day(2026, time.October, 2)
 	seedSession(t, st, "midnight-a", day.Add(-2*time.Hour), day.Add(24*time.Hour))
 	seedSession(t, st, "midnight-b", day.Add(-2*time.Hour), day.Add(48*time.Hour))
 
@@ -564,10 +562,10 @@ func TestWorkoutReconciliationPreservesAutoRows(t *testing.T) {
 	seedSession(t, st, "auto-vs-workout", chainDay, chainObservedAt("a"))
 	start, end := chainInterval("a")
 
-	mustTx(t, st, func(tx pgx.Tx) error {
-		view := NewTxView(tx)
+	mustTx(t, st, func(tx *Tx) error {
+		view := tx
 		_, err := view.ReplaceAutoActivities(context.Background(), start, end,
-			[]ActivityRow{{
+			[]health.ActivityRow{{
 				StartedAt: start,
 				EndedAt:   end,
 				Kind:      "auto",
@@ -598,8 +596,8 @@ func TestSleepCandidatesRejectWithinSessionOverlap(t *testing.T) {
 	startA, endA := chainInterval("a")
 	startB, endB := chainInterval("b")
 
-	err := st.WithTx(context.Background(), func(tx pgx.Tx) error {
-		_, err := st.WriteSleep(context.Background(), tx, []SleepRow{
+	err := st.WithTx(context.Background(), func(tx *Tx) error {
+		_, err := tx.writeSleep(context.Background(), []health.SleepRow{
 			sleepCandidate(startA, endA),
 			sleepCandidate(startB, endB),
 		}, "overlap-session", chainObservedAt("a"), false)
@@ -611,5 +609,83 @@ func TestSleepCandidatesRejectWithinSessionOverlap(t *testing.T) {
 	}
 	if n := countRows(t, st, "sleep_observations"); n != 0 {
 		t.Fatalf("candidates after a rejected batch = %d, want 0", n)
+	}
+}
+
+func TestWorkoutCandidatesRejectOutOfSchemaMetrics(t *testing.T) {
+	st := newTestStore(t)
+	start := chainDay.Add(9 * time.Hour)
+	seedSession(t, st, "workout-bounds", start, start.Add(2*time.Hour))
+	for name, mutate := range map[string]func(*health.ActivityRow){
+		"avg_hr below domain":   func(r *health.ActivityRow) { r.AvgHR = new(0) },
+		"max_hr above domain":   func(r *health.ActivityRow) { r.MaxHR = new(251) },
+		"calories above domain": func(r *health.ActivityRow) { r.Calories = new(10001) },
+		"negative steps":        func(r *health.ActivityRow) { r.Steps = new(-1) },
+		"min_hr below domain":   func(r *health.ActivityRow) { r.MinHR = new(health.MinBPM - 1) },
+		"steps above domain":    func(r *health.ActivityRow) { r.Steps = new(health.MaxSteps + 1) },
+	} {
+		row := workoutCandidate(start, start.Add(time.Hour))
+		mutate(&row)
+		err := st.WithTx(context.Background(), func(tx *Tx) error {
+			_, err := tx.writeWorkouts(context.Background(), []health.ActivityRow{row},
+				"workout-bounds", start.Add(2*time.Hour), false)
+			return err
+		})
+		var invalid *InvalidRowError
+		if !errors.As(err, &invalid) {
+			t.Fatalf("%s: err = %v, want an invalid row error", name, err)
+		}
+	}
+	edge := workoutCandidate(start, start.Add(time.Hour))
+	edge.AvgHR, edge.MinHR, edge.MaxHR = new(health.MinBPM), new(health.MinBPM), new(health.MaxBPM)
+	edge.Calories, edge.Steps = new(health.MaxWorkoutCalories), new(health.MaxSteps)
+	if err := st.WithTx(context.Background(), func(tx *Tx) error {
+		_, err := tx.writeWorkouts(context.Background(), []health.ActivityRow{edge},
+			"workout-bounds", start.Add(2*time.Hour), false)
+		return err
+	}); err != nil {
+		t.Fatalf("domain edge rejected: %v", err)
+	}
+}
+
+func TestReplaceAutoActivitiesRejectsOutOfSchemaMetrics(t *testing.T) {
+	st := newTestStore(t)
+	start := chainDay.Add(9 * time.Hour)
+	end := start.Add(time.Hour)
+	seedSession(t, st, "auto-bounds", start, start.Add(2*time.Hour))
+	observedAt := start.Add(2 * time.Hour)
+	autoRow := func() health.ActivityRow {
+		return health.ActivityRow{StartedAt: start, EndedAt: end, Kind: health.KindAuto, SportName: "Walk"}
+	}
+	for name, mutate := range map[string]func(*health.ActivityRow){
+		"steps above domain":    func(r *health.ActivityRow) { r.Steps = new(health.MaxSteps + 1) },
+		"negative steps":        func(r *health.ActivityRow) { r.Steps = new(-1) },
+		"avg_hr below domain":   func(r *health.ActivityRow) { r.AvgHR = new(health.MinBPM - 1) },
+		"calories above domain": func(r *health.ActivityRow) { r.Calories = new(health.MaxWorkoutCalories + 1) },
+	} {
+		row := autoRow()
+		mutate(&row)
+		err := st.WithTx(context.Background(), func(tx *Tx) error {
+			_, err := tx.ReplaceAutoActivities(context.Background(), start, end,
+				[]health.ActivityRow{row}, "auto-bounds", observedAt)
+			return err
+		})
+		var invalid *InvalidRowError
+		if !errors.As(err, &invalid) {
+			t.Fatalf("%s: err = %v, want an invalid row error", name, err)
+		}
+	}
+	edge := autoRow()
+	edge.AvgHR, edge.MinHR, edge.MaxHR = new(health.MinBPM), new(health.MinBPM), new(health.MaxBPM)
+	edge.Calories, edge.Steps = new(health.MaxWorkoutCalories), new(health.MaxSteps)
+	if err := st.WithTx(context.Background(), func(tx *Tx) error {
+		_, err := tx.ReplaceAutoActivities(context.Background(), start, end,
+			[]health.ActivityRow{edge}, "auto-bounds", observedAt)
+		return err
+	}); err != nil {
+		t.Fatalf("domain edge rejected: %v", err)
+	}
+	if n := countRows(t, st, "activities"); n != 1 {
+		t.Fatalf("auto rows after the domain edge = %d, want 1", n)
 	}
 }

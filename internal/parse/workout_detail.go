@@ -1,9 +1,15 @@
 package parse
 
+import (
+	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
+)
+
 // attachWorkoutDetails marks summaries that carry detail evidence. A block
 // attaches to the single summary whose half-open window contains it; an
 // ambiguous or unmatched block is warned and never creates a session.
-func attachWorkoutDetails(workouts []WorkoutRow, blocks []detailBlock) TypeResult {
+func attachWorkoutDetails(workouts []health.ActivityRow, blocks []detailBlock) TypeResult {
 	unmatched := 0
 	firstUnmatched := -1
 	for _, block := range blocks {
@@ -25,16 +31,17 @@ func attachWorkoutDetails(workouts []WorkoutRow, blocks []detailBlock) TypeResul
 		}
 		workouts[matched].HasDetail = true
 	}
-	result := TypeResult{Status: "accepted", Rows: 0, Dropped: unmatched}
+	var through *time.Time
+	for i := range workouts {
+		if workouts[i].HasDetail {
+			through = maxTime(through, workouts[i].EndedAt)
+		}
+	}
+	result := newResult(0, 0, 0, unmatched, through)
 	if unmatched > 0 {
 		result.Warnings = append(result.Warnings, Warning{
 			Code: "unmatched_workout_detail", ByteOffset: firstUnmatched, Count: unmatched,
 		})
-	}
-	for i := range workouts {
-		if workouts[i].HasDetail {
-			result.ProcessedThrough = maxTime(result.ProcessedThrough, workouts[i].EndedAt)
-		}
 	}
 	return result
 }

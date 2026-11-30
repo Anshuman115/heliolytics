@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func TestSameInstantTwoHeartRateSourcesCoexist(t *testing.T) {
@@ -16,9 +16,8 @@ func TestSameInstantTwoHeartRateSourcesCoexist(t *testing.T) {
 	seedSession(t, st, "hr-sources", at.Add(-time.Hour), observedAt)
 
 	write := func(source string, bpm int) {
-		mustTx(t, st, func(tx pgx.Tx) error {
-			_, err := st.WriteHeartRate(ctx, tx,
-				[]HeartRateSample{{At: at, Source: source, BPM: bpm}}, "hr-sources", observedAt)
+		mustTx(t, st, func(tx *Tx) error {
+			_, err := tx.writeHeartRate(ctx, []health.HeartRateSample{{At: at, Source: source, BPM: bpm}}, "hr-sources", observedAt)
 			return err
 		})
 	}
@@ -50,18 +49,16 @@ func TestTemperatureWearProxyUsesCanonicalHeartRate(t *testing.T) {
 	observedAt := at.Add(time.Hour)
 	seedSession(t, st, "wear-proxy", at.Add(-time.Hour), observedAt)
 
-	mustTx(t, st, func(tx pgx.Tx) error {
-		_, err := st.WriteTemperature(ctx, tx,
-			[]TemperatureSample{{At: at, CentiC: 3627}}, "wear-proxy", observedAt)
+	mustTx(t, st, func(tx *Tx) error {
+		_, err := tx.writeTemperature(ctx, []health.TemperatureSample{{At: at, CentiC: 3627}}, "wear-proxy", observedAt)
 		return err
 	})
 	if got := temperatureWear(t, st, at); got != false {
 		t.Fatal("proxy set without any heart rate")
 	}
 
-	mustTx(t, st, func(tx pgx.Tx) error {
-		_, err := st.WriteHeartRate(ctx, tx,
-			[]HeartRateSample{{At: at, Source: "0x46", BPM: 90}}, "wear-proxy", observedAt)
+	mustTx(t, st, func(tx *Tx) error {
+		_, err := tx.writeHeartRate(ctx, []health.HeartRateSample{{At: at, Source: "0x46", BPM: 90}}, "wear-proxy", observedAt)
 		return err
 	})
 	refreshWearProxy(t, st, at)
@@ -69,9 +66,8 @@ func TestTemperatureWearProxyUsesCanonicalHeartRate(t *testing.T) {
 		t.Fatal("0x46 alone must not qualify as the wear proxy heart rate")
 	}
 
-	mustTx(t, st, func(tx pgx.Tx) error {
-		_, err := st.WriteHeartRate(ctx, tx,
-			[]HeartRateSample{{At: at, Source: "0x01", BPM: 61}}, "wear-proxy", observedAt)
+	mustTx(t, st, func(tx *Tx) error {
+		_, err := tx.writeHeartRate(ctx, []health.HeartRateSample{{At: at, Source: "0x01", BPM: 61}}, "wear-proxy", observedAt)
 		return err
 	})
 	mut := refreshWearProxy(t, st, at)
@@ -86,13 +82,11 @@ func TestTemperatureWearProxyUsesCanonicalHeartRate(t *testing.T) {
 	}
 
 	outOfDomain := at.Add(3 * time.Minute)
-	mustTx(t, st, func(tx pgx.Tx) error {
-		if _, err := st.WriteHeartRate(ctx, tx,
-			[]HeartRateSample{{At: outOfDomain, Source: "0x01", BPM: 61}}, "wear-proxy", observedAt); err != nil {
+	mustTx(t, st, func(tx *Tx) error {
+		if _, err := tx.writeHeartRate(ctx, []health.HeartRateSample{{At: outOfDomain, Source: "0x01", BPM: 61}}, "wear-proxy", observedAt); err != nil {
 			return err
 		}
-		_, err := st.WriteTemperature(ctx, tx,
-			[]TemperatureSample{{At: outOfDomain, CentiC: 2410}}, "wear-proxy", observedAt)
+		_, err := tx.writeTemperature(ctx, []health.TemperatureSample{{At: outOfDomain, CentiC: 2410}}, "wear-proxy", observedAt)
 		return err
 	})
 	refreshWearProxy(t, st, outOfDomain)
@@ -104,9 +98,9 @@ func TestTemperatureWearProxyUsesCanonicalHeartRate(t *testing.T) {
 func refreshWearProxy(t *testing.T, st *Store, at time.Time) Mutation {
 	t.Helper()
 	var out Mutation
-	mustTx(t, st, func(tx pgx.Tx) error {
+	mustTx(t, st, func(tx *Tx) error {
 		var err error
-		out, err = NewTxView(tx).RecomputeTemperatureWearProxy(context.Background(), at, at.Add(time.Minute))
+		out, err = tx.RecomputeTemperatureWearProxy(context.Background(), at, at.Add(time.Minute))
 		return err
 	})
 	return out

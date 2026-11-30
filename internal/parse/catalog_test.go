@@ -3,6 +3,8 @@ package parse
 import (
 	"errors"
 	"testing"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func TestParseCatalogRejectsMalformedJSON(t *testing.T) {
@@ -15,7 +17,7 @@ func TestParseCatalogRejectsMalformedJSON(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := ParseCatalog([]byte(test.raw))
+			_, err := ParseCatalog([]byte(test.raw), "")
 			var parseErr *ParseError
 			if !errors.As(err, &parseErr) {
 				t.Fatalf("error = %v, want a *ParseError", err)
@@ -33,11 +35,11 @@ func TestParseCatalogIgnoresUnknownKeys(t *testing.T) {
 		"file":"0x01_raw.bin","errorByte":0,
 		"roundStart":"2026-06-21T11:16:00.000",
 		"roundSegments":[{"byteOffset":0,"roundStart":"2026-06-21T11:16:00.000"}]}]}`
-	catalog, err := ParseCatalog([]byte(raw))
+	catalog, err := ParseCatalog([]byte(raw), "fixture")
 	if err != nil {
 		t.Fatalf("parse catalog: %v", err)
 	}
-	entry := FindEntry(catalog, typeActivity)
+	entry := findEntry(catalog, health.TypeActivity)
 	if entry == nil {
 		t.Fatal("0x01 entry is missing")
 	}
@@ -49,15 +51,31 @@ func TestParseCatalogIgnoresUnknownKeys(t *testing.T) {
 	}
 }
 
-func TestFindEntryReturnsNilForAbsentCode(t *testing.T) {
-	catalog, err := ParseCatalog([]byte(`{"chunked":[{"code":"0x01"}]}`))
+func TestParseCatalogRejectsSessionMismatchAndDuplicateCodes(t *testing.T) {
+	tests := []struct{ name, raw string }{
+		{name: "session mismatch", raw: `{"sessionId":"other","chunked":[]}`},
+		{name: "duplicate code", raw: `{"sessionId":"s1","chunked":[{"code":"0x01"},{"code":"0x01"}]}`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := ParseCatalog([]byte(test.raw), "s1")
+			var parseErr *ParseError
+			if !errors.As(err, &parseErr) {
+				t.Fatalf("error = %v, want a *ParseError", err)
+			}
+			if parseErr.Code != ErrCodeInvalidCatalog || parseErr.TypeCode != "" {
+				t.Fatalf("error = %+v, want invalid_catalog without a type code", parseErr)
+			}
+		})
+	}
+}
+
+func TestParseCatalogAcceptsEmptySessionIDAndBlankCodes(t *testing.T) {
+	catalog, err := ParseCatalog([]byte(`{"chunked":[{"code":""},{"code":""},{"code":"0x01"}]}`), "s1")
 	if err != nil {
 		t.Fatalf("parse catalog: %v", err)
 	}
-	if entry := FindEntry(catalog, typeHRV); entry != nil {
-		t.Fatalf("found %+v for an absent code", entry)
-	}
-	if entry := FindEntry(catalog, typeActivity); entry == nil {
-		t.Fatal("0x01 entry is missing")
+	if len(catalog.Chunked) != 3 {
+		t.Fatalf("entries = %d, want 3", len(catalog.Chunked))
 	}
 }

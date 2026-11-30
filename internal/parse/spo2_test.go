@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func spo2Window() Window {
@@ -14,14 +16,14 @@ func spo2Window() Window {
 	}
 }
 
-func parseSpO2Fixture(t *testing.T, payload []byte, offsets []int) ([]SpO2Row, TypeResult, error) {
+func parseSpO2Fixture(t *testing.T, payload []byte, offsets []int) ([]health.SpO2Sample, TypeResult, error) {
 	t.Helper()
-	batch, err := ParseBlobs(segmentCatalog(typeSpO2, offsets),
-		map[string][]byte{typeSpO2: payload}, spo2Window())
+	batch, err := ParseBlobs(segmentCatalog(health.TypeSpO2, offsets),
+		map[string][]byte{health.TypeSpO2: payload}, spo2Window())
 	if err != nil {
 		return nil, TypeResult{}, err
 	}
-	return batch.SpO2, batch.Types[typeSpO2], nil
+	return batch.Observations.SpO2, batch.Types[health.TypeSpO2], nil
 }
 
 func TestSpO2TwoRoundsUseCatalogOffsets(t *testing.T) {
@@ -39,7 +41,7 @@ func TestSpO2TwoRoundsUseCatalogOffsets(t *testing.T) {
 		time.Date(2026, 6, 22, 10, 1, 0, 0, time.UTC),
 	}
 	for i, want := range wantTimes {
-		if !rows[i].SampledAt.Equal(want) || rows[i].Pct != 98 || rows[i].Source != typeSpO2 {
+		if !rows[i].At.Equal(want) || rows[i].Pct != 98 || rows[i].Source != health.TypeSpO2 {
 			t.Errorf("row %d = %+v, want 98 percent at %s", i, rows[i], formatFixtureTime(want))
 		}
 	}
@@ -51,20 +53,20 @@ func TestSpO2TwoRoundsUseCatalogOffsets(t *testing.T) {
 func TestSpO2SleepTwoRoundsStayRawOnly(t *testing.T) {
 	boundaries := loadSpo2Boundaries(t)
 	payload := boundaries.file(t, "sleep-two-rounds.bin")
-	batch, err := ParseBlobs(segmentCatalog(typeSpO2Sleep, boundaries.offsets(t, "sleep-two-rounds.bin")),
-		map[string][]byte{typeSpO2Sleep: payload}, spo2Window())
+	batch, err := ParseBlobs(segmentCatalog(health.TypeSpO2Sleep, boundaries.offsets(t, "sleep-two-rounds.bin")),
+		map[string][]byte{health.TypeSpO2Sleep: payload}, spo2Window())
 	if err != nil {
 		t.Fatalf("parse 0x26: %v", err)
 	}
-	result := batch.Types[typeSpO2Sleep]
-	if result.Status != "raw_only" || result.Rows != 0 || result.Dropped != 2 || result.ProcessedThrough != nil {
+	result := batch.Types[health.TypeSpO2Sleep]
+	if result.Status != statusRawOnly || result.Rows != 0 || result.Dropped != 2 || result.ProcessedThrough != nil {
 		t.Fatalf("result = %+v, want raw_only with two placeholders", result)
 	}
 	if len(result.Warnings) != 1 || result.Warnings[0].String() != "spo2_sleep_placeholder offset=1 count=2" {
 		t.Fatalf("warnings = %v", result.Warnings)
 	}
-	if len(batch.SpO2) != 0 {
-		t.Fatalf("0x26 produced %d measured rows", len(batch.SpO2))
+	if len(batch.Observations.SpO2) != 0 {
+		t.Fatalf("0x26 produced %d measured rows", len(batch.Observations.SpO2))
 	}
 }
 
@@ -85,7 +87,7 @@ func TestSpO2TrailingFragmentKeepsCompleteRounds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse 0x25: %v", err)
 	}
-	if len(rows) != 2 || result.TrailingBytes != 3 || result.Status != "partial" {
+	if len(rows) != 2 || result.TrailingBytes != 3 || result.Status != StatusPartial {
 		t.Fatalf("rows=%d result=%+v, want two rows and a three byte fragment", len(rows), result)
 	}
 	if len(result.Warnings) != 1 || result.Warnings[0].String() != "trailing_fragment offset=132 count=3" {
@@ -170,7 +172,7 @@ func TestSpO2TruncatedFinalRoundKeepsEarlierRecords(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse case: %v", err)
 	}
-	if len(rows) != 1 || result.TrailingBytes != 30 || result.Status != "partial" {
+	if len(rows) != 1 || result.TrailingBytes != 30 || result.Status != StatusPartial {
 		t.Fatalf("rows=%d result=%+v, want one record and a 30 byte fragment", len(rows), result)
 	}
 	if len(result.Warnings) != 1 || result.Warnings[0].String() != "trailing_fragment offset=67 count=30" {
@@ -181,7 +183,7 @@ func TestSpO2TruncatedFinalRoundKeepsEarlierRecords(t *testing.T) {
 func TestSpO2SleepRejectsWrongVersion(t *testing.T) {
 	boundaries := loadSpo2Boundaries(t)
 	batch, err := ParseBlobs(Catalog{}, map[string][]byte{
-		typeSpO2Sleep: boundaries.hexCase(t, "sleep-wrong-version"),
+		health.TypeSpO2Sleep: boundaries.hexCase(t, "sleep-wrong-version"),
 	}, spo2Window())
 	var parseErr *ParseError
 	if !errors.As(err, &parseErr) || parseErr.Code != ErrCodeUnsupportedVersion {
@@ -195,13 +197,13 @@ func TestSpO2SleepRejectsWrongVersion(t *testing.T) {
 func TestSpO2SleepNonPlaceholderStaysRaw(t *testing.T) {
 	boundaries := loadSpo2Boundaries(t)
 	batch, err := ParseBlobs(Catalog{}, map[string][]byte{
-		typeSpO2Sleep: boundaries.hexCase(t, "sleep-non-placeholder"),
+		health.TypeSpO2Sleep: boundaries.hexCase(t, "sleep-non-placeholder"),
 	}, spo2Window())
 	if err != nil {
 		t.Fatalf("parse 0x26: %v", err)
 	}
-	result := batch.Types[typeSpO2Sleep]
-	if result.Rows != 0 || result.Dropped != 1 || result.Status != "raw_only" {
+	result := batch.Types[health.TypeSpO2Sleep]
+	if result.Rows != 0 || result.Dropped != 1 || result.Status != statusRawOnly {
 		t.Fatalf("result = %+v, want an unvalidated raw record", result)
 	}
 	if len(result.Warnings) != 1 || result.Warnings[0].String() != "spo2_sleep_unvalidated offset=1 count=1" {
@@ -217,32 +219,32 @@ func TestSpO2RejectsSamplesBeyondTheNextRoundCursor(t *testing.T) {
 	payload = append(payload, headeredRoundVersion)
 	payload = append(payload, record...)
 
-	catalog := Catalog{Chunked: []CatalogEntry{{
-		Code: typeSpO2,
-		RoundSegments: []RoundSegment{
+	catalog := Catalog{Chunked: []catalogEntry{{
+		Code: health.TypeSpO2,
+		RoundSegments: []roundSegment{
 			{ByteOffset: 0, RoundStart: "2026-06-22T15:00:00"},
 			{ByteOffset: 66, RoundStart: "2026-06-22T14:00:00"},
 		},
 	}}}
-	batch, err := ParseBlobs(catalog, map[string][]byte{typeSpO2: payload}, spo2Window())
+	batch, err := ParseBlobs(catalog, map[string][]byte{health.TypeSpO2: payload}, spo2Window())
 	if err != nil {
 		t.Fatalf("parse 0x25: %v", err)
 	}
-	result := batch.Types[typeSpO2]
-	if len(batch.SpO2) != 1 || result.Dropped != 1 {
+	result := batch.Types[health.TypeSpO2]
+	if len(batch.Observations.SpO2) != 1 || result.Dropped != 1 {
 		t.Fatalf("rows=%d result=%+v, want the first round dropped by the cursor bound",
-			len(batch.SpO2), result)
+			len(batch.Observations.SpO2), result)
 	}
 }
 
 func TestSpO2SleepRealFixtureIsRawOnly(t *testing.T) {
 	batch, err := ParseBlobs(Catalog{}, map[string][]byte{
-		typeSpO2Sleep: fixtureBytes(t, typeSpO2Sleep),
+		health.TypeSpO2Sleep: fixtureBytes(t, health.TypeSpO2Sleep),
 	}, loadFixtureWindow(t))
 	if err != nil {
 		t.Fatalf("parse 0x26: %v", err)
 	}
-	result := batch.Types[typeSpO2Sleep]
+	result := batch.Types[health.TypeSpO2Sleep]
 	if result.Rows != 0 || result.Dropped != 13 || result.ProcessedThrough != nil {
 		t.Fatalf("result = %+v, want 13 raw placeholders", result)
 	}

@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/auth"
-	"github.com/Anshuman115/heliolytics/internal/store"
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/testutil/disposable"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -390,10 +390,10 @@ func TestSeedLocalSmoke(t *testing.T) {
 	if _, present := coverage.Types["0x26"]; present {
 		t.Fatal("coverage includes 0x26; raw_only types are never coverage keys")
 	}
-	if len(coverage.Types) != len(store.MeasuredTypeCodes) {
-		t.Fatalf("coverage keys = %d, want %d", len(coverage.Types), len(store.MeasuredTypeCodes))
+	if len(coverage.Types) != len(health.MeasuredTypes) {
+		t.Fatalf("coverage keys = %d, want %d", len(coverage.Types), len(health.MeasuredTypes))
 	}
-	for _, code := range store.MeasuredTypeCodes {
+	for _, code := range health.MeasuredTypes {
 		if _, present := coverage.Types[code]; !present {
 			t.Fatalf("coverage missing measured code %s", code)
 		}
@@ -410,7 +410,7 @@ func TestSeedLocalSmoke(t *testing.T) {
 			"juneSteps":       map[string]int{"2026-06-21": 856, "2026-06-22": 3708},
 			"syntheticSteps":  200,
 			"spo2SleepStatus": "raw_only",
-			"coverageCodes":   len(store.MeasuredTypeCodes),
+			"coverageCodes":   len(health.MeasuredTypes),
 		},
 		"provenance": map[string]string{
 			"2026-06-21": "real sensor bytes from the committed June corpus",

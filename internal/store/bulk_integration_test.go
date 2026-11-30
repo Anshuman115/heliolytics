@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func TestBulkStepBatchSpansMultipleStatements(t *testing.T) {
@@ -16,9 +16,9 @@ func TestBulkStepBatchSpansMultipleStatements(t *testing.T) {
 	seedSession(t, st, "bulk-steps", base, observedAt)
 
 	total := sampleBatchSize + 904
-	rows := make([]StepSample, total)
+	rows := make([]health.StepSample, total)
 	for i := range total {
-		rows[i] = StepSample{At: base.Add(time.Duration(i) * time.Minute), Steps: i % 400}
+		rows[i] = health.StepSample{At: base.Add(time.Duration(i) * time.Minute), Steps: i % 400}
 	}
 	mut, err := writeStepsTx(t, st, rows, "bulk-steps", observedAt)
 	if err != nil {
@@ -44,11 +44,11 @@ func TestBulkConflictingDuplicateAcrossBatchBoundaryIsRejected(t *testing.T) {
 	observedAt := base.Add(48 * time.Hour)
 	seedSession(t, st, "bulk-conflict", base, observedAt)
 
-	rows := make([]StepSample, 0, sampleBatchSize+2)
+	rows := make([]health.StepSample, 0, sampleBatchSize+2)
 	for i := range sampleBatchSize + 1 {
-		rows = append(rows, StepSample{At: base.Add(time.Duration(i) * time.Minute), Steps: 1})
+		rows = append(rows, health.StepSample{At: base.Add(time.Duration(i) * time.Minute), Steps: 1})
 	}
-	rows = append(rows, StepSample{At: base, Steps: 2})
+	rows = append(rows, health.StepSample{At: base, Steps: 2})
 
 	var invalid *InvalidRowError
 	if _, err := writeStepsTx(t, st, rows, "bulk-conflict", observedAt); !errors.As(err, &invalid) {
@@ -65,12 +65,12 @@ func TestBulkInvalidRowAbortsWholeWrite(t *testing.T) {
 	observedAt := base.Add(48 * time.Hour)
 	seedSession(t, st, "bulk-invalid", base, observedAt)
 
-	rows := make([]StepSample, 0, sampleBatchSize+2)
-	rows = append(rows, StepSample{At: base, Steps: 5})
+	rows := make([]health.StepSample, 0, sampleBatchSize+2)
+	rows = append(rows, health.StepSample{At: base, Steps: 5})
 	for i := 1; i <= sampleBatchSize; i++ {
-		rows = append(rows, StepSample{At: base.Add(time.Duration(i) * time.Minute), Steps: 1})
+		rows = append(rows, health.StepSample{At: base.Add(time.Duration(i) * time.Minute), Steps: 1})
 	}
-	rows = append(rows, StepSample{At: base.Add(7200 * time.Minute), Steps: 401})
+	rows = append(rows, health.StepSample{At: base.Add(7200 * time.Minute), Steps: 401})
 
 	var invalid *InvalidRowError
 	if _, err := writeStepsTx(t, st, rows, "bulk-invalid", observedAt); !errors.As(err, &invalid) {
@@ -89,25 +89,25 @@ func TestBulkDailyWritesKeepNullZeroAndNoOpSemantics(t *testing.T) {
 	observedAt := dayTwo.Add(48 * time.Hour)
 	seedSession(t, st, "bulk-daily", dayOne, observedAt)
 
-	mustTx(t, st, func(tx pgx.Tx) error {
-		if _, err := st.WriteSteps(ctx, tx, []StepSample{
+	mustTx(t, st, func(tx *Tx) error {
+		if _, err := tx.writeSteps(ctx, []health.StepSample{
 			{At: dayOne.Add(time.Hour), Steps: 0},
 			{At: dayTwo.Add(time.Hour), Steps: 0},
 		}, "bulk-daily", observedAt); err != nil {
 			return err
 		}
-		return NewTxView(tx).EnsureDailyMetricsRows(ctx, []time.Time{
-			Day(2026, time.October, 1),
-			Day(2026, time.October, 2),
+		return tx.EnsureDailyMetricsRows(ctx, []time.Time{
+			health.Day(2026, time.October, 1),
+			health.Day(2026, time.October, 2),
 		})
 	})
 
 	aggregates := []DailyAggregate{
-		{DayKey: Day(2026, time.October, 1), SpO2N: 0},
-		{DayKey: Day(2026, time.October, 2), Steps: new(0), SpO2N: 0, NapCount: 1, WorkoutCount: 0},
+		{DayKey: health.Day(2026, time.October, 1), SpO2N: 0},
+		{DayKey: health.Day(2026, time.October, 2), Steps: new(0), SpO2N: 0, NapCount: 1, WorkoutCount: 0},
 	}
-	mustTx(t, st, func(tx pgx.Tx) error {
-		return NewTxView(tx).WriteDailyAggregates(ctx, aggregates)
+	mustTx(t, st, func(tx *Tx) error {
+		return tx.WriteDailyAggregates(ctx, aggregates)
 	})
 
 	var dayOneStepsNull, dayTwoStepsZero bool
@@ -131,8 +131,8 @@ func TestBulkDailyWritesKeepNullZeroAndNoOpSemantics(t *testing.T) {
 		`SELECT updated_at FROM daily_metrics WHERE day_key = $1`, dayTwo).Scan(&before); err != nil {
 		t.Fatalf("updated_at: %v", err)
 	}
-	mustTx(t, st, func(tx pgx.Tx) error {
-		return NewTxView(tx).WriteDailyAggregates(ctx, aggregates)
+	mustTx(t, st, func(tx *Tx) error {
+		return tx.WriteDailyAggregates(ctx, aggregates)
 	})
 	var after time.Time
 	if err := st.pool.QueryRow(ctx,
@@ -143,13 +143,12 @@ func TestBulkDailyWritesKeepNullZeroAndNoOpSemantics(t *testing.T) {
 		t.Fatalf("identical daily write advanced updated_at: %v -> %v", before, after)
 	}
 
-	mustTx(t, st, func(tx pgx.Tx) error {
-		view := NewTxView(tx)
-		if err := view.WriteLoad(ctx, []LoadUpdate{{DayKey: Day(2026, time.October, 2), TRIMP: new(12.5)}}); err != nil {
+	mustTx(t, st, func(tx *Tx) error {
+		if err := tx.WriteLoad(ctx, []LoadUpdate{{DayKey: health.Day(2026, time.October, 2), TRIMP: new(12.5)}}); err != nil {
 			return err
 		}
-		return view.WriteReadiness(ctx, []ReadinessUpdate{{
-			DayKey:         Day(2026, time.October, 2),
+		return tx.WriteReadiness(ctx, []ReadinessUpdate{{
+			DayKey:         health.Day(2026, time.October, 2),
 			Score:          new(70),
 			Components:     []byte(`{"status":"scored"}`),
 			TempDeviationC: nil,
@@ -170,11 +169,11 @@ func TestBulkDailyWritesKeepNullZeroAndNoOpSemantics(t *testing.T) {
 func TestBulkDailyWritesSkipUnsupportedDays(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
-	supported := Day(2026, time.October, 1)
-	unsupported := Day(2026, time.October, 5)
+	supported := health.Day(2026, time.October, 1)
+	unsupported := health.Day(2026, time.October, 5)
 
-	mustTx(t, st, func(tx pgx.Tx) error {
-		return NewTxView(tx).WriteDailyAggregates(ctx, []DailyAggregate{
+	mustTx(t, st, func(tx *Tx) error {
+		return tx.WriteDailyAggregates(ctx, []DailyAggregate{
 			{DayKey: supported, SpO2N: 0},
 			{DayKey: unsupported, SpO2N: 0},
 		})
@@ -191,27 +190,26 @@ func TestNormalizeDailyDomainPrunesUnsupportedAndKeepsSupported(t *testing.T) {
 	observedAt := day.Add(24 * time.Hour)
 	seedSession(t, st, "normalize", day, observedAt)
 
-	mustTx(t, st, func(tx pgx.Tx) error {
-		if _, err := st.WriteSteps(ctx, tx,
-			[]StepSample{{At: day.Add(time.Hour), Steps: 3}}, "normalize", observedAt); err != nil {
+	mustTx(t, st, func(tx *Tx) error {
+		if _, err := tx.writeSteps(ctx, []health.StepSample{{At: day.Add(time.Hour), Steps: 3}}, "normalize", observedAt); err != nil {
 			return err
 		}
-		return NewTxView(tx).EnsureDailyMetricsRows(ctx, []time.Time{Day(2026, time.October, 1)})
+		return tx.EnsureDailyMetricsRows(ctx, []time.Time{health.Day(2026, time.October, 1)})
 	})
 	if _, err := st.pool.Exec(ctx,
-		`INSERT INTO daily_metrics (day_key) VALUES ($1)`, Day(2026, time.October, 3)); err != nil {
+		`INSERT INTO daily_metrics (day_key) VALUES ($1)`, health.Day(2026, time.October, 3)); err != nil {
 		t.Fatalf("seed unsupported row: %v", err)
 	}
 
-	mustTx(t, st, func(tx pgx.Tx) error {
-		deleted, err := NewTxView(tx).NormalizeDailyDomainTx(ctx, []time.Time{
-			Day(2026, time.October, 1),
-			Day(2026, time.October, 3),
+	mustTx(t, st, func(tx *Tx) error {
+		deleted, err := tx.NormalizeDailyDomain(ctx, []time.Time{
+			health.Day(2026, time.October, 1),
+			health.Day(2026, time.October, 3),
 		})
 		if err != nil {
 			return err
 		}
-		if len(deleted) != 1 || !deleted[0].Equal(Day(2026, time.October, 3)) {
+		if len(deleted) != 1 || !deleted[0].Equal(health.Day(2026, time.October, 3)) {
 			t.Fatalf("deleted = %v, want the unsupported day", deleted)
 		}
 		return nil
@@ -225,8 +223,8 @@ func TestCanonicalDayBoundsMatchSupport(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
 
-	mustTx(t, st, func(tx pgx.Tx) error {
-		first, last, err := NewTxView(tx).CanonicalDayBounds(ctx)
+	mustTx(t, st, func(tx *Tx) error {
+		first, last, err := tx.CanonicalDayBounds(ctx)
 		if err != nil {
 			return err
 		}
@@ -239,21 +237,20 @@ func TestCanonicalDayBoundsMatchSupport(t *testing.T) {
 	day := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	observedAt := day.Add(24 * time.Hour)
 	seedSession(t, st, "bounds", day, observedAt)
-	mustTx(t, st, func(tx pgx.Tx) error {
-		_, err := st.WriteHeartRate(ctx, tx,
-			[]HeartRateSample{{At: day.Add(2 * time.Hour), Source: "0x01", BPM: 60}}, "bounds", observedAt)
+	mustTx(t, st, func(tx *Tx) error {
+		_, err := tx.writeHeartRate(ctx, []health.HeartRateSample{{At: day.Add(2 * time.Hour), Source: "0x01", BPM: 60}}, "bounds", observedAt)
 		return err
 	})
 
-	mustTx(t, st, func(tx pgx.Tx) error {
-		first, last, err := NewTxView(tx).CanonicalDayBounds(ctx)
+	mustTx(t, st, func(tx *Tx) error {
+		first, last, err := tx.CanonicalDayBounds(ctx)
 		if err != nil {
 			return err
 		}
 		if first == nil || last == nil {
 			t.Fatal("bounds missing with canonical support")
 		}
-		want := Day(2026, time.October, 1)
+		want := health.Day(2026, time.October, 1)
 		if !first.Equal(want) || !last.Equal(want) {
 			t.Fatalf("bounds = %v..%v, want %v", first, last, want)
 		}

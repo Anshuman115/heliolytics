@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
@@ -257,5 +259,20 @@ func TestSleepRouteEmptyDatabaseReturnsEmptyList(t *testing.T) {
 	decodeJSON(t, recorder, &decoded)
 	if decoded.Days == nil || len(decoded.Days) != 0 {
 		t.Fatalf("days = %v, want []", decoded.Days)
+	}
+}
+
+func TestMetricsCanceledRequestIsServiceUnavailable(t *testing.T) {
+	h := &metricsHandler{st: testStore(t), now: time.Now}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodGet, "/api/daily-metrics?from=2026-10-01&to=2026-10-03", nil).WithContext(ctx)
+	recorder := httptest.NewRecorder()
+	h.days(recorder, req)
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
+	}
+	if code := errorCode(t, recorder); code != "request_timeout" {
+		t.Fatalf("code = %q", code)
 	}
 }

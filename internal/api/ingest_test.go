@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/Anshuman115/heliolytics/internal/auth"
+	"github.com/Anshuman115/heliolytics/internal/ingest"
 	"github.com/Anshuman115/heliolytics/internal/parse"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
@@ -88,10 +89,10 @@ func postIngest(t *testing.T, handler http.Handler, keys auth.KeySet, body []byt
 func TestIngestAcceptsValidUpload(t *testing.T) {
 	keys := testKeys()
 	nonces := newFakeNonces()
-	ingest := &stubIngest{result: store.IngestResult{
+	ingest := &stubIngest{result: ingest.Result{
 		SessionID: "session-1",
 		Complete:  true,
-		Types: map[string]store.TypeResult{
+		Types: map[string]ingest.TypeResult{
 			"0x01": {Status: "accepted", Rows: 3},
 		},
 	}}
@@ -138,10 +139,10 @@ func TestIngestAcceptsValidUpload(t *testing.T) {
 
 func TestIngestNormalizesEmptyWarnings(t *testing.T) {
 	keys := testKeys()
-	ingest := &stubIngest{result: store.IngestResult{
+	ingest := &stubIngest{result: ingest.Result{
 		SessionID: "session-1",
 		Complete:  true,
-		Types: map[string]store.TypeResult{
+		Types: map[string]ingest.TypeResult{
 			"0x26": {Status: "raw_only", Rows: 0, Dropped: 13, Warnings: nil},
 		},
 		Warnings: nil,
@@ -342,6 +343,7 @@ func TestIngestServiceErrorMapping(t *testing.T) {
 		{"invalid row", &store.InvalidRowError{Table: "sync_sessions"},
 			http.StatusUnprocessableEntity, "invalid_session"},
 		{"deadline", context.DeadlineExceeded, http.StatusServiceUnavailable, "request_timeout"},
+		{"canceled", context.Canceled, http.StatusServiceUnavailable, "request_timeout"},
 		{"other", errors.New("boom"), http.StatusInternalServerError, "internal"},
 	}
 	for _, tc := range cases {
@@ -355,36 +357,6 @@ func TestIngestServiceErrorMapping(t *testing.T) {
 			}
 			if code := errorCode(t, recorder); code != tc.code {
 				t.Fatalf("code = %q, want %q", code, tc.code)
-			}
-		})
-	}
-}
-
-func TestIngestCatalogCrossCheck(t *testing.T) {
-	keys := testKeys()
-	cases := map[string]string{
-		"session mismatch": `{"sessionId":"other-session","chunked":[]}`,
-		"duplicate code":   `{"sessionId":"session-1","chunked":[{"code":"0x01"},{"code":"0x01"}]}`,
-	}
-	for name, catalogJSON := range cases {
-		t.Run(name, func(t *testing.T) {
-			nonces := newFakeNonces()
-			ingest := &stubIngest{}
-			handler := ingestMux(t, keys, nonces, ingest)
-			body, contentType := buildUpload(t, []part{
-				{name: "session", body: validSessionJSON},
-				{name: "catalog", body: catalogJSON},
-				{name: "0x01_raw.bin", body: "raw-bytes"},
-			})
-			recorder := postIngest(t, handler, keys, body, contentType)
-			if recorder.Code != http.StatusUnprocessableEntity {
-				t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
-			}
-			if code := errorCode(t, recorder); code != "invalid_catalog" {
-				t.Fatalf("code = %q", code)
-			}
-			if ingest.calls != 0 {
-				t.Fatalf("service called %d times", ingest.calls)
 			}
 		})
 	}

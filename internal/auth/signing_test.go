@@ -192,6 +192,28 @@ func TestParseKeys(t *testing.T) {
 	}
 }
 
+func TestParseKeysReportsFailingKid(t *testing.T) {
+	web := "web." + strings.Repeat("22", 32)
+	phone := "phone." + strings.Repeat("11", 32)
+	cases := []struct {
+		name, web, phone, kid string
+	}{
+		{"bad web", "web.zz", phone, KidWeb},
+		{"bad phone", web, "phone.zz", KidPhone},
+		{"duplicate", web, "phone." + strings.Repeat("22", 32), KidPhone},
+	}
+	for _, tc := range cases {
+		_, err := ParseKeys(tc.web, tc.phone)
+		var keyErr *KeyError
+		if !errors.As(err, &keyErr) || keyErr.Kid != tc.kid {
+			t.Fatalf("%s: err = %v", tc.name, err)
+		}
+		if strings.Contains(err.Error(), "HELIOLYTICS_") {
+			t.Fatalf("%s: error embeds an environment variable name: %v", tc.name, err)
+		}
+	}
+}
+
 func TestKeyPermission(t *testing.T) {
 	keys := NewKeySet([32]byte{1}, [32]byte{2})
 	phone, err := keys.Lookup(KidPhone)
@@ -213,12 +235,12 @@ func TestKeyPermission(t *testing.T) {
 	}
 }
 
-func TestIsBodyHash(t *testing.T) {
-	if !IsBodyHash(strings.Repeat("ab", 32)) {
+func TestIsSHA256Hex(t *testing.T) {
+	if !IsSHA256Hex(strings.Repeat("ab", 32)) {
 		t.Fatal("valid digest rejected")
 	}
 	for _, value := range []string{"", strings.Repeat("ab", 31), strings.Repeat("AB", 32), "zz"} {
-		if IsBodyHash(value) {
+		if IsSHA256Hex(value) {
 			t.Fatalf("%q accepted as a digest", value)
 		}
 	}

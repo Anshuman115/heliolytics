@@ -8,11 +8,12 @@ import (
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/config"
+	"github.com/Anshuman115/heliolytics/internal/ingest"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
-type IngestFunc func(ctx context.Context, meta store.SessionMeta, catalog []byte, blobs map[string][]byte) (store.IngestResult, error)
+type IngestFunc func(ctx context.Context, meta store.SessionMeta, catalog []byte, blobs map[string][]byte) (ingest.Result, error)
 
 type ProfileFunc func(ctx context.Context, profile *store.Profile) error
 
@@ -47,13 +48,13 @@ func (rt *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.EscapedPath()
 	byMethod, known := rt.routes[path]
 	if !known {
-		outcome.SetReason("not_found")
+		outcome.SetReason(middleware.ReasonNotFound)
 		middleware.WriteCode(w, http.StatusNotFound, middleware.CodeNotFound)
 		return
 	}
 	entry, ok := byMethod[r.Method]
 	if !ok {
-		outcome.SetReason("method_not_allowed")
+		outcome.SetReason(middleware.ReasonMethodNotAllowed)
 		w.Header().Set("Allow", rt.allow[path])
 		middleware.WriteCode(w, http.StatusMethodNotAllowed, middleware.CodeMethodNotAllowed)
 		return
@@ -74,12 +75,12 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	now := time.Now
 
 	metrics := &metricsHandler{st: st, now: now}
-	ingest := &ingestHandler{run: ingestFn}
+	upload := &ingestHandler{run: ingestFn}
 	profile := &profileHandler{update: profileFn, now: now}
 	version := &versionHandler{commit: optionalString(cfg.Commit), builtAt: optionalString(cfg.BuiltAt)}
 
 	routes := map[string]map[string]routeEntry{
-		"/health":  {http.MethodGet: {handler: http.HandlerFunc(health)}},
+		"/health":  {http.MethodGet: {handler: http.HandlerFunc(serveHealth)}},
 		"/version": {http.MethodGet: {handler: http.HandlerFunc(version.serve)}},
 
 		"/api/daily-metrics": {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.days)}},
@@ -95,15 +96,15 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 			http.MethodPut: {protected: true, maxBody: maxProfileBody, prepare: profile.prepare, handler: http.HandlerFunc(profile.put)},
 		},
 		"/api/ingest": {
-			http.MethodPost: {protected: true, maxBody: maxIngestBody, prepare: ingest.prepare, handler: http.HandlerFunc(ingest.serve)},
+			http.MethodPost: {protected: true, maxBody: maxIngestBody, prepare: upload.prepare, handler: http.HandlerFunc(upload.serve)},
 		},
 	}
 
-	guard := middleware.NewGuard(middleware.GuardConfig{
+	guard := middleware.NewGuard(middleware.Guard{
 		Keys:     cfg.Keys,
 		Policy:   middleware.IPPolicy{TrustProxy: cfg.TrustProxy, Trusted: cfg.TrustedProxyCIDRs},
-		IPLimit:  middleware.NewLimiter(cfg.RateLimitPerMin, middleware.MaxIPKeys),
-		KeyLimit: middleware.NewLimiter(cfg.RateLimitPerKeyPerMin, len(cfg.Keys.Kids())),
+		IPLimit:  middleware.NewLimiter(cfg.RateLimitPerMin, middleware.MaxIPKeys, now),
+		KeyLimit: middleware.NewLimiter(cfg.RateLimitPerKeyPerMin, len(cfg.Keys.Kids()), now),
 		Slots:    middleware.NewSemaphore(cfg.MaxConcurrentBodyReads),
 		Nonces:   nonces,
 		Clock:    now,
@@ -130,17 +131,18 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 }
 
 func withDefaults(cfg config.Config) config.Config {
+	d := config.Defaults()
 	if cfg.RateLimitPerMin <= 0 {
-		cfg.RateLimitPerMin = config.DefaultRateLimitPerMin
+		cfg.RateLimitPerMin = d.RateLimitPerMin
 	}
 	if cfg.RateLimitPerKeyPerMin <= 0 {
-		cfg.RateLimitPerKeyPerMin = config.DefaultRateLimitPerKeyPerMin
+		cfg.RateLimitPerKeyPerMin = d.RateLimitPerKeyPerMin
 	}
 	if cfg.RequestTimeout <= 0 {
-		cfg.RequestTimeout = config.DefaultRequestTimeoutSeconds * time.Second
+		cfg.RequestTimeout = d.RequestTimeout
 	}
 	if cfg.MaxConcurrentBodyReads <= 0 {
-		cfg.MaxConcurrentBodyReads = config.DefaultMaxConcurrentBodyReads
+		cfg.MaxConcurrentBodyReads = d.MaxConcurrentBodyReads
 	}
 	return cfg
 }

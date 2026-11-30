@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func hrFrame(epoch int64, samples ...byte) []byte {
@@ -21,25 +23,25 @@ func hrWindow(center time.Time) Window {
 
 func TestParseContinuousHRRealFixture(t *testing.T) {
 	start := time.Date(2026, 6, 22, 2, 20, 16, 0, time.UTC)
-	rows, result, err := parseContinuousHR(fixtureBytes(t, typeContinuousHR), loadFixtureWindow(t))
+	rows, result, err := parseContinuousHR(fixtureBytes(t, health.TypeContinuousHR), loadFixtureWindow(t))
 	if err != nil {
 		t.Fatalf("parse 0x46: %v", err)
 	}
 	if len(rows) != 180 || result.Rows != 180 || result.Dropped != 0 {
 		t.Fatalf("rows=%d result=%+v, want 180 accepted samples", len(rows), result)
 	}
-	if !rows[0].SampledAt.Equal(start) {
-		t.Errorf("first sample = %s, want %s", formatFixtureTime(rows[0].SampledAt), formatFixtureTime(start))
+	if !rows[0].At.Equal(start) {
+		t.Errorf("first sample = %s, want %s", formatFixtureTime(rows[0].At), formatFixtureTime(start))
 	}
-	if !rows[179].SampledAt.Equal(start.Add(179 * time.Second)) {
-		t.Errorf("last sample = %s, want start+179s", formatFixtureTime(rows[179].SampledAt))
+	if !rows[179].At.Equal(start.Add(179 * time.Second)) {
+		t.Errorf("last sample = %s, want start+179s", formatFixtureTime(rows[179].At))
 	}
 	for i, row := range rows {
-		if row.Source != typeContinuousHR {
+		if row.Source != health.TypeContinuousHR {
 			t.Fatalf("sample %d source = %q", i, row.Source)
 		}
-		if !row.SampledAt.Equal(start.Add(time.Duration(i) * time.Second)) {
-			t.Fatalf("sample %d at %s, want one-second cadence", i, formatFixtureTime(row.SampledAt))
+		if !row.At.Equal(start.Add(time.Duration(i) * time.Second)) {
+			t.Fatalf("sample %d at %s, want one-second cadence", i, formatFixtureTime(row.At))
 		}
 	}
 }
@@ -56,8 +58,8 @@ func TestParseContinuousHRTwoCountedFrames(t *testing.T) {
 	}
 	want := []int64{0, 1, 2, 10, 11}
 	for i, offset := range want {
-		if !rows[i].SampledAt.Equal(start.Add(time.Duration(offset) * time.Second)) {
-			t.Errorf("sample %d at %s, want +%ds", i, formatFixtureTime(rows[i].SampledAt), offset)
+		if !rows[i].At.Equal(start.Add(time.Duration(offset) * time.Second)) {
+			t.Errorf("sample %d at %s, want +%ds", i, formatFixtureTime(rows[i].At), offset)
 		}
 	}
 }
@@ -69,7 +71,7 @@ func TestParseContinuousHRZeroCountProgresses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse frames: %v", err)
 	}
-	if len(rows) != 1 || !rows[0].SampledAt.Equal(start.Add(time.Minute)) {
+	if len(rows) != 1 || !rows[0].At.Equal(start.Add(time.Minute)) {
 		t.Fatalf("rows=%+v, want one sample after the empty frame", rows)
 	}
 }
@@ -84,8 +86,8 @@ func TestParseContinuousHRInvalidSampleKeepsSecondOffsets(t *testing.T) {
 	if len(rows) != 7 || result.Dropped != 1 {
 		t.Fatalf("rows=%d dropped=%d, want 7 rows and one dropped sample", len(rows), result.Dropped)
 	}
-	if !rows[5].SampledAt.Equal(start.Add(6 * time.Second)) {
-		t.Errorf("row after the invalid sample at %s, want start+6s", formatFixtureTime(rows[5].SampledAt))
+	if !rows[5].At.Equal(start.Add(6 * time.Second)) {
+		t.Errorf("row after the invalid sample at %s, want start+6s", formatFixtureTime(rows[5].At))
 	}
 }
 

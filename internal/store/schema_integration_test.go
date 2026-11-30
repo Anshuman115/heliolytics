@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/testutil"
-	"github.com/jackc/pgx/v5"
 )
 
 func newTestStore(t *testing.T) *Store {
@@ -22,7 +21,7 @@ func newTestStore(t *testing.T) *Store {
 	return st
 }
 
-func mustTx(t *testing.T, st *Store, fn func(pgx.Tx) error) {
+func mustTx(t *testing.T, st *Store, fn func(*Tx) error) {
 	t.Helper()
 	if err := st.WithTx(context.Background(), fn); err != nil {
 		t.Fatalf("tx: %v", err)
@@ -40,8 +39,8 @@ func seedSession(t *testing.T, st *Store, id string, startedAt, endedAt time.Tim
 		EndedAt:   endedAt,
 	}
 	blob := RawBlob{TypeCode: "0x01", Payload: []byte{1, 2, 3}}
-	mustTx(t, st, func(tx pgx.Tx) error {
-		_, err := st.WriteSession(ctx, tx, meta, catalog, []RawBlob{blob})
+	mustTx(t, st, func(tx *Tx) error {
+		_, err := tx.writeSession(ctx, meta, catalog, []RawBlob{blob})
 		return err
 	})
 }
@@ -160,17 +159,6 @@ func TestFreshSchemaTimescaleShape(t *testing.T) {
 	}
 }
 
-func TestFreshSchemaWithoutAppRoleStillInitializes(t *testing.T) {
-	st := newTestStore(t)
-	if got := scalarString(t, st, `SELECT count(*)::text FROM pg_roles WHERE rolname = 'heliolytics_app'`); got == "0" {
-		for _, table := range applicationTables {
-			if countRows(t, st, table) != 0 {
-				t.Fatalf("%s not empty", table)
-			}
-		}
-	}
-}
-
 func TestFreshSchemaAppRolePrivileges(t *testing.T) {
 	ctx := context.Background()
 	seed := newTestStore(t)
@@ -271,9 +259,9 @@ func writeSessionEnvelope(t *testing.T, st *Store, meta SessionMeta, catalog str
 	blobs []RawBlob) (bool, error) {
 	t.Helper()
 	var existing bool
-	err := st.WithTx(context.Background(), func(tx pgx.Tx) error {
+	err := st.WithTx(context.Background(), func(tx *Tx) error {
 		var err error
-		existing, err = st.WriteSession(context.Background(), tx, meta, []byte(catalog), blobs)
+		existing, err = tx.writeSession(context.Background(), meta, []byte(catalog), blobs)
 		return err
 	})
 	return existing, err

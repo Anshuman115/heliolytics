@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -8,18 +9,17 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
-
-const dateLayout = "2006-01-02"
 
 type metricsHandler struct {
 	st  *store.Store
 	now func() time.Time
 }
 
-func health(w http.ResponseWriter, r *http.Request) {
+func serveHealth(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte("ok"))
@@ -31,9 +31,19 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-func writeStoreFailure(w http.ResponseWriter, route string, err error) {
-	log.Printf("route=%s store error: %v", route, err)
-	middleware.WriteCode(w, http.StatusInternalServerError, middleware.CodeInternal)
+// writeStoreFailure answers a failed store call. invalidCode, when set, answers
+// rows the store rejected as invalid.
+func writeStoreFailure(w http.ResponseWriter, route string, err error, invalidCode string) {
+	var invalidRow *store.InvalidRowError
+	switch {
+	case invalidCode != "" && errors.As(err, &invalidRow):
+		middleware.WriteCode(w, http.StatusUnprocessableEntity, invalidCode)
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		middleware.WriteCode(w, http.StatusServiceUnavailable, middleware.CodeRequestTimeout)
+	default:
+		log.Printf("route=%s store error: %v", route, err)
+		middleware.WriteCode(w, http.StatusInternalServerError, middleware.CodeInternal)
+	}
 }
 
 func (h *metricsHandler) rangeBounds(r *http.Request, maxDays int) (string, string, *middleware.Error) {
@@ -41,8 +51,8 @@ func (h *metricsHandler) rangeBounds(r *http.Request, maxDays int) (string, stri
 	hasFrom := query.Has("from")
 	hasTo := query.Has("to")
 	if !hasFrom && !hasTo {
-		today := istToday(h.now())
-		return today.AddDate(0, 0, -(defaultRangeDays - 1)).Format(dateLayout), today.Format(dateLayout), nil
+		today := health.DayOf(h.now())
+		return today.AddDate(0, 0, -(defaultRangeDays - 1)).Format(health.DateLayout), today.Format(health.DateLayout), nil
 	}
 	if hasFrom != hasTo {
 		return "", "", middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate)
@@ -50,11 +60,11 @@ func (h *metricsHandler) rangeBounds(r *http.Request, maxDays int) (string, stri
 	if len(query["from"]) != 1 || len(query["to"]) != 1 {
 		return "", "", middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate)
 	}
-	from, err := parseDay(query.Get("from"))
+	from, err := health.ParseDay(query.Get("from"))
 	if err != nil {
 		return "", "", middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate)
 	}
-	to, err := parseDay(query.Get("to"))
+	to, err := health.ParseDay(query.Get("to"))
 	if err != nil {
 		return "", "", middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate)
 	}
@@ -64,20 +74,7 @@ func (h *metricsHandler) rangeBounds(r *http.Request, maxDays int) (string, stri
 	if days := int(to.Sub(from)/(24*time.Hour)) + 1; days > maxDays {
 		return "", "", middleware.Fail(http.StatusBadRequest, middleware.CodeRangeTooLarge)
 	}
-	return from.Format(dateLayout), to.Format(dateLayout), nil
-}
-
-func istToday(now time.Time) time.Time {
-	local := now.In(store.IST)
-	return store.Day(local.Year(), local.Month(), local.Day())
-}
-
-func parseDay(value string) (time.Time, error) {
-	day, err := time.ParseInLocation(dateLayout, value, store.IST)
-	if err != nil || day.Format(dateLayout) != value {
-		return time.Time{}, errors.New("api: invalid date")
-	}
-	return day, nil
+	return from.Format(health.DateLayout), to.Format(health.DateLayout), nil
 }
 
 func formatInstant(t time.Time) string { return t.UTC().Format(time.RFC3339) }

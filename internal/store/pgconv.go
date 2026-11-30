@@ -7,25 +7,16 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const dateLayout = "2006-01-02"
-
-func parseDay(s string) (time.Time, error) {
-	t, err := time.ParseInLocation(dateLayout, s, IST)
-	if err != nil || t.Format(dateLayout) != s {
-		return time.Time{}, fmt.Errorf("invalid date %q", s)
-	}
-	return t, nil
-}
-
 func dayRange(from, to string) (time.Time, time.Time, error) {
-	fromDay, err := parseDay(from)
+	fromDay, err := health.ParseDay(from)
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}
-	toDay, err := parseDay(to)
+	toDay, err := health.ParseDay(to)
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}
@@ -37,7 +28,7 @@ func nextDay(t time.Time) time.Time { return t.AddDate(0, 0, 1) }
 func pgDate(t time.Time) pgtype.Date { return pgtype.Date{Time: t, Valid: true} }
 
 func dateOf(d pgtype.Date) time.Time {
-	return Day(d.Time.Year(), d.Time.Month(), d.Time.Day())
+	return health.Day(d.Time.Year(), d.Time.Month(), d.Time.Day())
 }
 
 func pgDates(days []time.Time) []pgtype.Date {
@@ -178,7 +169,7 @@ func uniqueDays(days []time.Time) []time.Time {
 	seen := make(map[int64]struct{}, len(days))
 	out := make([]time.Time, 0, len(days))
 	for _, day := range days {
-		normalized := dayOf(day)
+		normalized := health.DayOf(day)
 		key := normalized.UnixNano()
 		if _, ok := seen[key]; ok {
 			continue
@@ -191,11 +182,11 @@ func uniqueDays(days []time.Time) []time.Time {
 }
 
 func dayBounds(from, to string) (time.Time, time.Time, error) {
-	fromDay, err := parseDay(from)
+	fromDay, err := health.ParseDay(from)
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}
-	toDay, err := parseDay(to)
+	toDay, err := health.ParseDay(to)
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}

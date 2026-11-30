@@ -2,33 +2,26 @@ package api
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"math"
 	"mime"
 	"mime/multipart"
 	"net/http"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
+	"github.com/Anshuman115/heliolytics/internal/ingest"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/parse"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
 const maxIngestParts = 40
-
-var ingestTypeCodes = map[string]struct{}{
-	"0x01": {}, "0x05": {}, "0x06": {}, "0x0D": {}, "0x13": {}, "0x25": {},
-	"0x26": {}, "0x2E": {}, "0x38": {}, "0x46": {}, "0x48": {}, "0x49": {},
-}
-
-var macPattern = regexp.MustCompile(`^[0-9A-F]{2}(:[0-9A-F]{2}){5}$`)
 
 type ingestHandler struct {
 	run IngestFunc
@@ -63,7 +56,7 @@ func (h *ingestHandler) prepare(r *http.Request, body []byte) (any, error) {
 		haveCatalog bool
 		parts       int
 	)
-	blobs := make(map[string][]byte, len(ingestTypeCodes))
+	blobs := make(map[string][]byte, len(health.UploadTypes))
 	for {
 		part, err := reader.NextRawPart()
 		if errors.Is(err, io.EOF) {
@@ -145,10 +138,6 @@ func (h *ingestHandler) serve(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	if failure := crossCheckCatalog(payload.catalog, meta.ID); failure != nil {
-		middleware.WriteError(w, failure)
-		return
-	}
 	result, err := h.run(r.Context(), meta, payload.catalog, payload.blobs)
 	if err != nil {
 		writeIngestError(w, err)
@@ -158,86 +147,35 @@ func (h *ingestHandler) serve(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-type catalogEnvelope struct {
-	SessionID string `json:"sessionId"`
-	Chunked   []struct {
-		Code string `json:"code"`
-	} `json:"chunked"`
-}
-
-func crossCheckCatalog(catalog []byte, sessionID string) *middleware.Error {
-	var envelope catalogEnvelope
-	if err := json.Unmarshal(catalog, &envelope); err != nil {
-		return nil
-	}
-	if envelope.SessionID != "" && envelope.SessionID != sessionID {
-		return middleware.Fail(http.StatusUnprocessableEntity, middleware.CodeInvalidCatalog)
-	}
-	seen := make(map[string]struct{}, len(envelope.Chunked))
-	for _, entry := range envelope.Chunked {
-		if entry.Code == "" {
-			continue
-		}
-		if _, duplicate := seen[entry.Code]; duplicate {
-			return middleware.Fail(http.StatusUnprocessableEntity, middleware.CodeInvalidCatalog)
-		}
-		seen[entry.Code] = struct{}{}
-	}
-	return nil
-}
-
 func (f sessionFields) meta() (store.SessionMeta, *middleware.Error) {
 	invalid := middleware.Fail(http.StatusUnprocessableEntity, middleware.CodeInvalidSession)
-	if f.sessionID == "" || len(f.sessionID) > 64 || !printableASCII(f.sessionID) {
-		return store.SessionMeta{}, invalid
-	}
-	startedAt, err := parseInstant(f.startedAt)
+	startedAt, err := time.Parse(time.RFC3339, f.startedAt)
 	if err != nil {
 		return store.SessionMeta{}, invalid
 	}
-	endedAt, err := parseInstant(f.endedAt)
+	endedAt, err := time.Parse(time.RFC3339, f.endedAt)
 	if err != nil {
-		return store.SessionMeta{}, invalid
-	}
-	if endedAt.Before(startedAt) {
-		return store.SessionMeta{}, invalid
-	}
-	if !macPattern.MatchString(f.deviceMAC) {
 		return store.SessionMeta{}, invalid
 	}
 	var battery *int
 	if f.battery != nil {
 		value, err := strconv.ParseFloat(string(*f.battery), 64)
-		if err != nil || math.Trunc(value) != value || value < 0 || value > 100 || math.IsInf(value, 0) {
+		if err != nil || math.Trunc(value) != value || value < 0 || value > 100 {
 			return store.SessionMeta{}, invalid
 		}
-		percent := int(value)
-		battery = &percent
+		battery = new(int(value))
 	}
-	return store.SessionMeta{
+	meta := store.SessionMeta{
 		ID:         f.sessionID,
 		DeviceMAC:  f.deviceMAC,
 		StartedAt:  startedAt,
 		EndedAt:    endedAt,
 		BatteryPct: battery,
-	}, nil
-}
-
-func parseInstant(value string) (time.Time, error) {
-	parsed, err := time.Parse(time.RFC3339, value)
-	if err != nil {
-		return time.Time{}, err
 	}
-	return parsed, nil
-}
-
-func printableASCII(value string) bool {
-	for _, r := range value {
-		if r < 0x20 || r > 0x7e {
-			return false
-		}
+	if meta.Validate() != nil {
+		return store.SessionMeta{}, invalid
 	}
-	return true
+	return meta, nil
 }
 
 // rawTypeCode maps a part name to an accepted band type code. Identity comes
@@ -247,7 +185,7 @@ func rawTypeCode(name string) (string, bool) {
 	if !ok || len(code) != 4 || !strings.HasPrefix(code, "0x") {
 		return "", false
 	}
-	if _, accepted := ingestTypeCodes[code]; !accepted {
+	if !slices.Contains(health.UploadTypes, code) {
 		return "", false
 	}
 	return code, true
@@ -300,19 +238,13 @@ func sessionFieldsOf(fields map[string]json.RawMessage) (sessionFields, *middlew
 
 func writeIngestError(w http.ResponseWriter, err error) {
 	var parseErr *parse.ParseError
-	var invalidRow *store.InvalidRowError
 	switch {
 	case errors.As(err, &parseErr):
 		middleware.WriteError(w, parseFailure(parseErr))
 	case errors.Is(err, store.ErrSessionConflict):
 		middleware.WriteCode(w, http.StatusConflict, middleware.CodeSessionConflict)
-	case errors.As(err, &invalidRow):
-		middleware.WriteCode(w, http.StatusUnprocessableEntity, middleware.CodeInvalidSession)
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		middleware.WriteCode(w, http.StatusServiceUnavailable, middleware.CodeRequestTimeout)
 	default:
-		log.Printf("ingest failed: %v", err)
-		middleware.WriteCode(w, http.StatusInternalServerError, middleware.CodeInternal)
+		writeStoreFailure(w, "ingest", err, middleware.CodeInvalidSession)
 	}
 }
 
@@ -331,9 +263,9 @@ func parseFailure(parseErr *parse.ParseError) *middleware.Error {
 	return failure
 }
 
-func normalizeIngestResult(result *store.IngestResult) {
+func normalizeIngestResult(result *ingest.Result) {
 	if result.Types == nil {
-		result.Types = make(map[string]store.TypeResult)
+		result.Types = make(map[string]ingest.TypeResult)
 	}
 	for code, value := range result.Types {
 		if value.Warnings == nil {

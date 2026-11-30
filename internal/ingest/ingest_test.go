@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -125,6 +126,28 @@ func TestRunRejectsInvalidCatalogAtomically(t *testing.T) {
 	}
 	if len(days) != 0 {
 		t.Fatalf("daily rows = %d, want none after a rejected upload", len(days))
+	}
+}
+
+func TestRunRejectsCatalogForAnotherSession(t *testing.T) {
+	st := openStore(t)
+	fixture := loadFixture(t)
+	catalog := bytes.Replace(fixture.catalog, []byte(`"`+fixture.meta.ID+`"`), []byte(`"another-session"`), 1)
+	if bytes.Equal(catalog, fixture.catalog) {
+		t.Fatal("fixture catalog does not carry the session id")
+	}
+
+	_, err := Run(context.Background(), st, fixture.meta, catalog, fixture.blobs)
+	var parseErr *parse.ParseError
+	if !errors.As(err, &parseErr) || parseErr.Code != parse.ErrCodeInvalidCatalog {
+		t.Fatalf("error = %v, want invalid_catalog", err)
+	}
+	coverage, err := st.GetCoverage(context.Background())
+	if err != nil {
+		t.Fatalf("coverage: %v", err)
+	}
+	if coverage.LastIngestAt != nil {
+		t.Fatalf("coverage = %+v, want no stored session", coverage)
 	}
 }
 

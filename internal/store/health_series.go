@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store/db"
 )
 
@@ -28,7 +29,7 @@ func (s *Store) ListHealthSamplesCompact(ctx context.Context, from, to string) (
 		out = append(out, SeriesDay{
 			Metric: r.Metric,
 			CompactDay: CompactDay{
-				DayKey:    r.DayKey.Time.Format(dateLayout),
+				DayKey:    r.DayKey.Time.Format(health.DateLayout),
 				StartTime: r.StartTime.Time,
 				Offsets:   r.Offsets,
 				Values:    r.Values,

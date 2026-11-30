@@ -5,9 +5,9 @@ import (
 	"sort"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/readiness"
 	"github.com/Anshuman115/heliolytics/internal/store"
-	"github.com/jackc/pgx/v5"
 )
 
 const readinessHaloDays = 60
@@ -19,18 +19,15 @@ type AutoTrigger struct {
 
 type RunInput struct {
 	TouchedDays       []time.Time
-	MutationIntervals []store.InstantInterval
+	MutationIntervals []health.InstantInterval
 	Auto              *AutoTrigger
 }
 
-func Run(ctx context.Context, st *store.Store, tx pgx.Tx, in RunInput) error {
-	now := time.Now().In(store.IST)
-	return runAt(ctx, st, tx, in, store.Day(now.Year(), now.Month(), now.Day()))
+func Run(ctx context.Context, tx *store.Tx, in RunInput) error {
+	return runAt(ctx, tx, in, health.DayOf(time.Now()))
 }
 
-func runAt(ctx context.Context, _ *store.Store, tx pgx.Tx, in RunInput, today time.Time) error {
-	view := store.NewTxView(tx)
-
+func runAt(ctx context.Context, tx *store.Tx, in RunInput, today time.Time) error {
 	affected := newDaySet()
 	for _, d := range in.TouchedDays {
 		affected.add(d)
@@ -41,14 +38,14 @@ func runAt(ctx context.Context, _ *store.Store, tx pgx.Tx, in RunInput, today ti
 		// refresh range needs one minute of halo on both edges.
 		proxyFrom := from.Add(-time.Minute)
 		proxyTo := to.Add(time.Minute)
-		proxy, err := view.RecomputeTemperatureWearProxy(ctx, proxyFrom, proxyTo)
+		proxy, err := tx.RecomputeTemperatureWearProxy(ctx, proxyFrom, proxyTo)
 		if err != nil {
 			return err
 		}
 		for _, d := range proxy.Days {
 			affected.add(d)
 		}
-		sleepDays, err := view.AffectedSleepDays(ctx, proxyFrom, proxyTo)
+		sleepDays, err := tx.AffectedSleepDays(ctx, proxyFrom, proxyTo)
 		if err != nil {
 			return err
 		}
@@ -57,7 +54,7 @@ func runAt(ctx context.Context, _ *store.Store, tx pgx.Tx, in RunInput, today ti
 		}
 	}
 	if in.Auto != nil && len(intervals) > 0 {
-		mut, err := replaceAuto(ctx, view, intervals, *in.Auto)
+		mut, err := replaceAuto(ctx, tx, intervals, *in.Auto)
 		if err != nil {
 			return err
 		}
@@ -69,7 +66,7 @@ func runAt(ctx context.Context, _ *store.Store, tx pgx.Tx, in RunInput, today ti
 		return nil
 	}
 
-	_, last, err := view.CanonicalDayBounds(ctx)
+	_, last, err := tx.CanonicalDayBounds(ctx)
 	if err != nil {
 		return err
 	}
@@ -86,30 +83,30 @@ func runAt(ctx context.Context, _ *store.Store, tx pgx.Tx, in RunInput, today ti
 	}
 
 	days := calendarRange(start, end)
-	supported, err := view.ListCanonicalDayKeys(ctx, days)
+	supported, err := tx.ListCanonicalDayKeys(ctx, days)
 	if err != nil {
 		return err
 	}
 	sort.Slice(supported, func(i, j int) bool { return supported[i].Before(supported[j]) })
 	if len(supported) == 0 {
-		_, err := view.NormalizeDailyDomainTx(ctx, days)
+		_, err := tx.NormalizeDailyDomain(ctx, days)
 		return err
 	}
-	if err := view.EnsureDailyMetricsRows(ctx, supported); err != nil {
+	if err := tx.EnsureDailyMetricsRows(ctx, supported); err != nil {
 		return err
 	}
 
-	profile, err := view.GetProfile(ctx)
+	profile, err := tx.GetProfile(ctx)
 	if err != nil {
 		return err
 	}
-	inputs, err := view.ReadRollupInputs(ctx, start, end)
+	inputs, err := tx.ReadRollupInputs(ctx, start, end)
 	if err != nil {
 		return err
 	}
 	sortInputs(&inputs)
 
-	history, err := view.ReadReadinessHistory(ctx, start.AddDate(0, 0, -readinessHaloDays),
+	history, err := tx.ReadReadinessHistory(ctx, start.AddDate(0, 0, -readinessHaloDays),
 		start.AddDate(0, 0, -1))
 	if err != nil {
 		return err
@@ -135,7 +132,7 @@ func runAt(ctx context.Context, _ *store.Store, tx pgx.Tx, in RunInput, today ti
 
 	loads := make([]store.LoadUpdate, 0, len(supported))
 	for _, day := range supported {
-		from := dayStart(day)
+		from := health.DayOf(day)
 		hr := between(inputs.HR, hrAt, from, from.AddDate(0, 0, 1))
 		var current *float64
 		if value, ok := resting[dayKeyOf(day)]; ok {
@@ -172,21 +169,21 @@ func runAt(ctx context.Context, _ *store.Store, tx pgx.Tx, in RunInput, today ti
 		})
 	}
 
-	if err := view.WriteDailyAggregates(ctx, aggregates); err != nil {
+	if err := tx.WriteDailyAggregates(ctx, aggregates); err != nil {
 		return err
 	}
-	if err := view.WriteLoad(ctx, loads); err != nil {
+	if err := tx.WriteLoad(ctx, loads); err != nil {
 		return err
 	}
-	if err := view.WriteReadiness(ctx, ready); err != nil {
+	if err := tx.WriteReadiness(ctx, ready); err != nil {
 		return err
 	}
-	_, err = view.NormalizeDailyDomainTx(ctx, days)
+	_, err = tx.NormalizeDailyDomain(ctx, days)
 	return err
 }
 
 func aggregateDay(day time.Time, in store.RollupInputs) store.DailyAggregate {
-	from := dayStart(day)
+	from := health.DayOf(day)
 	to := from.AddDate(0, 0, 1)
 
 	hr := between(in.HR, hrAt, from, to)
@@ -278,18 +275,18 @@ func sortInputs(in *store.RollupInputs) {
 	})
 }
 
-func byActivityDay(rows []store.ActivityRow, day time.Time) []store.ActivityRow {
-	out := make([]store.ActivityRow, 0, 2)
+func byActivityDay(rows []health.ActivityRow, day time.Time) []health.ActivityRow {
+	out := make([]health.ActivityRow, 0, 2)
 	for _, r := range rows {
-		if sameDay(dayOf(r.StartedAt), day) {
+		if sameDay(health.DayOf(r.StartedAt), day) {
 			out = append(out, r)
 		}
 	}
 	return out
 }
 
-func byPAIDay(rows []store.PAIScore, day time.Time) []store.PAIScore {
-	out := make([]store.PAIScore, 0, 1)
+func byPAIDay(rows []health.PAIScore, day time.Time) []health.PAIScore {
+	out := make([]health.PAIScore, 0, 1)
 	for _, r := range rows {
 		if sameDay(r.DayKey, day) {
 			out = append(out, r)
@@ -298,20 +295,13 @@ func byPAIDay(rows []store.PAIScore, day time.Time) []store.PAIScore {
 	return out
 }
 
-func hrAt(r store.HeartRateSample) time.Time      { return r.At }
-func stepAt(r store.StepSample) time.Time         { return r.At }
+func hrAt(r health.HeartRateSample) time.Time     { return r.At }
+func stepAt(r health.StepSample) time.Time        { return r.At }
 func tempAt(r store.TemperatureReadRow) time.Time { return r.At }
-func hrvAt(r store.HRVSample) time.Time           { return r.At }
-func stressAt(r store.StressSample) time.Time     { return r.At }
-func respAt(r store.RespSample) time.Time         { return r.At }
-func spo2At(r store.SpO2Sample) time.Time         { return r.At }
-
-func dayStart(day time.Time) time.Time { return store.Day(day.Year(), day.Month(), day.Day()) }
-
-func dayOf(t time.Time) time.Time {
-	local := t.In(store.IST)
-	return store.Day(local.Year(), local.Month(), local.Day())
-}
+func hrvAt(r health.HRVSample) time.Time          { return r.At }
+func stressAt(r health.StressSample) time.Time    { return r.At }
+func respAt(r health.RespSample) time.Time        { return r.At }
+func spo2At(r health.SpO2Sample) time.Time        { return r.At }
 
 func dayKeyOf(t time.Time) int { return t.Year()*10000 + int(t.Month())*100 + t.Day() }
 
@@ -323,11 +313,11 @@ func calendarRange(start, end time.Time) []time.Time {
 	return out
 }
 
-func mergeIntIntervals(in []store.InstantInterval) []store.InstantInterval {
-	sorted := make([]store.InstantInterval, len(in))
+func mergeIntIntervals(in []health.InstantInterval) []health.InstantInterval {
+	sorted := make([]health.InstantInterval, len(in))
 	copy(sorted, in)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].From.Before(sorted[j].From) })
-	out := make([]store.InstantInterval, 0, len(sorted))
+	out := make([]health.InstantInterval, 0, len(sorted))
 	for _, s := range sorted {
 		if !s.To.After(s.From) {
 			continue
@@ -343,7 +333,7 @@ func mergeIntIntervals(in []store.InstantInterval) []store.InstantInterval {
 	return out
 }
 
-func intervalBounds(in []store.InstantInterval) (time.Time, time.Time, bool) {
+func intervalBounds(in []health.InstantInterval) (time.Time, time.Time, bool) {
 	if len(in) == 0 {
 		return time.Time{}, time.Time{}, false
 	}
@@ -366,7 +356,7 @@ type daySet struct {
 func newDaySet() *daySet { return &daySet{byKey: map[int]time.Time{}} }
 
 func (s *daySet) add(t time.Time) {
-	day := dayOf(t)
+	day := health.DayOf(t)
 	s.byKey[dayKeyOf(day)] = day
 }
 

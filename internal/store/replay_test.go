@@ -4,8 +4,6 @@ import (
 	"context"
 	"testing"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 )
 
 func TestReadReplaySessionsPagesInEndedAtOrder(t *testing.T) {
@@ -22,9 +20,9 @@ func TestReadReplaySessionsPagesInEndedAtOrder(t *testing.T) {
 	var after *ReplayCursor
 	for range 5 {
 		var page []SessionReplay
-		if err := st.WithReadOnlyTx(ctx, func(tx pgx.Tx) error {
+		if err := st.WithReadOnlyTx(ctx, func(tx *Tx) error {
 			var err error
-			page, err = NewTxView(tx).ReadReplaySessions(ctx, after, 1)
+			page, err = tx.ReadReplaySessions(ctx, after, 1)
 			return err
 		}); err != nil {
 			t.Fatalf("replay page: %v", err)
@@ -59,9 +57,9 @@ func TestReadReplaySessionsPagesInEndedAtOrder(t *testing.T) {
 	}
 
 	var batch []SessionReplay
-	if err := st.WithReadOnlyTx(ctx, func(tx pgx.Tx) error {
+	if err := st.WithReadOnlyTx(ctx, func(tx *Tx) error {
 		var err error
-		batch, err = NewTxView(tx).ReadReplaySessions(ctx, nil, 2)
+		batch, err = tx.ReadReplaySessions(ctx, nil, 2)
 		return err
 	}); err != nil {
 		t.Fatalf("replay batch: %v", err)
@@ -73,8 +71,8 @@ func TestReadReplaySessionsPagesInEndedAtOrder(t *testing.T) {
 
 func TestReadReplaySessionsRejectsNonPositiveLimit(t *testing.T) {
 	st := newTestStore(t)
-	err := st.WithReadOnlyTx(context.Background(), func(tx pgx.Tx) error {
-		_, err := NewTxView(tx).ReadReplaySessions(context.Background(), nil, 0)
+	err := st.WithReadOnlyTx(context.Background(), func(tx *Tx) error {
+		_, err := tx.ReadReplaySessions(context.Background(), nil, 0)
 		return err
 	})
 	if err == nil {
@@ -87,9 +85,9 @@ func TestIsFreshTargetRequiresEmptyDatabase(t *testing.T) {
 	ctx := context.Background()
 
 	fresh := false
-	if err := st.WithReadOnlyTx(ctx, func(tx pgx.Tx) error {
+	if err := st.WithReadOnlyTx(ctx, func(tx *Tx) error {
 		var err error
-		fresh, err = NewTxView(tx).IsFreshTarget(ctx)
+		fresh, err = tx.IsFreshTarget(ctx)
 		return err
 	}); err != nil {
 		t.Fatalf("fresh target: %v", err)
@@ -101,9 +99,9 @@ func TestIsFreshTargetRequiresEmptyDatabase(t *testing.T) {
 	started := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	seedSession(t, st, "fresh-check", started, started.Add(time.Hour))
 
-	if err := st.WithReadOnlyTx(ctx, func(tx pgx.Tx) error {
+	if err := st.WithReadOnlyTx(ctx, func(tx *Tx) error {
 		var err error
-		fresh, err = NewTxView(tx).IsFreshTarget(ctx)
+		fresh, err = tx.IsFreshTarget(ctx)
 		return err
 	}); err != nil {
 		t.Fatalf("fresh target: %v", err)

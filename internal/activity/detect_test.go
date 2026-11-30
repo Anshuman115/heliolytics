@@ -139,8 +139,8 @@ func TestDetectLeavesInputsUntouched(t *testing.T) {
 	minutesBefore := append([]Minute(nil), minutes...)
 	workoutsBefore := append([]Interval(nil), workouts...)
 
-	first := Detect(minutes, workouts)
-	second := Detect(minutes, workouts)
+	first := DetectWithParams(minutes, workouts, DefaultParams())
+	second := DetectWithParams(minutes, workouts, DefaultParams())
 	if len(first) != len(second) {
 		t.Fatalf("repeat sessions=%d want %d", len(second), len(first))
 	}

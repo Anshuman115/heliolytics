@@ -6,6 +6,8 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func paiRecord(t testing.TB, epoch int64, score float32) []byte {
@@ -23,17 +25,17 @@ func paiWindow(center time.Time) Window {
 }
 
 func TestPAIRealFixtureRoundsFloatTotals(t *testing.T) {
-	rows, result, err := parsePAI(fixtureBytes(t, typePAI), loadFixtureWindow(t))
+	rows, result, err := parsePAI(fixtureBytes(t, health.TypePAI), loadFixtureWindow(t))
 	if err != nil {
 		t.Fatalf("parse 0x0D: %v", err)
 	}
 	if len(rows) != 2 || result.Rows != 2 || result.Dropped != 0 {
 		t.Fatalf("rows=%v result=%+v, want two PAI days", rows, result)
 	}
-	if rows[0].DayKey != "2026-06-21" || rows[0].Score != 81 {
+	if !rows[0].DayKey.Equal(health.Day(2026, time.June, 21)) || rows[0].Score != 81 {
 		t.Errorf("first PAI = %+v, want 81 on 2026-06-21", rows[0])
 	}
-	if rows[1].DayKey != "2026-06-22" || rows[1].Score != 82 {
+	if !rows[1].DayKey.Equal(health.Day(2026, time.June, 22)) || rows[1].Score != 82 {
 		t.Errorf("second PAI = %+v, want 82 on 2026-06-22", rows[1])
 	}
 }
@@ -109,7 +111,7 @@ func TestPAIRetainsCompletePrefixOnFragment(t *testing.T) {
 	if len(rows) != 1 || rows[0].Score != 42 {
 		t.Fatalf("rows = %+v, want the complete record", rows)
 	}
-	if result.TrailingBytes != 5 || result.Status != "partial" {
+	if result.TrailingBytes != 5 || result.Status != StatusPartial {
 		t.Fatalf("result = %+v, want a five byte fragment", result)
 	}
 }

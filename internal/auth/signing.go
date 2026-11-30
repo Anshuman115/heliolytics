@@ -20,13 +20,13 @@ const (
 	KidPhone         = "phone"
 	KidWeb           = "web"
 
-	// NonceValidity is the offset from the signed timestamp at which a
-	// (kid, nonce) pair can no longer authenticate.
-	NonceValidity = 301 * time.Second
-
 	pastSkewSeconds   = 300
 	futureSkewSeconds = 60
 	maxHeaderLength   = 512
+
+	// NonceValidity is the offset from the signed timestamp at which a
+	// (kid, nonce) pair can no longer authenticate.
+	NonceValidity = (pastSkewSeconds + 1) * time.Second
 )
 
 // Return uniform 401 responses; never log supplied credentials.
@@ -71,7 +71,7 @@ func ParseHeader(value string) (Header, error) {
 	if !noncePattern.MatchString(parts[2]) {
 		return Header{}, ErrMalformedHeader
 	}
-	if len(parts[3]) != hex.EncodedLen(sha256.Size) || !lowerHex.MatchString(parts[3]) {
+	if !IsSHA256Hex(parts[3]) {
 		return Header{}, ErrMalformedHeader
 	}
 	signature, err := hex.DecodeString(parts[3])
@@ -116,7 +116,8 @@ func CanonicalText(kid string, ts int64, nonce, method, escapedPath, rawQuery, d
 	}, "\n")
 }
 
-func IsBodyHash(s string) bool {
+// IsSHA256Hex reports whether s is 64 lowercase hexadecimal characters.
+func IsSHA256Hex(s string) bool {
 	return len(s) == hex.EncodedLen(sha256.Size) && lowerHex.MatchString(s)
 }
 
@@ -174,24 +175,32 @@ func (s KeySet) Kids() []string {
 	return out
 }
 
-func (s KeySet) Empty() bool { return len(s.keys) == 0 }
-
 // Published signing secrets must never authenticate a running server.
 var burnedSecretDigests = map[string]struct{}{
 	"630dcd2966c4336691125448bbb25b4ff412a49c732db2c8abc1b8581bd710dd": {},
 }
 
+// KeyError reports which credential failed to parse.
+type KeyError struct {
+	Kid string
+	Err error
+}
+
+func (e *KeyError) Error() string { return e.Err.Error() }
+
+func (e *KeyError) Unwrap() error { return e.Err }
+
 func ParseKeys(webValue, phoneValue string) (KeySet, error) {
 	web, err := parseKey(webValue, KidWeb)
 	if err != nil {
-		return KeySet{}, fmt.Errorf("HELIOLYTICS_WEB_API_KEY: %w", err)
+		return KeySet{}, &KeyError{Kid: KidWeb, Err: err}
 	}
 	phone, err := parseKey(phoneValue, KidPhone)
 	if err != nil {
-		return KeySet{}, fmt.Errorf("HELIOLYTICS_PHONE_API_KEY: %w", err)
+		return KeySet{}, &KeyError{Kid: KidPhone, Err: err}
 	}
 	if phone == web {
-		return KeySet{}, errors.New("HELIOLYTICS_PHONE_API_KEY: must differ from HELIOLYTICS_WEB_API_KEY")
+		return KeySet{}, &KeyError{Kid: KidPhone, Err: errors.New("auth: must differ from the " + KidWeb + " key")}
 	}
 	return NewKeySet(phone, web), nil
 }
@@ -199,7 +208,7 @@ func ParseKeys(webValue, phoneValue string) (KeySet, error) {
 func parseKey(value, kid string) ([32]byte, error) {
 	var secret [32]byte
 	secretHex, ok := strings.CutPrefix(value, kid+".")
-	if !ok || len(secretHex) != hex.EncodedLen(len(secret)) || !lowerHex.MatchString(secretHex) {
+	if !ok || !IsSHA256Hex(secretHex) {
 		return secret, fmt.Errorf("auth: must be %s.<64 lowercase hex>", kid)
 	}
 	if _, err := hex.Decode(secret[:], []byte(secretHex)); err != nil {

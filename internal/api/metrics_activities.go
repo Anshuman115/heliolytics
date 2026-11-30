@@ -36,7 +36,7 @@ func (h *metricsHandler) activities(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.st.ListActivities(r.Context(), from, to)
 	if err != nil {
-		writeStoreFailure(w, "activities", err)
+		writeStoreFailure(w, "activities", err, "")
 		return
 	}
 	sort.Slice(rows, func(i, j int) bool {

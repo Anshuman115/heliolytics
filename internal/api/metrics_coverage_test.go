@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Anshuman115/heliolytics/internal/store"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func TestCoverageCarriesEveryMeasuredType(t *testing.T) {
@@ -33,10 +33,10 @@ func TestCoverageCarriesEveryMeasuredType(t *testing.T) {
 	if body.LastIngestAt != nil || body.DataThrough != nil {
 		t.Fatalf("lastIngestAt=%v dataThrough=%v, want nulls", body.LastIngestAt, body.DataThrough)
 	}
-	if len(body.Types) != len(store.MeasuredTypeCodes) {
-		t.Fatalf("types = %d keys, want %d", len(body.Types), len(store.MeasuredTypeCodes))
+	if len(body.Types) != len(health.MeasuredTypes) {
+		t.Fatalf("types = %d keys, want %d", len(body.Types), len(health.MeasuredTypes))
 	}
-	for _, code := range store.MeasuredTypeCodes {
+	for _, code := range health.MeasuredTypes {
 		value, present := body.Types[code]
 		if !present {
 			t.Fatalf("types missing %s", code)

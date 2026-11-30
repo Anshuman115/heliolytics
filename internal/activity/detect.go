@@ -3,6 +3,8 @@ package activity
 import (
 	"sort"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 // Zero steps is an observation; an absent minute is missing data.
@@ -57,8 +59,24 @@ func DefaultParams() Params {
 	}
 }
 
-func Detect(minutes []Minute, workouts []Interval) []Session {
-	return DetectWithParams(minutes, workouts, DefaultParams())
+// MinutesOf is the detector input: one Minute per step sample, in order, with
+// HR set when an activity heart-rate sample exists at the same instant.
+func MinutesOf(steps []health.StepSample, hr []health.HeartRateSample) []Minute {
+	bpm := make(map[int64]int, len(hr))
+	for _, sample := range hr {
+		if sample.Source == health.TypeActivity {
+			bpm[sample.At.UTC().UnixNano()] = sample.BPM
+		}
+	}
+	minutes := make([]Minute, 0, len(steps))
+	for _, sample := range steps {
+		minute := Minute{At: sample.At, Steps: sample.Steps}
+		if value, ok := bpm[sample.At.UTC().UnixNano()]; ok {
+			minute.HR = &value
+		}
+		minutes = append(minutes, minute)
+	}
+	return minutes
 }
 
 // DetectWithParams does not mutate either input slice.

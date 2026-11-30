@@ -1,0 +1,467 @@
+package store
+
+import (
+	"context"
+	"sort"
+	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
+	"github.com/Anshuman115/heliolytics/internal/store/db"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+type candidate[R any] struct {
+	row        R
+	sessionID  string
+	observedAt time.Time
+}
+
+// candidateTable describes an interval table whose canonical rows are the
+// non-overlapping winners among every session's stored candidates.
+type candidateTable[R any] struct {
+	noun      string
+	table     string
+	normalize func(R) (R, error)
+	span      func(R) health.InstantInterval
+	day       func(R) time.Time
+	equal     func(a, b R) bool
+	bySession func(context.Context, *db.Queries, string) ([]R, error)
+	insert    func(context.Context, *db.Queries, []R, string, time.Time) error
+	observed  func(context.Context, *db.Queries, time.Time, time.Time) ([]candidate[R], error)
+	spans     func(context.Context, *db.Queries, time.Time, time.Time) ([]health.InstantInterval, error)
+	current   func(context.Context, *db.Queries, time.Time, time.Time) ([]candidate[R], error)
+	deleteIn  func(context.Context, *db.Queries, []pgtype.Timestamptz) error
+	upsert    func(context.Context, *db.Queries, candidate[R]) error
+}
+
+// writeCandidates records this session's candidates, then reconciles every
+// affected overlap component. A retried envelope must carry the stored set.
+func writeCandidates[R any](ctx context.Context, q *db.Queries, t candidateTable[R], rows []R,
+	sessionID string, observedAt time.Time, retry bool, b *mutationBuilder) error {
+	normalized := make([]R, 0, len(rows))
+	for _, r := range rows {
+		n, err := t.normalize(r)
+		if err != nil {
+			return err
+		}
+		normalized = append(normalized, n)
+	}
+	sort.Slice(normalized, func(i, j int) bool {
+		return t.span(normalized[i]).From.Before(t.span(normalized[j]).From)
+	})
+	if err := validateBatch(normalized, t.span, t.equal, t.table); err != nil {
+		return err
+	}
+
+	stored, err := t.bySession(ctx, q, sessionID)
+	if err != nil {
+		return err
+	}
+	if len(stored) > 0 {
+		if len(stored) != len(normalized) {
+			return conflict("stored " + t.noun + " candidates differ from the retried candidates")
+		}
+		for i := range stored {
+			if !t.equal(stored[i], normalized[i]) {
+				return conflict("stored " + t.noun + " candidate differs from the retried candidate")
+			}
+		}
+		return nil
+	}
+	if len(normalized) == 0 {
+		return nil
+	}
+	if retry {
+		return conflict("stored " + t.noun + " candidates differ from the retried candidates")
+	}
+	if err := t.insert(ctx, q, normalized, sessionID, observedAt); err != nil {
+		return err
+	}
+	seeds := make([]health.InstantInterval, 0, len(normalized))
+	for _, r := range normalized {
+		seeds = append(seeds, t.span(r))
+	}
+	return reconcileComponents(ctx, q, t, seeds, b)
+}
+
+// validateBatch requires start-sorted rows that neither repeat nor overlap.
+func validateBatch[R any](rows []R, span func(R) health.InstantInterval, equal func(a, b R) bool,
+	table string) error {
+	for i := 1; i < len(rows); i++ {
+		prev, cur := span(rows[i-1]), span(rows[i])
+		if prev.From.Equal(cur.From) {
+			if !equal(rows[i-1], rows[i]) {
+				return invalidRow(table, "conflicting candidates share one start instant")
+			}
+			return invalidRow(table, "duplicate candidate start instant")
+		}
+		if cur.From.Before(prev.To) {
+			return invalidRow(table, "candidates within one session overlap")
+		}
+	}
+	return nil
+}
+
+func reconcileComponents[R any](ctx context.Context, q *db.Queries, t candidateTable[R],
+	seeds []health.InstantInterval, b *mutationBuilder) error {
+	components := mergeIntervals(seeds)
+	for {
+		grew := false
+		next := make([]health.InstantInterval, 0, len(components))
+		for _, c := range components {
+			spans, err := t.spans(ctx, q, c.From, c.To)
+			if err != nil {
+				return err
+			}
+			from, to := c.From, c.To
+			for _, s := range spans {
+				if s.From.Before(from) {
+					from = s.From
+				}
+				if s.To.After(to) {
+					to = s.To
+				}
+			}
+			if from.Before(c.From) || to.After(c.To) {
+				grew = true
+			}
+			next = append(next, health.InstantInterval{From: from, To: to})
+		}
+		components = mergeIntervals(next)
+		if !grew {
+			break
+		}
+	}
+	for _, c := range components {
+		if err := applyWinners(ctx, q, t, c.From, c.To, b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func applyWinners[R any](ctx context.Context, q *db.Queries, t candidateTable[R], from, to time.Time,
+	b *mutationBuilder) error {
+	candidates, err := t.observed(ctx, q, from, to)
+	if err != nil {
+		return err
+	}
+	winners := selectWinners(t, candidates)
+	currentRows, err := t.current(ctx, q, from, to)
+	if err != nil {
+		return err
+	}
+	current := make(map[int64]candidate[R], len(currentRows))
+	for _, c := range currentRows {
+		current[t.span(c.row).From.UnixNano()] = c
+	}
+	winnerByStart := make(map[int64]struct{}, len(winners))
+	for _, w := range winners {
+		winnerByStart[t.span(w.row).From.UnixNano()] = struct{}{}
+	}
+	touch := func(r R) {
+		s := t.span(r)
+		b.addDay(t.day(r))
+		b.addSpan(s.From, s.To)
+	}
+
+	deleteKeys := make([]pgtype.Timestamptz, 0, len(current))
+	for start, c := range current {
+		if _, keep := winnerByStart[start]; keep {
+			continue
+		}
+		deleteKeys = append(deleteKeys, tsAt(t.span(c.row).From))
+		touch(c.row)
+	}
+	if len(deleteKeys) > 0 {
+		if err := t.deleteIn(ctx, q, deleteKeys); err != nil {
+			return err
+		}
+	}
+
+	for _, w := range winners {
+		prior, exists := current[t.span(w.row).From.UnixNano()]
+		same := exists && t.equal(prior.row, w.row)
+		if same && !tupleAfter(w.observedAt, w.sessionID, prior.observedAt, prior.sessionID) {
+			continue
+		}
+		if !same {
+			touch(w.row)
+			if exists {
+				touch(prior.row)
+			}
+		}
+		if err := t.upsert(ctx, q, w); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// selectWinners keeps the newest observation tuple of each overlapping set,
+// breaking ties by earlier start and then earlier end.
+func selectWinners[R any](t candidateTable[R], candidates []candidate[R]) []candidate[R] {
+	ordered := make([]candidate[R], len(candidates))
+	copy(ordered, candidates)
+	sort.Slice(ordered, func(i, j int) bool {
+		a, b := ordered[i], ordered[j]
+		if !a.observedAt.Equal(b.observedAt) {
+			return a.observedAt.After(b.observedAt)
+		}
+		if a.sessionID != b.sessionID {
+			return a.sessionID > b.sessionID
+		}
+		as, bs := t.span(a.row), t.span(b.row)
+		if !as.From.Equal(bs.From) {
+			return as.From.Before(bs.From)
+		}
+		return as.To.Before(bs.To)
+	})
+	winners := make([]candidate[R], 0, len(ordered))
+	for _, c := range ordered {
+		s := t.span(c.row)
+		blocked := false
+		for _, w := range winners {
+			ws := t.span(w.row)
+			if s.From.Before(ws.To) && s.To.After(ws.From) {
+				blocked = true
+				break
+			}
+		}
+		if !blocked {
+			winners = append(winners, c)
+		}
+	}
+	return winners
+}
+
+func sleepSpan(r health.SleepRow) health.InstantInterval {
+	return health.InstantInterval{From: r.StartedAt, To: r.EndedAt}
+}
+
+func activitySpan(r health.ActivityRow) health.InstantInterval {
+	return health.InstantInterval{From: r.StartedAt, To: r.EndedAt}
+}
+
+var sleepTable = candidateTable[health.SleepRow]{
+	noun:  "sleep",
+	table: "sleep_observations",
+	normalize: func(r health.SleepRow) (health.SleepRow, error) {
+		if err := validateSleepRow(r); err != nil {
+			return r, err
+		}
+		r.StartedAt = normInstant(r.StartedAt)
+		r.EndedAt = normInstant(r.EndedAt)
+		r.DayKey = health.DayOf(r.DayKey)
+		return r, nil
+	},
+	span:  sleepSpan,
+	day:   func(r health.SleepRow) time.Time { return r.DayKey },
+	equal: sleepRowsEqual,
+	bySession: func(ctx context.Context, q *db.Queries, sessionID string) ([]health.SleepRow, error) {
+		rows, err := q.ListSleepObservationsBySession(ctx, sessionID)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]health.SleepRow, 0, len(rows))
+		for _, r := range rows {
+			row, err := sleepRowOf(r.StartedAt.Time, r.EndedAt.Time, r.DayKey, r.IsNap, r.Score,
+				r.TotalMins, r.DeepMins, r.RemMins, r.LightMins, r.WakeMins, r.Stages, r.StagesTruncated)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, row)
+		}
+		return out, nil
+	},
+	insert: insertSleepObservations,
+	observed: func(ctx context.Context, q *db.Queries, from, to time.Time) ([]candidate[health.SleepRow], error) {
+		rows, err := q.ListSleepObservationsOverlapping(ctx, db.ListSleepObservationsOverlappingParams{
+			FromAt: tsAt(from), ToAt: tsAt(to),
+		})
+		if err != nil {
+			return nil, err
+		}
+		out := make([]candidate[health.SleepRow], 0, len(rows))
+		for _, r := range rows {
+			row, err := sleepRowOf(r.StartedAt.Time, r.EndedAt.Time, r.DayKey, r.IsNap, r.Score,
+				r.TotalMins, r.DeepMins, r.RemMins, r.LightMins, r.WakeMins, r.Stages, r.StagesTruncated)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, candidate[health.SleepRow]{row, r.SessionID, r.ObservedAt.Time})
+		}
+		return out, nil
+	},
+	spans: func(ctx context.Context, q *db.Queries, from, to time.Time) ([]health.InstantInterval, error) {
+		rows, err := q.ListSleepObservationsOverlapping(ctx, db.ListSleepObservationsOverlappingParams{
+			FromAt: tsAt(from), ToAt: tsAt(to),
+		})
+		if err != nil {
+			return nil, err
+		}
+		out := make([]health.InstantInterval, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, health.InstantInterval{From: r.StartedAt.Time, To: r.EndedAt.Time})
+		}
+		return out, nil
+	},
+	current: func(ctx context.Context, q *db.Queries, from, to time.Time) ([]candidate[health.SleepRow], error) {
+		rows, err := q.ListSleepSessionsOverlapping(ctx, db.ListSleepSessionsOverlappingParams{
+			FromAt: tsAt(from), ToAt: tsAt(to),
+		})
+		if err != nil {
+			return nil, err
+		}
+		out := make([]candidate[health.SleepRow], 0, len(rows))
+		for _, r := range rows {
+			row, err := sleepRowOf(r.StartedAt.Time, r.EndedAt.Time, r.DayKey, r.IsNap, r.Score,
+				r.TotalMins, r.DeepMins, r.RemMins, r.LightMins, r.WakeMins, r.Stages, r.StagesTruncated)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, candidate[health.SleepRow]{row, r.SessionID, r.ObservedAt.Time})
+		}
+		return out, nil
+	},
+	deleteIn: func(ctx context.Context, q *db.Queries, keys []pgtype.Timestamptz) error {
+		return q.DeleteSleepSessionsIn(ctx, keys)
+	},
+	upsert: func(ctx context.Context, q *db.Queries, w candidate[health.SleepRow]) error {
+		stages, err := encodeSleepStages(w.row.Stages)
+		if err != nil {
+			return err
+		}
+		return q.UpsertSleepSession(ctx, db.UpsertSleepSessionParams{
+			StartedAt:       tsAt(w.row.StartedAt),
+			EndedAt:         tsAt(w.row.EndedAt),
+			DayKey:          pgDate(w.row.DayKey),
+			IsNap:           w.row.IsNap,
+			Score:           int2Ptr(w.row.Score),
+			TotalMins:       int16(w.row.TotalMins),
+			DeepMins:        int16(w.row.DeepMins),
+			RemMins:         int16(w.row.RemMins),
+			LightMins:       int16(w.row.LightMins),
+			WakeMins:        int16(w.row.WakeMins),
+			Stages:          stages,
+			StagesTruncated: w.row.StagesTruncated,
+			ObservedAt:      tsAt(w.observedAt),
+			SessionID:       w.sessionID,
+		})
+	},
+}
+
+var workoutTable = candidateTable[health.ActivityRow]{
+	noun:  "workout",
+	table: "workout_observations",
+	normalize: func(r health.ActivityRow) (health.ActivityRow, error) {
+		if err := validateActivityRow(r, "workout_observations"); err != nil {
+			return r, err
+		}
+		r.Kind = health.KindWorkout
+		r.StartedAt = normInstant(r.StartedAt)
+		r.EndedAt = normInstant(r.EndedAt)
+		return r, nil
+	},
+	span:  activitySpan,
+	day:   func(r health.ActivityRow) time.Time { return health.DayOf(r.StartedAt) },
+	equal: activityRowsEqual,
+	bySession: func(ctx context.Context, q *db.Queries, sessionID string) ([]health.ActivityRow, error) {
+		rows, err := q.ListWorkoutObservationsBySession(ctx, sessionID)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]health.ActivityRow, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, workoutOf(r.StartedAt, r.EndedAt, r.SportType, r.SportName,
+				r.Calories, r.AvgHr, r.MaxHr, r.MinHr, r.Steps, r.HasDetail))
+		}
+		return out, nil
+	},
+	insert: insertWorkoutObservations,
+	observed: func(ctx context.Context, q *db.Queries, from, to time.Time) ([]candidate[health.ActivityRow], error) {
+		rows, err := q.ListWorkoutObservationsOverlapping(ctx, db.ListWorkoutObservationsOverlappingParams{
+			FromAt: tsAt(from), ToAt: tsAt(to),
+		})
+		if err != nil {
+			return nil, err
+		}
+		out := make([]candidate[health.ActivityRow], 0, len(rows))
+		for _, r := range rows {
+			row := workoutOf(r.StartedAt, r.EndedAt, r.SportType, r.SportName,
+				r.Calories, r.AvgHr, r.MaxHr, r.MinHr, r.Steps, r.HasDetail)
+			out = append(out, candidate[health.ActivityRow]{row, r.SessionID, r.ObservedAt.Time})
+		}
+		return out, nil
+	},
+	spans: func(ctx context.Context, q *db.Queries, from, to time.Time) ([]health.InstantInterval, error) {
+		rows, err := q.ListWorkoutObservationsOverlapping(ctx, db.ListWorkoutObservationsOverlappingParams{
+			FromAt: tsAt(from), ToAt: tsAt(to),
+		})
+		if err != nil {
+			return nil, err
+		}
+		out := make([]health.InstantInterval, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, health.InstantInterval{From: r.StartedAt.Time, To: r.EndedAt.Time})
+		}
+		return out, nil
+	},
+	current: func(ctx context.Context, q *db.Queries, from, to time.Time) ([]candidate[health.ActivityRow], error) {
+		rows, err := q.ListWorkoutSessionsOverlapping(ctx, db.ListWorkoutSessionsOverlappingParams{
+			FromAt: tsAt(from), ToAt: tsAt(to),
+		})
+		if err != nil {
+			return nil, err
+		}
+		out := make([]candidate[health.ActivityRow], 0, len(rows))
+		for _, r := range rows {
+			row := workoutOf(r.StartedAt, r.EndedAt, r.SportType, r.SportName,
+				r.Calories, r.AvgHr, r.MaxHr, r.MinHr, r.Steps, r.HasDetail)
+			out = append(out, candidate[health.ActivityRow]{row, r.SessionID, r.ObservedAt.Time})
+		}
+		return out, nil
+	},
+	deleteIn: func(ctx context.Context, q *db.Queries, keys []pgtype.Timestamptz) error {
+		return q.DeleteWorkoutSessionsIn(ctx, keys)
+	},
+	upsert: func(ctx context.Context, q *db.Queries, w candidate[health.ActivityRow]) error {
+		return q.UpsertWorkoutSession(ctx, db.UpsertWorkoutSessionParams{
+			StartedAt:  tsAt(w.row.StartedAt),
+			EndedAt:    tsAt(w.row.EndedAt),
+			SportType:  int16(w.row.SportType),
+			SportName:  w.row.SportName,
+			Calories:   int2Ptr(w.row.Calories),
+			AvgHr:      int2Ptr(w.row.AvgHR),
+			MaxHr:      int2Ptr(w.row.MaxHR),
+			MinHr:      int2Ptr(w.row.MinHR),
+			Steps:      int4Ptr(w.row.Steps),
+			HasDetail:  w.row.HasDetail,
+			ObservedAt: tsAt(w.observedAt),
+			SessionID:  w.sessionID,
+		})
+	},
+}
+
+func workoutOf(start, end pgtype.Timestamptz, sportType int16, sportName string,
+	calories, avgHR, maxHR, minHR pgtype.Int2, steps pgtype.Int4, hasDetail bool) health.ActivityRow {
+	return activityOf(start, end, health.KindWorkout, sportType, sportName,
+		calories, avgHR, maxHR, minHR, steps, hasDetail)
+}
+
+func activityOf(start, end pgtype.Timestamptz, kind string, sportType int16, sportName string,
+	calories, avgHR, maxHR, minHR pgtype.Int2, steps pgtype.Int4, hasDetail bool) health.ActivityRow {
+	return health.ActivityRow{
+		StartedAt: start.Time,
+		EndedAt:   end.Time,
+		Kind:      kind,
+		SportType: int(sportType),
+		SportName: sportName,
+		Calories:  int2Val(calories),
+		AvgHR:     int2Val(avgHR),
+		MaxHR:     int2Val(maxHR),
+		MinHR:     int2Val(minHR),
+		Steps:     int4Val(steps),
+		HasDetail: hasDetail,
+	}
+}

@@ -61,7 +61,7 @@ func (s *Store) Identity(ctx context.Context) (DatabaseIdentity, error) {
 	}, nil
 }
 
-func (v *TxView) ReadReplaySessions(ctx context.Context, after *ReplayCursor, limit int) ([]SessionReplay, error) {
+func (t *Tx) ReadReplaySessions(ctx context.Context, after *ReplayCursor, limit int) ([]SessionReplay, error) {
 	if limit <= 0 {
 		return nil, invalidRow("sync_sessions", "replay page limit must be positive")
 	}
@@ -70,7 +70,7 @@ func (v *TxView) ReadReplaySessions(ctx context.Context, after *ReplayCursor, li
 		params.AfterEndedAt = tsAt(after.EndedAt)
 		params.AfterSessionID = textValue(after.SessionID)
 	}
-	page, err := v.q.ReadReplaySessionIDs(ctx, params)
+	page, err := t.q.ReadReplaySessionIDs(ctx, params)
 	if err != nil {
 		return nil, err
 	}
@@ -82,11 +82,11 @@ func (v *TxView) ReadReplaySessions(ctx context.Context, after *ReplayCursor, li
 	for _, r := range page {
 		ids = append(ids, r.SessionID)
 	}
-	sessions, err := v.q.ListSessionsByIDs(ctx, ids)
+	sessions, err := t.q.ListSessionsByIDs(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	blobs, err := v.q.ListRawBlobsForSessions(ctx, ids)
+	blobs, err := t.q.ListRawBlobsForSessions(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -126,15 +126,15 @@ func (v *TxView) ReadReplaySessions(ctx context.Context, after *ReplayCursor, li
 	return out, nil
 }
 
-func (v *TxView) IsFreshTarget(ctx context.Context) (bool, error) {
-	relations, err := v.q.CountRequiredRelations(ctx, schemaRelations)
+func (t *Tx) IsFreshTarget(ctx context.Context) (bool, error) {
+	relations, err := t.q.CountRequiredRelations(ctx, schemaRelations)
 	if err != nil {
 		return false, err
 	}
 	if relations != int64(len(schemaRelations)) {
 		return false, nil
 	}
-	rows, err := v.q.AnyApplicationRows(ctx)
+	rows, err := t.q.AnyApplicationRows(ctx)
 	if err != nil {
 		return false, err
 	}

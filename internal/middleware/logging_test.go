@@ -40,7 +40,7 @@ func TestRequestLogRecordsReasonAndUnknownRoute(t *testing.T) {
 	var buffer bytes.Buffer
 	logger := log.New(&buffer, "", 0)
 	handler := RequestLog(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		OutcomeFrom(r).SetReason("not_found")
+		OutcomeFrom(r).SetReason(ReasonNotFound)
 		WriteCode(w, http.StatusNotFound, CodeNotFound)
 	}))
 

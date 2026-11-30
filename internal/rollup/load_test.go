@@ -5,19 +5,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Anshuman115/heliolytics/internal/store"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
-func hrSeries(n, bpm int) []store.HeartRateSample {
-	out := make([]store.HeartRateSample, 0, n)
+func hrSeries(n, bpm int) []health.HeartRateSample {
+	out := make([]health.HeartRateSample, 0, n)
 	for i := range n {
-		out = append(out, store.HeartRateSample{At: at(0, i), Source: "0x01", BPM: bpm})
+		out = append(out, health.HeartRateSample{At: at(0, i), Source: "0x01", BPM: bpm})
 	}
 	return out
 }
 
 func TestTRIMPArithmeticMatchesCoefficients(t *testing.T) {
-	birth := time.Date(1990, 1, 1, 0, 0, 0, 0, store.IST)
+	birth := time.Date(1990, 1, 1, 0, 0, 0, 0, health.IST)
 	hr := hrSeries(720, 100)
 	hrRest := 60.0
 	age := 36
@@ -47,7 +47,7 @@ func TestTRIMPArithmeticMatchesCoefficients(t *testing.T) {
 }
 
 func TestTRIMPReserveClamps(t *testing.T) {
-	birth := time.Date(1990, 1, 1, 0, 0, 0, 0, store.IST)
+	birth := time.Date(1990, 1, 1, 0, 0, 0, 0, health.IST)
 	hrRest := 60.0
 
 	low := trimp(testDay, hrSeries(720, 50), &hrRest, &birth, "male")
@@ -66,7 +66,7 @@ func TestTRIMPReserveClamps(t *testing.T) {
 }
 
 func TestTRIMPRequiresSevenHundredTwentyMinutes(t *testing.T) {
-	birth := time.Date(1990, 1, 1, 0, 0, 0, 0, store.IST)
+	birth := time.Date(1990, 1, 1, 0, 0, 0, 0, health.IST)
 	hrRest := 60.0
 	if trimp(testDay, hrSeries(719, 100), &hrRest, &birth, "male") != nil {
 		t.Fatal("719 minutes must stay NULL")
@@ -78,7 +78,7 @@ func TestTRIMPRequiresSevenHundredTwentyMinutes(t *testing.T) {
 }
 
 func TestTRIMPIntensityThreshold(t *testing.T) {
-	birth := time.Date(1986, 1, 1, 0, 0, 0, 0, store.IST)
+	birth := time.Date(1986, 1, 1, 0, 0, 0, 0, health.IST)
 	hrRest := 80.0
 	below := trimp(testDay, hrSeries(720, 109), &hrRest, &birth, "male")
 	if below == nil || *below != 0 {
@@ -92,7 +92,7 @@ func TestTRIMPIntensityThreshold(t *testing.T) {
 }
 
 func TestTRIMPUnavailableInputs(t *testing.T) {
-	birth := time.Date(1990, 1, 1, 0, 0, 0, 0, store.IST)
+	birth := time.Date(1990, 1, 1, 0, 0, 0, 0, health.IST)
 	hrRest := 60.0
 	hr := hrSeries(720, 120)
 	if trimp(testDay, hr, nil, &birth, "male") != nil {
@@ -111,14 +111,14 @@ func TestTRIMPUnavailableInputs(t *testing.T) {
 }
 
 func TestCompletedAgeAndLeapBirthday(t *testing.T) {
-	leap := time.Date(2000, 2, 29, 0, 0, 0, 0, store.IST)
-	if got := completedAge(time.Date(2026, 2, 28, 0, 0, 0, 0, store.IST), leap); got != 25 {
+	leap := time.Date(2000, 2, 29, 0, 0, 0, 0, health.IST)
+	if got := completedAge(time.Date(2026, 2, 28, 0, 0, 0, 0, health.IST), leap); got != 25 {
 		t.Fatalf("day before the anniversary = %d, want 25", got)
 	}
-	if got := completedAge(time.Date(2026, 3, 1, 0, 0, 0, 0, store.IST), leap); got != 26 {
+	if got := completedAge(time.Date(2026, 3, 1, 0, 0, 0, 0, health.IST), leap); got != 26 {
 		t.Fatalf("March 1 in a non-leap year = %d, want 26", got)
 	}
-	if got := completedAge(time.Date(2024, 2, 29, 0, 0, 0, 0, store.IST), leap); got != 24 {
+	if got := completedAge(time.Date(2024, 2, 29, 0, 0, 0, 0, health.IST), leap); got != 24 {
 		t.Fatalf("leap anniversary = %d, want 24", got)
 	}
 	if got := maxHeartRate(36); math.Abs(got-182.8) > 1e-9 {

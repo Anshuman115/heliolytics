@@ -30,6 +30,7 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 	"github.com/Anshuman115/heliolytics/internal/testutil"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -81,6 +82,7 @@ func testConfig(keys auth.KeySet) config.Config {
 type stack struct {
 	handler http.Handler
 	db      *store.Store
+	sql     *pgxpool.Pool
 	keys    auth.KeySet
 }
 
@@ -92,15 +94,25 @@ func newStack(t *testing.T) *stack {
 		t.Fatalf("store.New: %v", err)
 	}
 	t.Cleanup(db.Close)
+	return stackOn(t, db, dsn)
+}
 
+// stackOn serves db and opens a separate pool for test-only SQL.
+func stackOn(t *testing.T, db *store.Store, dsn string) *stack {
+	t.Helper()
+	sql, err := pgxpool.New(t.Context(), dsn)
+	if err != nil {
+		t.Fatalf("pgxpool.New: %v", err)
+	}
+	t.Cleanup(sql.Close)
 	keys := testKeys()
-	return &stack{handler: newHandler(db, keys), db: db, keys: keys}
+	return &stack{handler: newHandler(db, keys), db: db, sql: sql, keys: keys}
 }
 
 func newHandler(db *store.Store, keys auth.KeySet) http.Handler {
 	return api.NewMux(db, testConfig(keys),
 		func(ctx context.Context, meta store.SessionMeta, catalog []byte,
-			blobs map[string][]byte) (store.IngestResult, error) {
+			blobs map[string][]byte) (ingest.Result, error) {
 			return ingest.Run(ctx, db, meta, catalog, blobs)
 		},
 		func(ctx context.Context, profile *store.Profile) error {
@@ -191,7 +203,7 @@ func (s *stack) upload(t *testing.T, kid string, session, catalog []byte,
 	return s.serve(s.newRequest(t, kid, http.MethodPost, "/api/ingest", "", body, contentType))
 }
 
-func (s *stack) uploadOK(t *testing.T, session, catalog []byte, blobs map[string][]byte) store.IngestResult {
+func (s *stack) uploadOK(t *testing.T, session, catalog []byte, blobs map[string][]byte) ingest.Result {
 	t.Helper()
 	recorder := s.upload(t, phoneKid, session, catalog, blobs)
 	if recorder.Code != http.StatusOK {
@@ -204,7 +216,7 @@ func (s *stack) count(t *testing.T, table string) int {
 	t.Helper()
 	var total int
 	ctx := context.Background()
-	if err := s.db.WithTx(ctx, func(tx pgx.Tx) error {
+	if err := pgx.BeginFunc(ctx, s.sql, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&total)
 	}); err != nil {
 		t.Fatalf("count %s: %v", table, err)
@@ -216,7 +228,7 @@ func (s *stack) countWhere(t *testing.T, table, clause string) int {
 	t.Helper()
 	var total int
 	ctx := context.Background()
-	if err := s.db.WithTx(ctx, func(tx pgx.Tx) error {
+	if err := pgx.BeginFunc(ctx, s.sql, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "SELECT count(*) FROM "+table+" WHERE "+clause).Scan(&total)
 	}); err != nil {
 		t.Fatalf("count %s where %s: %v", table, clause, err)
@@ -228,7 +240,7 @@ func (s *stack) queryText(t *testing.T, statement string, args ...any) string {
 	t.Helper()
 	var value string
 	ctx := context.Background()
-	if err := s.db.WithTx(ctx, func(tx pgx.Tx) error {
+	if err := pgx.BeginFunc(ctx, s.sql, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, statement, args...).Scan(&value)
 	}); err != nil {
 		t.Fatalf("query %q: %v", statement, err)
@@ -257,11 +269,16 @@ func (s *stack) daily(t *testing.T, day string) store.DayMetric {
 	return rows[0]
 }
 
+func (s *stack) dailyRows(t *testing.T) string {
+	t.Helper()
+	return s.queryText(t, `SELECT coalesce(jsonb_agg(to_jsonb(d) - 'updated_at' ORDER BY day_key), '[]')::text FROM daily_metrics d`)
+}
+
 func (s *stack) dailyKeys(t *testing.T) []string {
 	t.Helper()
 	var keys []string
 	ctx := context.Background()
-	if err := s.db.WithTx(ctx, func(tx pgx.Tx) error {
+	if err := pgx.BeginFunc(ctx, s.sql, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, "SELECT day_key::text FROM daily_metrics ORDER BY day_key")
 		if err != nil {
 			return err
@@ -312,9 +329,9 @@ func writePart(t *testing.T, writer *multipart.Writer, name string, data []byte)
 	}
 }
 
-func decodeResult(t *testing.T, recorder *httptest.ResponseRecorder) store.IngestResult {
+func decodeResult(t *testing.T, recorder *httptest.ResponseRecorder) ingest.Result {
 	t.Helper()
-	var result store.IngestResult
+	var result ingest.Result
 	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
 		t.Fatalf("decode ingest result %q: %v", recorder.Body.String(), err)
 	}

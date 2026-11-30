@@ -81,11 +81,7 @@ type limiterEntry struct {
 	elem   *list.Element
 }
 
-func NewLimiter(perMinute, maxKeys int) *Limiter {
-	return NewLimiterWithClock(perMinute, maxKeys, time.Now)
-}
-
-func NewLimiterWithClock(perMinute, maxKeys int, clock func() time.Time) *Limiter {
+func NewLimiter(perMinute, maxKeys int, clock func() time.Time) *Limiter {
 	if perMinute <= 0 {
 		perMinute = 1
 	}

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/activity"
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
@@ -12,7 +13,7 @@ const activityContextSpan = 12 * time.Hour
 
 // replaceAuto closes the affected old-auto intervals and detector context before
 // replacing any rows. Query chunk edges are never detector boundaries.
-func replaceAuto(ctx context.Context, view *store.TxView, seeds []store.InstantInterval,
+func replaceAuto(ctx context.Context, tx *store.Tx, seeds []health.InstantInterval,
 	trigger AutoTrigger) (store.Mutation, error) {
 	from, to, ok := intervalBounds(seeds)
 	if !ok {
@@ -25,7 +26,7 @@ func replaceAuto(ctx context.Context, view *store.TxView, seeds []store.InstantI
 	params := activity.DefaultParams()
 	leftSafe, rightSafe := false, false
 	for {
-		closedFrom, closedTo, err := expandAutoBounds(ctx, view, from, to)
+		closedFrom, closedTo, err := expandAutoBounds(ctx, tx, from, to)
 		if err != nil {
 			return store.Mutation{}, err
 		}
@@ -36,14 +37,14 @@ func replaceAuto(ctx context.Context, view *store.TxView, seeds []store.InstantI
 			break
 		}
 		if !leftSafe {
-			from, err = findActivityBoundary(ctx, view, from, true, params)
+			from, err = findActivityBoundary(ctx, tx, from, true, params)
 			if err != nil {
 				return store.Mutation{}, err
 			}
 			leftSafe = true
 		}
 		if !rightSafe {
-			to, err = findActivityBoundary(ctx, view, to, false, params)
+			to, err = findActivityBoundary(ctx, tx, to, false, params)
 			if err != nil {
 				return store.Mutation{}, err
 			}
@@ -58,24 +59,22 @@ func replaceAuto(ctx context.Context, view *store.TxView, seeds []store.InstantI
 			return store.Mutation{}, err
 		}
 		end := minInstant(start.Add(activityContextSpan), to)
-		chunk, workouts, err := readActivityChunk(ctx, view, start, end)
+		chunk, workouts, err := readActivityChunk(ctx, tx, start, end)
 		if err != nil {
 			return store.Mutation{}, err
 		}
-		for _, m := range chunk {
-			minutes = append(minutes, activity.Minute{At: m.At, Steps: m.Steps, HR: m.HR})
-		}
+		minutes = append(minutes, chunk...)
 		for _, w := range workouts {
 			barriers = append(barriers, activity.Interval{
-				Start: maxInstant(w.Start, start), End: minInstant(w.End, end),
+				Start: maxInstant(w.From, start), End: minInstant(w.To, end),
 			})
 		}
 		start = end
 	}
 	sessions := activity.DetectWithParams(minutes, barriers, params)
-	rows := make([]store.ActivityRow, 0, len(sessions))
+	rows := make([]health.ActivityRow, 0, len(sessions))
 	for _, s := range sessions {
-		rows = append(rows, store.ActivityRow{
+		rows = append(rows, health.ActivityRow{
 			StartedAt: s.Start,
 			EndedAt:   s.End,
 			SportType: 0,
@@ -86,17 +85,17 @@ func replaceAuto(ctx context.Context, view *store.TxView, seeds []store.InstantI
 			Steps:     new(s.Steps),
 		})
 	}
-	return view.ReplaceAutoActivities(ctx, from, to, rows, trigger.SessionID, trigger.ObservedAt)
+	return tx.ReplaceAutoActivities(ctx, from, to, rows, trigger.SessionID, trigger.ObservedAt)
 }
 
 // expandAutoBounds includes every intersecting old auto interval, including
 // intervals reached only after context grows. Endpoint adjacency is not overlap.
-func expandAutoBounds(ctx context.Context, view *store.TxView, from, to time.Time) (time.Time, time.Time, error) {
+func expandAutoBounds(ctx context.Context, tx *store.Tx, from, to time.Time) (time.Time, time.Time, error) {
 	for {
 		if err := ctx.Err(); err != nil {
 			return from, to, err
 		}
-		autos, err := view.ListAutoActivitiesOverlapping(ctx, from, to)
+		autos, err := tx.ListAutoActivitiesOverlapping(ctx, from, to)
 		if err != nil {
 			return from, to, err
 		}
@@ -115,16 +114,17 @@ func expandAutoBounds(ctx context.Context, view *store.TxView, from, to time.Tim
 	}
 }
 
-func readActivityChunk(ctx context.Context, view *store.TxView, from, to time.Time) ([]store.ActivityMinute, []store.WorkoutInterval, error) {
-	minutes, err := view.ReadActivityMinutes(ctx, from, to)
+func readActivityChunk(ctx context.Context, tx *store.Tx, from, to time.Time) ([]activity.Minute,
+	[]health.InstantInterval, error) {
+	steps, hr, err := tx.ReadActivitySamples(ctx, from, to)
 	if err != nil {
 		return nil, nil, err
 	}
-	workouts, err := view.ListWorkoutIntervals(ctx, from, to)
-	return minutes, workouts, err
+	workouts, err := tx.ListWorkoutIntervals(ctx, from, to)
+	return activity.MinutesOf(steps, hr), workouts, err
 }
 
-func findActivityBoundary(ctx context.Context, view *store.TxView, edge time.Time,
+func findActivityBoundary(ctx context.Context, tx *store.Tx, edge time.Time,
 	backwards bool, params activity.Params) (time.Time, error) {
 	idle := 0
 	for {
@@ -135,7 +135,7 @@ func findActivityBoundary(ctx context.Context, view *store.TxView, edge time.Tim
 		if backwards {
 			from, to = edge.Add(-activityContextSpan), edge
 		}
-		minutes, workouts, err := readActivityChunk(ctx, view, from, to)
+		minutes, workouts, err := readActivityChunk(ctx, tx, from, to)
 		if err != nil {
 			return edge, err
 		}
@@ -151,7 +151,7 @@ func findActivityBoundary(ctx context.Context, view *store.TxView, edge time.Tim
 
 // activityChunkBoundary walks ordered observed minutes towards a reset. Idle
 // state carries across chunk edges so a bridgeable gap never becomes a barrier.
-func activityChunkBoundary(minutes []store.ActivityMinute, workouts []store.WorkoutInterval,
+func activityChunkBoundary(minutes []activity.Minute, workouts []health.InstantInterval,
 	from, to time.Time, backwards bool, params activity.Params, idle *int) (time.Time, bool) {
 	at, index, step := from, 0, 1
 	if backwards {
@@ -181,9 +181,9 @@ func activityChunkBoundary(minutes []store.ActivityMinute, workouts []store.Work
 	return time.Time{}, false
 }
 
-func inWorkout(workouts []store.WorkoutInterval, at time.Time) bool {
+func inWorkout(workouts []health.InstantInterval, at time.Time) bool {
 	for _, w := range workouts {
-		if w.Start.Before(at.Add(time.Minute)) && w.End.After(at) {
+		if w.From.Before(at.Add(time.Minute)) && w.To.After(at) {
 			return true
 		}
 	}

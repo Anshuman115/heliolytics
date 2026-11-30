@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"sort"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
@@ -46,7 +47,7 @@ func (h *metricsHandler) sleep(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.st.ListSleep(r.Context(), from, to)
 	if err != nil {
-		writeStoreFailure(w, "sleep", err)
+		writeStoreFailure(w, "sleep", err, "")
 		return
 	}
 	byDay := make(map[string][]store.SleepMetric, len(rows))
@@ -66,8 +67,8 @@ func (h *metricsHandler) sleep(w http.ResponseWriter, r *http.Request) {
 }
 
 func groupSleepDay(dayKey string, metrics []store.SleepMetric) sleepDay {
-	naps := make([]store.SleepRow, 0, len(metrics))
-	var main *store.SleepRow
+	naps := make([]health.SleepRow, 0, len(metrics))
+	var main *health.SleepRow
 	for i := range metrics {
 		row := metrics[i].Row
 		if row.IsNap {
@@ -92,7 +93,7 @@ func groupSleepDay(dayKey string, metrics []store.SleepMetric) sleepDay {
 	return out
 }
 
-func sleepSessionOf(row store.SleepRow, isNap bool) sleepSession {
+func sleepSessionOf(row health.SleepRow, isNap bool) sleepSession {
 	stages := make([]sleepStage, 0, len(row.Stages))
 	for _, stage := range row.Stages {
 		stages = append(stages, sleepStage{

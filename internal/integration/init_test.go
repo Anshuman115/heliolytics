@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Anshuman115/heliolytics/internal/store"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func TestFreshSchemaInitHasZeroApplicationRows(t *testing.T) {
@@ -34,8 +34,8 @@ func TestFreshSchemaInitHasZeroApplicationRows(t *testing.T) {
 	if coverage.HasData || coverage.LastIngestAt != nil || coverage.DataThrough != nil {
 		t.Fatalf("empty coverage reported data: %s", recorder.Body.String())
 	}
-	if len(coverage.Types) != len(store.MeasuredTypeCodes) {
-		t.Fatalf("coverage keys = %d, want %d", len(coverage.Types), len(store.MeasuredTypeCodes))
+	if len(coverage.Types) != len(health.MeasuredTypes) {
+		t.Fatalf("coverage keys = %d, want %d", len(coverage.Types), len(health.MeasuredTypes))
 	}
 	for code, value := range coverage.Types {
 		if value != nil {

@@ -4,6 +4,8 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func TestNumericRoundTripKeepsExactDecimals(t *testing.T) {
@@ -77,8 +79,8 @@ func TestValidateTypeCodeShape(t *testing.T) {
 }
 
 func TestMergeIntervalsMergesOverlapAndTouch(t *testing.T) {
-	base := Day(2026, 10, 1)
-	spans := []InstantInterval{
+	base := health.Day(2026, 10, 1)
+	spans := []health.InstantInterval{
 		{From: base.Add(3 * time.Hour), To: base.Add(4 * time.Hour)},
 		{From: base.Add(1 * time.Hour), To: base.Add(2 * time.Hour)},
 		{From: base.Add(2 * time.Hour), To: base.Add(3 * time.Hour)},

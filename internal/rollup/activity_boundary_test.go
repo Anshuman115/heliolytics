@@ -7,14 +7,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/activity"
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store"
 	"github.com/jackc/pgx/v5"
 )
 
-func activitySteps(from time.Time, count, steps int) []store.StepSample {
-	rows := make([]store.StepSample, count)
+func activitySteps(from time.Time, count, steps int) []health.StepSample {
+	rows := make([]health.StepSample, count)
 	for i := range rows {
-		rows[i] = store.StepSample{At: from.Add(time.Duration(i) * time.Minute), Steps: steps}
+		rows[i] = health.StepSample{At: from.Add(time.Duration(i) * time.Minute), Steps: steps}
 	}
 	return rows
 }
@@ -22,21 +24,21 @@ func activitySteps(from time.Time, count, steps int) []store.StepSample {
 func recomputeActivity(t *testing.T, st *store.Store, from, to time.Time, session string) {
 	t.Helper()
 	runRollup(t, st, RunInput{
-		MutationIntervals: []store.InstantInterval{{From: from, To: to}},
+		MutationIntervals: []health.InstantInterval{{From: from, To: to}},
 		Auto:              &AutoTrigger{SessionID: session, ObservedAt: testDay.Add(2 * time.Hour)},
 	})
 }
 
-func assertAutoIntervals(t *testing.T, st *store.Store, want ...store.InstantInterval) {
+func assertAutoIntervals(t *testing.T, st *store.Store, want ...health.InstantInterval) {
 	t.Helper()
 	rows, err := st.ListActivities(context.Background(), "2026-10-01", "2026-10-31")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got []store.InstantInterval
+	var got []health.InstantInterval
 	for _, row := range rows {
 		if row.Row.Kind == "auto" {
-			got = append(got, store.InstantInterval{From: row.Row.StartedAt, To: row.Row.EndedAt})
+			got = append(got, health.InstantInterval{From: row.Row.StartedAt, To: row.Row.EndedAt})
 		}
 	}
 	equal := len(got) == len(want)
@@ -50,30 +52,27 @@ func assertAutoIntervals(t *testing.T, st *store.Store, want ...store.InstantInt
 	}
 }
 
-func activityRawState(t *testing.T, st *store.Store, from, to time.Time) ([]store.ActivityMinute, []string) {
+func activityRawState(t *testing.T, st *store.Store, dsn string, from, to time.Time) ([]activity.Minute, []string) {
 	t.Helper()
-	var minutes []store.ActivityMinute
-	var workouts []string
-	err := st.WithTx(context.Background(), func(tx pgx.Tx) error {
-		var err error
-		minutes, err = store.NewTxView(tx).ReadActivityMinutes(context.Background(), from, to)
-		if err != nil {
-			return err
-		}
-		rows, err := tx.Query(context.Background(), `SELECT row_to_json(a)::text FROM activities a WHERE kind = 'workout' ORDER BY started_at`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var row string
-			if err := rows.Scan(&row); err != nil {
-				return err
-			}
-			workouts = append(workouts, row)
-		}
-		return rows.Err()
-	})
+	ctx := context.Background()
+	var minutes []activity.Minute
+	if err := st.WithReadOnlyTx(ctx, func(tx *store.Tx) error {
+		steps, hr, err := tx.ReadActivitySamples(ctx, from, to)
+		minutes = activity.MinutesOf(steps, hr)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	rows, err := conn.Query(ctx, `SELECT row_to_json(a)::text FROM activities a WHERE kind = 'workout' ORDER BY started_at`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workouts, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +83,7 @@ func TestAutoIdleCorrectionPreservesWalkAcrossDistantQueryEdge(t *testing.T) {
 	for _, direction := range []int{-1, 1} {
 		for _, duration := range []int{19, 30} {
 			t.Run(fmt.Sprintf("direction_%d_duration_%d", direction, duration), func(t *testing.T) {
-				st := openTestStore(t)
+				st, dsn := openTestStoreDSN(t)
 				from := time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
 				to := from.Add(10 * 24 * time.Hour)
 				correction := from.Add(5 * 24 * time.Hour)
@@ -101,26 +100,20 @@ func TestAutoIdleCorrectionPreservesWalkAcrossDistantQueryEdge(t *testing.T) {
 						steps[i].Steps = 100
 					}
 				}
-				seed(t, st, "initial", func(ctx context.Context, tx pgx.Tx) error {
-					if _, err := st.WriteSteps(ctx, tx, steps, "initial", testDay); err != nil {
-						return err
-					}
-					_, err := st.WriteWorkouts(ctx, tx, []store.ActivityRow{{
+				seed(t, st, "initial", testDay, health.Observations{
+					Steps: steps,
+					Workouts: []health.ActivityRow{{
 						StartedAt: from.Add(time.Hour), EndedAt: from.Add(2 * time.Hour),
 						SportType: 1, SportName: "Recorded", Steps: new(123), HasDetail: true,
-					}}, "initial", testDay, false)
-					return err
+					}},
 				})
 				recomputeActivity(t, st, from, to, "initial")
-				want := store.InstantInterval{From: start, To: end}
+				want := health.InstantInterval{From: start, To: end}
 				assertAutoIntervals(t, st, want)
-				before, workouts := activityRawState(t, st, from, to)
-				seed(t, st, "correction", func(ctx context.Context, tx pgx.Tx) error {
-					_, err := st.WriteSteps(ctx, tx, []store.StepSample{{At: correction, Steps: 1}}, "correction", testDay.Add(time.Hour))
-					return err
-				})
+				before, workouts := activityRawState(t, st, dsn, from, to)
+				seed(t, st, "correction", testDay.Add(time.Hour), health.Observations{Steps: []health.StepSample{{At: correction, Steps: 1}}})
 				recomputeActivity(t, st, correction, correction.Add(time.Minute), "correction")
-				after, afterWorkouts := activityRawState(t, st, from, to)
+				after, afterWorkouts := activityRawState(t, st, dsn, from, to)
 				for i := range before {
 					if before[i].At.Equal(correction) {
 						before[i].Steps = 1
@@ -142,12 +135,9 @@ func TestAutoNewMovementExtendsBeyondContextHalos(t *testing.T) {
 	st := openTestStore(t)
 	from := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
 	to := from.Add(20 * time.Hour)
-	seed(t, st, "movement", func(ctx context.Context, tx pgx.Tx) error {
-		_, err := st.WriteSteps(ctx, tx, activitySteps(from, 20*60, 60), "movement", testDay)
-		return err
-	})
+	seed(t, st, "movement", testDay, health.Observations{Steps: activitySteps(from, 20*60, 60)})
 	recomputeActivity(t, st, from, from.Add(time.Minute), "movement")
-	assertAutoIntervals(t, st, store.InstantInterval{From: from, To: to})
+	assertAutoIntervals(t, st, health.InstantInterval{From: from, To: to})
 }
 
 func TestAutoCorrectionsMergeAndSplitAtIdleReset(t *testing.T) {
@@ -157,26 +147,20 @@ func TestAutoCorrectionsMergeAndSplitAtIdleReset(t *testing.T) {
 	for i := 10; i < 14; i++ {
 		steps[i].Steps = 0
 	}
-	seed(t, st, "initial", func(ctx context.Context, tx pgx.Tx) error {
-		_, err := st.WriteSteps(ctx, tx, steps, "initial", testDay)
-		return err
-	})
+	seed(t, st, "initial", testDay, health.Observations{Steps: steps})
 	recomputeActivity(t, st, from, from.Add(24*time.Minute), "initial")
-	left := store.InstantInterval{From: from, To: from.Add(10 * time.Minute)}
-	right := store.InstantInterval{From: from.Add(14 * time.Minute), To: from.Add(24 * time.Minute)}
+	left := health.InstantInterval{From: from, To: from.Add(10 * time.Minute)}
+	right := health.InstantInterval{From: from.Add(14 * time.Minute), To: from.Add(24 * time.Minute)}
 	assertAutoIntervals(t, st, left, right)
 	for index, change := range []struct {
 		session string
 		steps   int
-		want    []store.InstantInterval
+		want    []health.InstantInterval
 	}{
-		{"merge", 100, []store.InstantInterval{{From: from, To: from.Add(24 * time.Minute)}}},
-		{"split", 0, []store.InstantInterval{left, right}},
+		{"merge", 100, []health.InstantInterval{{From: from, To: from.Add(24 * time.Minute)}}},
+		{"split", 0, []health.InstantInterval{left, right}},
 	} {
-		seed(t, st, change.session, func(ctx context.Context, tx pgx.Tx) error {
-			_, err := st.WriteSteps(ctx, tx, []store.StepSample{{At: from.Add(10 * time.Minute), Steps: change.steps}}, change.session, testDay.Add(time.Duration(index+1)*time.Hour))
-			return err
-		})
+		seed(t, st, change.session, testDay.Add(time.Duration(index+1)*time.Hour), health.Observations{Steps: []health.StepSample{{At: from.Add(10 * time.Minute), Steps: change.steps}}})
 		recomputeActivity(t, st, from.Add(10*time.Minute), from.Add(11*time.Minute), change.session)
 		assertAutoIntervals(t, st, change.want...)
 	}
@@ -190,52 +174,49 @@ func TestAutoRepairsWholeSpanningIntervalAfterContextGrowth(t *testing.T) {
 	for i := 13 * 60; i < 14*60; i++ {
 		steps[i].Steps = 0
 	}
-	seed(t, st, "existing", func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := st.WriteSteps(ctx, tx, steps, "existing", testDay); err != nil {
-			return err
-		}
-		_, err := store.NewTxView(tx).ReplaceAutoActivities(ctx, from, to, []store.ActivityRow{{
+	seed(t, st, "existing", testDay, health.Observations{Steps: steps})
+	if err := st.WithTx(context.Background(), func(tx *store.Tx) error {
+		_, err := tx.ReplaceAutoActivities(context.Background(), from, to, []health.ActivityRow{{
 			StartedAt: from.Add(11 * time.Hour), EndedAt: to, SportName: "Walk",
 		}}, "existing", testDay)
 		return err
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	recomputeActivity(t, st, from, from.Add(time.Minute), "existing")
 	assertAutoIntervals(t, st,
-		store.InstantInterval{From: from, To: from.Add(13 * time.Hour)},
-		store.InstantInterval{From: from.Add(14 * time.Hour), To: to})
+		health.InstantInterval{From: from, To: from.Add(13 * time.Hour)},
+		health.InstantInterval{From: from.Add(14 * time.Hour), To: to})
 }
 
 func TestAutoWorkoutMinuteOverlapMissingAndEndpointAdjacency(t *testing.T) {
-	st := openTestStore(t)
+	st, dsn := openTestStoreDSN(t)
 	from := at(9, 0)
 	steps := activitySteps(from, 42, 100)
 	steps = append(steps[:30], steps[31:]...)
-	seed(t, st, "initial", func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := st.WriteSteps(ctx, tx, steps, "initial", testDay); err != nil {
-			return err
-		}
-		_, err := st.WriteWorkouts(ctx, tx, []store.ActivityRow{{
+	seed(t, st, "initial", testDay, health.Observations{
+		Steps: steps,
+		Workouts: []health.ActivityRow{{
 			StartedAt: from.Add(10*time.Minute + 30*time.Second), EndedAt: from.Add(20 * time.Minute), SportName: "Recorded",
-		}}, "initial", testDay, false)
-		return err
+		}},
 	})
 	recomputeActivity(t, st, from, from.Add(42*time.Minute), "initial")
-	want := []store.InstantInterval{
+	want := []health.InstantInterval{
 		{From: from, To: from.Add(10 * time.Minute)},
 		{From: from.Add(20 * time.Minute), To: from.Add(30 * time.Minute)},
 		{From: from.Add(31 * time.Minute), To: from.Add(42 * time.Minute)},
 	}
 	assertAutoIntervals(t, st, want...)
-	_, before := activityRawState(t, st, from, from.Add(42*time.Minute))
+	_, before := activityRawState(t, st, dsn, from, from.Add(42*time.Minute))
 	recomputeActivity(t, st, from.Add(10*time.Minute), from.Add(20*time.Minute), "initial")
 	assertAutoIntervals(t, st, want...)
-	_, after := activityRawState(t, st, from, from.Add(42*time.Minute))
+	_, after := activityRawState(t, st, dsn, from, from.Add(42*time.Minute))
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal("workout barrier recomputation changed the recorded workout")
 	}
 	runRollup(t, st, RunInput{
 		TouchedDays:       []time.Time{testDay},
-		MutationIntervals: []store.InstantInterval{{From: from, To: from.Add(42 * time.Minute)}},
+		MutationIntervals: []health.InstantInterval{{From: from, To: from.Add(42 * time.Minute)}},
 	})
 	assertAutoIntervals(t, st, want...)
 }

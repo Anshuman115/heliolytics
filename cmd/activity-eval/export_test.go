@@ -290,7 +290,7 @@ func TestSparseFixtureYieldsNoFabricatedSessions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load export: %v", err)
 	}
-	sessions := activity.Detect(export.Minutes(), export.WorkoutIntervals())
+	sessions := activity.DetectWithParams(activity.MinutesOf(export.Steps, export.HeartRate), export.WorkoutIntervals(), activity.DefaultParams())
 	if len(sessions) != 0 {
 		t.Fatalf("sessions=%d want 0: sparse minutes must not fabricate movement", len(sessions))
 	}

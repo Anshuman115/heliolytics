@@ -1,89 +1,108 @@
 # Storage and schema
 
-PostgreSQL stores the data. TimescaleDB adds time partitioning to the seven sample tables. sqlc is the only source of SQL text: every statement lives in `sql/queries/*.sql` and generates `internal/store/db`.
+PostgreSQL stores the data. TimescaleDB partitions the seven sample tables by time.
 
-`schema.sql` is the entire schema. It runs once on an empty database and is not an in-place upgrade. There are no migrations, no compatibility views and no seed rows. Initialization creates extensions, tables, indexes, constraints, the ownership view, the identity helper and grants only.
+Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` from it. Three places hold hand-written SQL instead:
+
+- `schema.sql` defines the schema.
+- `databaseIdentitySQL` in `internal/store/replay.go` reads the rebuild identity from `public.rebuild_database_identity()`.
+- `internal/testutil` creates, drops and inspects disposable test databases. This includes the `pg_control_system()` query in `internal/testutil/disposable`.
+
+`schema.sql` is the entire schema. It runs once on an empty database. It is not an upgrade script. The project has no migrations, no compatibility views and no seed rows. The file creates the extensions, tables, indexes, constraints, the `canonical_day_keys` view, the identity function and the grants.
 
 ## Tables
 
 | Table | Holds |
 |---|---|
-| `sync_sessions` | Immutable upload envelope: device, start, end, battery, catalog JSON |
-| `raw_blobs` | Exact bytes per session and type, with SHA-256 |
-| `heart_rate_samples` | HR with `0x01` or `0x46` provenance, keyed by instant and source |
-| `step_samples` | Per-minute steps, including observed zero |
+| `sync_sessions` | The upload envelope: device, start, end, battery, catalog JSON |
+| `raw_blobs` | The exact bytes of each session and type, with SHA-256 |
+| `heart_rate_samples` | Heart rate from `0x01` or `0x46`, keyed by instant and source |
+| `step_samples` | Steps per minute, including a measured zero |
 | `temperature_samples` | Celsius with two decimals and the wear proxy flag |
 | `hrv_samples` | RMSSD in milliseconds |
 | `stress_samples` | Stress score |
 | `resp_samples` | Breaths per minute |
-| `spo2_samples` | Real `0x25` oximetry with auto or manual mode |
-| `sleep_sessions` | Canonical sleep winners, attribution day and end-exclusive stages |
-| `activities` | Canonical workouts and auto-detected activities, keyed by start and kind |
-| `sleep_observations` | Every sleep candidate ever submitted, immutable |
-| `workout_observations` | Every workout candidate ever submitted, immutable |
-| `pai_scores` | Device PAI score with its record epoch |
-| `daily_metrics` | One row per supported day, written by the rollup |
-| `coverage` | One watermark per measured type |
-| `profile` | The single nullable profile row |
+| `spo2_samples` | `0x25` SpO2 with auto or manual mode |
+| `sleep_sessions` | Canonical sleep winners, with the day key and the stages |
+| `activities` | Canonical workouts and auto activities, keyed by start and kind |
+| `sleep_observations` | Every sleep candidate that a session submitted |
+| `workout_observations` | Every workout candidate that a session submitted |
+| `pai_scores` | Device PAI score with its record time |
+| `daily_metrics` | One row for each supported day, written by the rollup |
+| `coverage` | One watermark for each measured type |
+| `profile` | The single profile row |
 | `auth_nonces` | Consumed request nonces |
 
-The seven sample tables are hypertables on `sampled_at` with 90-day chunks. Compression runs after 30 days, segmented by `source` for heart rate and SpO2 only. Mutable tables are never compressed.
+The seven sample tables are hypertables on `sampled_at` with 90-day chunks. A policy compresses chunks older than 30 days. Compression is segmented by `source` for heart rate and SpO2 only. The other tables are not hypertables and are not compressed.
 
-## Nullability
+## Nullability and value limits
 
-NULL means missing, never zero. Every numeric column has a domain CHECK, and writers send NULL when a sensor produced nothing. A measured zero is stored as zero. `daily_metrics` counts are NOT NULL because their absence is zero; every average, minimum and score stays nullable.
+NULL means missing, never zero. The measured value columns have CHECK constraints, and the writers send NULL when the sensor produced nothing. A measured zero is stored as zero. The `daily_metrics` counts are NOT NULL, because a missing count is zero. The averages, minimums and scores stay nullable.
+
+The store also checks values before it writes. For example, activity steps in `workout_observations` and auto `activities` must be from 0 to 2147483647 (`health.MaxSteps`, the INT column maximum). A value outside a limit returns an `InvalidRowError`.
 
 ## Session and raw envelopes
 
-`sync_sessions` and `raw_blobs` are insert-only for the application role. A repeated upload with the same session ID is accepted only when device, start, end, battery, the semantic catalog and every payload byte match. A changed catalog, timestamp, type set or payload returns `ErrSessionConflict`, which the API reports as 409 `session_conflict` with no writes. Raw bytes are always re-parsed; the SHA-256 is integrity metadata, not a parse-skip key.
+The application role can only insert and select on `sync_sessions` and `raw_blobs`. A repeated upload with the same session ID is accepted only when the device, start, end, battery, catalog and every payload byte match. The catalog comparison ignores JSON formatting. A changed catalog, timestamp, battery, device, type set or payload returns `ErrSessionConflict`. The API answers that with 409 `session_conflict`, and the transaction writes nothing. The server parses the raw bytes again on every retry. The SHA-256 is integrity data, not a key to skip parsing.
 
-Raw storage is retain-all until the owner approves a pruning policy. No job deletes raw rows, sessions, samples or candidates.
+The server keeps all raw data. No job deletes raw rows, sessions, samples or candidates.
 
 ## Sample ordering
 
-Each sample row stores `observed_at`, the producing sync's `ended_at`, and `session_id`. A write advances the row only when `(observed_at, session_id)` is at least the stored tuple, comparing session IDs bytewise. Newer observations advance lineage even when the value is equal, and that lineage change alone is not a rollup trigger. An older upload can never regress a canonical value.
+Each sample row stores `observed_at`, which is the `ended_at` of the session that wrote it, and that `session_id`. A write replaces the row only when its `(observed_at, session_id)` is at least the stored pair. Session IDs compare bytewise. A newer observation takes over the row even when the value is the same. That lineage change alone does not trigger a rollup. An older upload can never replace a newer value.
 
-Duplicate keys inside one caller batch collapse when the value matches and fail as `InvalidRowError` when it does not, before any statement runs. Batches are set-based UNNEST statements of at most 4096 rows.
+Duplicate keys inside one batch collapse when the values match. They fail with `InvalidRowError` when the values differ, before any statement runs. Each statement is a set-based UNNEST of at most 4096 rows.
 
 ## Sleep and workout reconciliation
 
-Sleep and workout uploads insert typed candidates into `sleep_observations` and `workout_observations`, then reconcile each overlap-connected component:
+Sleep and workout uploads insert their candidates into `sleep_observations` and `workout_observations`. Then the store reconciles each group of overlapping candidates:
 
-1. Expand the component over every candidate that intersects it, including candidates that lost earlier.
-2. Sort by `observed_at` descending, session ID bytewise descending, then start and end ascending.
-3. Keep a candidate when its half-open interval overlaps no candidate already kept.
-4. Delete canonical non-winners first, then upsert the winners.
+1. Grow the group over every stored candidate that overlaps it, including candidates that lost before.
+2. Sort the candidates by `observed_at` descending, then session ID bytewise descending, then start ascending, then end ascending.
+3. Keep a candidate when its half-open interval overlaps no candidate that is already kept.
+4. Delete the canonical rows that did not win, then upsert the winners.
 
-This keeps rejected history, preserves endpoint adjacency and restores a previously displaced candidate when a newer one arrives. A retried candidate that differs from the stored one returns `ErrSessionConflict`. Auto activities are separate rows: workout reconciliation never deletes them, and auto replacement never touches workouts.
+This keeps the rejected history and allows intervals that only touch at an endpoint. A newer candidate can bring back a candidate that lost before. A retried session whose candidates differ from the stored ones returns `ErrSessionConflict`. Auto activities are separate rows. Workout reconciliation never deletes them, and auto replacement never changes workouts.
 
 ## Canonical change reporting
 
-Every canonical write returns a `Mutation` with the affected IST days, the merged old and new instant intervals and a `Changed` flag. Point samples report `[timestamp, timestamp+1µs)`. Session rows report their full old and new ranges. Lineage-only updates return no days and no intervals, so they never trigger a rollup.
+Each canonical write returns a `Mutation`. It holds the affected IST days, the old and new instant intervals, and a `Changed` flag. A point sample reports `[timestamp, timestamp+1µs)`. A sleep or activity row reports its full old and new ranges. A lineage-only update reports no days and no intervals, so it never triggers a rollup.
 
 ## Daily domain
 
-`canonical_day_keys` unions the seven sample day keys, sleep attribution dates, activity start dates and PAI dates. It exists for tests.
+The `canonical_day_keys` view unions the day keys of the seven sample tables, `sleep_sessions`, `activities` and `pai_scores`. The application code does not query it. The schema tests check it.
 
-Online code probes support per day with `sampled_at` bounds so Timescale excludes unrelated chunks. `ListCanonicalDayKeys` returns the supported subset, `NormalizeDailyDomainTx` deletes unsupported rows inside the affected set and fails if a supported day has no computed row. Raw sessions, profile, coverage and rejected candidates never create daily support.
+The `ListCanonicalDayKeys` query checks each day with `sampled_at` bounds, so TimescaleDB can skip unrelated chunks. `Tx.ListCanonicalDayKeys` returns the supported subset of the days you pass in. `Tx.NormalizeDailyDomain` deletes the `daily_metrics` rows of unsupported days in that set. It fails if a supported day has no computed row. Raw sessions, the profile, coverage and losing candidates never support a day.
 
 ## Coverage
 
-`coverage` stores one row per measured type. `RefreshTypeCoverage` recomputes the exact canonical maximum inside the ingest transaction and deletes a watermark with no rows left. Coverage reads touch only `coverage` and `sync_sessions`.
+`coverage` stores one row for each measured type. `Tx.WriteUpload` recomputes the exact canonical maximum of each submitted type inside the ingest transaction. It deletes a watermark when no rows are left. `Store.GetCoverage` reads only `coverage` and `sync_sessions`.
 
-The measured set is `0x01 0x05 0x06 0x0D 0x13 0x25 0x2E 0x38 0x46 0x48 0x49`. Raw-only `0x26` never appears. `0x01` is the maximum of minute steps and `0x01` heart rate. `0x48` is the end of main or nap sleep. `0x0D` is the PAI record epoch, not the upload time.
+The measured types are `0x01 0x05 0x06 0x0D 0x13 0x25 0x2E 0x38 0x46 0x48 0x49`. The raw-only `0x26` never appears. These types have special rules:
 
-A watermark is a fetch-planning hint, not proof that every earlier minute exists.
+- `0x01` is the later of the latest step sample and the latest `0x01` heart rate sample.
+- `0x05` and `0x48` use the latest end time of a canonical workout or sleep session.
+- `0x06` uses the latest end time of a canonical workout that has detail.
+- `0x0D` uses the PAI record time, not the upload time.
+
+A watermark helps the phone plan what to fetch. It does not prove that every earlier minute exists.
 
 ## Identity and rebuilds
 
-`public.rebuild_database_identity()` is a fixed-search-path `SECURITY DEFINER` helper that returns `system_identifier`, the database OID and the database name. PUBLIC execute is revoked and the application role has no grant, so only the owner can read it.
+`public.rebuild_database_identity()` is a `SECURITY DEFINER` function with a fixed `search_path`. It returns `system_identifier`, the database OID and the database name. `schema.sql` revokes execute from PUBLIC and grants nothing to the application role, so only the owner can call it.
 
-`Store.Identity` maps that row to `DatabaseIdentity`. A rebuild compares the identity of source and target before any mutation, so two DSNs that alias one database through loopback addresses or host names are still refused. Rebuild is test-only tooling: it is absent from the production image, and it writes only to an empty target with the current schema.
+`Store.Identity` maps that row to `DatabaseIdentity`. `rebuild.All` validates the source and the target before it changes anything. It also checks the container, project label, volume, loopback host and port. It refuses a database in these cases:
+
+- The Docker-inspected system identifier differs from the queried `Identity.SystemIdentifier`. The error names the role, "source" or "target".
+- The database name is not an allowed disposable name.
+- The source and target identities are equal. Two DSNs that reach one database through different host names fail here.
+- The live identity of a store differs from the identity in the scope.
+- The target is not empty or does not have the current schema.
+
+Rebuild is test-only tooling. The production image does not contain it.
 
 ## Grants
 
-`schema.sql` grants the application role `SELECT, INSERT, UPDATE` on mutable tables and `SELECT, INSERT` on `sync_sessions`, `raw_blobs`, `sleep_observations` and `workout_observations`. `DELETE` is granted only on `auth_nonces`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The ownership view is select-only and the identity helper is not granted.
+`schema.sql` grants the application role `SELECT, INSERT, UPDATE` on the sample tables, `sleep_sessions`, `activities`, `pai_scores`, `daily_metrics`, `coverage`, `profile` and `auth_nonces`. It grants `SELECT, INSERT` on `sync_sessions`, `raw_blobs`, `sleep_observations` and `workout_observations`. It grants `DELETE` only on `auth_nonces`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The role can only select from `canonical_day_keys`, and it cannot call the identity function.
 
-Grants are conditional on the role existing, so an isolated test database without `heliolytics_app` still initializes. Role and password creation belong to the deployment role script.
-
-Validation: not run for this revision.
+The grants run only when the `heliolytics_app` role exists, so a test database without that role still initializes. The deployment role script creates the role and its password.
