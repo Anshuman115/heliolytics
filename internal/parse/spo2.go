@@ -28,7 +28,12 @@ var spO2SleepPlaceholder = []byte{
 // parseSpO2 decodes 0x25 optical samples. The low seven bits are the value and
 // bit seven records an automatic measurement.
 func parseSpO2(raw []byte, catalog Catalog, window Window) ([]health.SpO2Sample, TypeResult, error) {
-	records, trailing, err := headeredRecords(health.TypeSpO2, raw, findEntry(catalog, health.TypeSpO2), spo2Stride)
+	entry := findEntry(catalog, health.TypeSpO2)
+	pageSlices, err := pages(health.TypeSpO2, raw, entry)
+	if err != nil {
+		return nil, TypeResult{}, err
+	}
+	records, trailing, err := headeredRecords(health.TypeSpO2, pageSlices, entry, spo2Stride)
 	if err != nil {
 		return nil, TypeResult{}, err
 	}
@@ -58,7 +63,12 @@ func parseSpO2(raw []byte, catalog Catalog, window Window) ([]health.SpO2Sample,
 // parseSpO2Sleep classifies 0x26 records. Every record stays raw: placeholders
 // are firmware constants and unvalidated payloads have no confirmed meaning.
 func parseSpO2Sleep(raw []byte, catalog Catalog) (TypeResult, error) {
-	records, trailing, err := headeredRecords(health.TypeSpO2Sleep, raw, findEntry(catalog, health.TypeSpO2Sleep), spo2SleepStride)
+	entry := findEntry(catalog, health.TypeSpO2Sleep)
+	pageSlices, err := pages(health.TypeSpO2Sleep, raw, entry)
+	if err != nil {
+		return TypeResult{}, err
+	}
+	records, trailing, err := headeredRecords(health.TypeSpO2Sleep, pageSlices, entry, spo2SleepStride)
 	if err != nil {
 		return TypeResult{}, err
 	}

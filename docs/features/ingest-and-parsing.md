@@ -81,12 +81,14 @@ A well-formed key outside that list, such as a new firmware key `0x5A`, is also 
 
 ## Anchors and timestamps
 
-Minute types use the catalog `roundSegments` pairs of `byteOffset` and `roundStart`. An entry without segments uses its `roundStart` at offset 0. These rules apply:
+The phone sends inflated page bytes. Each `roundSegments` entry can carry START metadata (`status`, `size`, `headerTime`, `tzQuarterHours`, `expansionHex`, `compressed`, `wireSize`). Only `0x06` pages can carry `workoutTrackId`, the unsigned 32-bit start epoch from an unambiguous workout summary. Missing IDs are not inferred by position. Versioned oxygen pages are decoded separately.
+
+Minute pages use `headerTime` (RFC3339) first, falling back to `roundStart` (offsetless IST). Without segments, the entry's `roundStart` applies at offset 0. The selected time must be a whole minute.
 
 - The first offset is 0.
 - Each later offset is larger than the one before it.
 - Each offset is inside the payload and aligned to the record size of the type.
-- Each `roundStart` is a whole minute, written as an IST wall clock without an offset.
+- A page's signed `tzQuarterHours` is metadata, not an adjustment to its timestamp.
 
 A minute type without an anchor fails with `missing_anchor`, which the API returns as 422 `invalid_catalog`. The parser has no fallback anchor.
 

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -375,5 +376,66 @@ func TestWriteSessionRequiresEndedAt(t *testing.T) {
 	}
 	if n := countRows(t, st, "sync_sessions"); n != 0 {
 		t.Fatalf("sessions = %d, want 0", n)
+	}
+}
+
+func TestCatalogPageAnchorsRoundTrip(t *testing.T) {
+	st := newTestStore(t)
+	started := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	meta := SessionMeta{
+		ID:        "catalog-anchor-session",
+		DeviceMAC: "02:00:00:00:00:01",
+		StartedAt: started,
+		EndedAt:   started.Add(time.Hour),
+	}
+	catalog := `{"sessionId":"catalog-anchor-session","chunked":[{"code":"0x25",
+		"cursor":"2026-06-22T11:00:00+05:30","roundSegments":[{"byteOffset":0,
+		"roundStart":"2026-06-22T11:16:00.000","status":1,"size":64,
+		"headerTime":"2026-06-22T11:16:00+05:30","tzQuarterHours":-20,
+		"expansionHex":"0102","compressed":true,"wireSize":71}]}]}`
+	if _, err := writeSessionEnvelope(t, st, meta, catalog,
+		[]RawBlob{{TypeCode: "0x25", Payload: []byte{2, 1}}}); err != nil {
+		t.Fatalf("write session: %v", err)
+	}
+	stored := scalarString(t, st, `SELECT catalog::text FROM sync_sessions WHERE session_id = $1`,
+		"catalog-anchor-session")
+	var payload struct {
+		Chunked []struct {
+			Cursor        string `json:"cursor"`
+			RoundSegments []struct {
+				ByteOffset     int    `json:"byteOffset"`
+				RoundStart     string `json:"roundStart"`
+				Status         int    `json:"status"`
+				Size           int    `json:"size"`
+				HeaderTime     string `json:"headerTime"`
+				TZQuarterHours int    `json:"tzQuarterHours"`
+				ExpansionHex   string `json:"expansionHex"`
+				Compressed     bool   `json:"compressed"`
+				WireSize       int    `json:"wireSize"`
+			} `json:"roundSegments"`
+		} `json:"chunked"`
+	}
+	if err := json.Unmarshal([]byte(stored), &payload); err != nil {
+		t.Fatalf("decode stored catalog: %v", err)
+	}
+	if len(payload.Chunked) != 1 || payload.Chunked[0].Cursor != "2026-06-22T11:00:00+05:30" {
+		t.Fatalf("stored cursor = %+v", payload.Chunked)
+	}
+	segments := payload.Chunked[0].RoundSegments
+	if len(segments) != 1 {
+		t.Fatalf("stored segments = %d, want 1", len(segments))
+	}
+	segment := segments[0]
+	if segment.ByteOffset != 0 || segment.RoundStart != "2026-06-22T11:16:00.000" {
+		t.Fatalf("stored offset/roundStart = %+v", segment)
+	}
+	if segment.Status != 1 || segment.Size != 64 || segment.WireSize != 71 {
+		t.Fatalf("stored status/size/wireSize = %+v", segment)
+	}
+	if segment.HeaderTime != "2026-06-22T11:16:00+05:30" || segment.TZQuarterHours != -20 {
+		t.Fatalf("stored headerTime/tz = %+v", segment)
+	}
+	if segment.ExpansionHex != "0102" || !segment.Compressed {
+		t.Fatalf("stored expansion/compressed = %+v", segment)
 	}
 }

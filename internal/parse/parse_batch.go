@@ -105,6 +105,9 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 	if err := window.validate(); err != nil {
 		return ParsedBatch{}, err
 	}
+	if err := catalog.validatePages(blobs); err != nil {
+		return ParsedBatch{}, err
+	}
 	out := ParsedBatch{Types: make(map[string]TypeResult, len(blobs))}
 
 	if raw := blobs[health.TypeActivity]; len(raw) > 0 {
