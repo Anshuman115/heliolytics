@@ -17,7 +17,7 @@ CREATE TABLE sync_sessions (
 
 CREATE TABLE raw_blobs (
   session_id  TEXT NOT NULL REFERENCES sync_sessions(session_id),
-  type_code   TEXT NOT NULL CHECK (type_code ~ '^0x[0-9A-F]{2}$'),
+  type_code   TEXT NOT NULL CHECK (type_code ~ '^(0x[0-9A-F]{2}|ch[0-9a-f]{4}_[0-9a-f]{2}|probe)$'),
   sha256      BYTEA NOT NULL CHECK (octet_length(sha256) = 32),
   payload     BYTEA NOT NULL,
   PRIMARY KEY (session_id, type_code)
@@ -198,7 +198,7 @@ CREATE TABLE daily_metrics (
 
 
 CREATE TABLE coverage (
-  type_code     TEXT PRIMARY KEY CHECK (type_code ~ '^0x[0-9A-F]{2}$'),
+  type_code     TEXT PRIMARY KEY CHECK (type_code ~ '^(0x[0-9A-F]{2}|ch[0-9a-f]{4}_[0-9a-f]{2}|probe)$'),
   data_through  TIMESTAMPTZ NOT NULL,
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );

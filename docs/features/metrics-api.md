@@ -54,7 +54,7 @@ A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A 
 
 A shape error gets 400 `invalid_body`. A rule error gets 422 `invalid_profile`. The server sends the 204 only after the transaction commits. A changed birth date or sex recomputes every stored load and readiness value in the same transaction.
 
-`POST /api/ingest` accepts at most 16 MiB and 40 parts. It needs a `session` part, a `catalog` part and at least one non-empty `0xNN_raw.bin` part. An unknown part gets 400 `unknown_part`, and a repeated part gets 400 `invalid_body`. A catalog or type failure rejects the whole upload with 422 and writes nothing. `0x26` returns `raw_only`. See [ingest and parsing](ingest-and-parsing.md).
+`POST /api/ingest` accepts at most 16 MiB (32 MiB for exactly `session`, `catalog` and one `0x07_raw.bin`) and 40 parts. It needs a `session` part, a `catalog` part and at least one non-empty `<key>_raw.bin` part. A part name with a malformed key gets 400 `unknown_part`, and a repeated part gets 400 `invalid_body`. A well-formed key without a parser is stored raw and reported `raw_only`; only an unrecognized key adds `unknown_part` to `warnings`. A catalog or type failure rejects the whole upload with 422 and writes nothing. `0x26` returns `raw_only`. See [ingest and parsing](ingest-and-parsing.md).
 
 ## Request path
 

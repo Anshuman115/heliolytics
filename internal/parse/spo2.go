@@ -79,7 +79,7 @@ func parseSpO2Sleep(raw []byte, catalog Catalog) (TypeResult, error) {
 		}
 	}
 	result := TypeResult{
-		Status:        statusRawOnly,
+		Status:        StatusRawOnly,
 		Dropped:       placeholders + unvalidated,
 		TrailingBytes: trailing,
 	}

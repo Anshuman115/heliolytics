@@ -8,9 +8,9 @@ The phone uploads raw band bytes. The server decodes them into typed rows and st
 
 - `session` is one JSON object. It has exactly `sessionId`, `startedAt`, `endedAt` and `deviceMac`, and an optional `batteryPercent`.
 - `catalog` is the catalog JSON. Each `chunked[]` entry carries `code`, `roundStart` and an optional `roundSegments[]`. The parser ignores keys that it does not read.
-- `0xNN_raw.bin` is one part for each submitted type. The type comes from the part name, never from a filename.
+- `<key>_raw.bin` is one part for each submitted type or channel job. The key comes from the part name, never from a filename, and must match `^(0x[0-9A-F]{2}|ch[0-9a-f]{4}_[0-9a-f]{2}|probe)$`. Every well-formed key is accepted. A key with a parser is decoded; a key without one is stored raw only.
 
-`ingestHandler.prepare` in `internal/api/ingest.go` reads the parts with `NextRawPart` from a body that is already in memory. The guard caps the body at 16 MiB, and `prepare` caps it at 40 parts. These envelope errors get 400:
+`ingestHandler.prepare` in `internal/api/ingest.go` reads the parts with `NextRawPart` from a body that is already in memory. The signed body, multipart envelope included, is capped at 16 MiB (16777216 bytes), and each part at the same 16 MiB. The one exception is an upload of exactly `session`, `catalog` and one `0x07_raw.bin`: its body and its `0x07` part may use 32 MiB (33554432 bytes). The route guard reads up to 32 MiB because it reads the body before `prepare` can see the part names; `prepare` then returns 413 for any body over 16 MiB that has another part, a repeated part or a name other than those three. `prepare` also caps the upload at 40 parts, `session` and `catalog` included; a 41st part gets 400 `invalid_body`. An oversized body or part gets 413 `payload_too_large`; nothing from that upload is stored, and the nonce is not consumed. A part cap equals the body cap, so the envelope and the other required parts reduce the usable size of a part. The phone splits large types on page boundaries. These envelope errors get 400:
 
 | Error | Code |
 |---|---|
@@ -18,7 +18,7 @@ The phone uploads raw band bytes. The server decodes them into typed rows and st
 | A second `session`, `catalog` or type part | `invalid_body` |
 | A missing `session` or `catalog` part | `invalid_body` |
 | A session object with a missing, extra or wrong-type key | `invalid_body` |
-| A part name that is not an accepted type | `unknown_part` |
+| A part name whose key does not match the grammar above | `unknown_part` |
 | No non-empty type part | `empty_upload` |
 
 The session values then get 422 `invalid_session` when they break a rule. `startedAt` and `endedAt` must be RFC3339 with a zone, and `endedAt` must not be before `startedAt`. `sessionId` is 1 to 64 printable ASCII characters. `deviceMac` is six uppercase hex pairs that colons separate. `batteryPercent` is null or a whole number from 0 to 100.
@@ -70,6 +70,15 @@ A `0x01` step byte of `0xff` means that the strap recorded nothing. A zero is a 
 
 A summary-only workout can displace a detailed winner. A `0x05` upload therefore also refreshes the `0x06` watermark, and removes it when no detailed winner remains. The response still lists only the submitted types.
 
+A known key without a parser is stored in `raw_blobs`, is never deleted, and gets the status `raw_only`. It writes no canonical row, so its `dataThrough` is null. It gets no warning. The known keys are listed in `health.KnownRawKeys`:
+
+- Types whose layout is not established: `0x07`, `0x2C`, `0x30`, `0x3F`, `0x40`, `0x08`, `0x0B`, `0x11`, `0x1E`.
+- Types whose decoding lands in later work: `0x02`, `0x12`, `0x39`, `0x42`, `0x4C`, `0x55`, `0x57`, `0x3A`, `0x3D`, `0x3B`, `0x4A`, `0x4E`, `0x27`, `0x58`.
+- Channel jobs: `ch0049_08`, `ch0049_0c`, `ch0049_06` (readiness) and `ch0022_0c` (PAI channel).
+- `probe` (`probe_raw.bin`).
+
+A well-formed key outside that list, such as a new firmware key `0x5A`, is also stored, reported `raw_only`, and its `dataThrough` is null. It is additionally named in the top-level `warnings` with `unknown_part <key>`, so an operator can see that no parser read it. A part name outside the grammar is rejected with 400 `unknown_part`.
+
 ## Anchors and timestamps
 
 Minute types use the catalog `roundSegments` pairs of `byteOffset` and `roundStart`. An entry without segments uses its `roundStart` at offset 0. These rules apply:
@@ -85,9 +94,9 @@ A record timestamp is an absolute epoch inside the record, or a count of minutes
 
 ## Results
 
-The response has `sessionId`, `complete`, `types` and `warnings`. Each entry in `types` has `status`, `rows`, `dropped`, `trailingBytes`, `warnings` and `dataThrough`. `status` is `accepted`, `partial` or `raw_only`. `complete` is false only when a type reports `partial`.
+The response has `sessionId`, `complete`, `types` and `warnings`. Each entry in `types` has `status`, `rows`, `dropped`, `trailingBytes`, `warnings` and `dataThrough`. `status` is `accepted`, `partial` or `raw_only`. `complete` is false only when a type reports `partial`; `raw_only` never makes it false. Every submitted key appears in `types`, including a key with no parser. The top-level `warnings` lists `unknown_part <key>` for each well-formed key outside `health.KnownRawKeys`; a known key without a parser gets no warning. Type warnings stay in the type entry; the top-level list carries no raw bytes and no device identity.
 
-`dataThrough` is the latest canonical row of that type that this session owns after the writes. It is null for `0x26` and for a type whose rows this session does not own. It is never the parser's own `ProcessedThrough` value.
+`dataThrough` is the latest canonical row of that type that this session owns after the writes. It is null for `0x26`, for a `raw_only` key with no canonical row, and for a type whose rows this session does not own. It is never the parser's own `ProcessedThrough` value.
 
 ## Daily domain
 

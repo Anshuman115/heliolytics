@@ -4,9 +4,11 @@ package ingest
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/parse"
 	"github.com/Anshuman115/heliolytics/internal/rollup"
 	"github.com/Anshuman115/heliolytics/internal/store"
@@ -56,7 +58,7 @@ func Run(ctx context.Context, st *store.Store, meta store.SessionMeta,
 		if err != nil {
 			return err
 		}
-		result = buildResult(meta.ID, batch, through)
+		result = buildResult(meta.ID, batch, codes, through)
 		return nil
 	})
 	if err != nil {
@@ -89,8 +91,8 @@ func write(ctx context.Context, tx *store.Tx, meta store.SessionMeta, catalog []
 		return parse.ParsedBatch{}, nil, store.Mutation{}, err
 	}
 
-	codes := make([]string, 0, len(batch.Types))
-	for code := range batch.Types {
+	codes := make([]string, 0, len(payloads))
+	for code := range payloads {
 		codes = append(codes, code)
 	}
 	sort.Strings(codes)
@@ -105,10 +107,25 @@ func write(ctx context.Context, tx *store.Tx, meta store.SessionMeta, catalog []
 	return batch, codes, mutation, err
 }
 
-func buildResult(sessionID string, batch parse.ParsedBatch, through map[string]*time.Time) Result {
-	types := make(map[string]TypeResult, len(batch.Types))
+func buildResult(sessionID string, batch parse.ParsedBatch, codes []string,
+	through map[string]*time.Time) Result {
+	types := make(map[string]TypeResult, len(codes))
+	unknown := make([]string, 0)
 	complete := true
-	for code, parsed := range batch.Types {
+	for _, code := range codes {
+		parsed, ok := batch.Types[code]
+		if !ok {
+			// The key is well formed and stored raw, but no parser reads it.
+			types[code] = TypeResult{
+				Status:      parse.StatusRawOnly,
+				Warnings:    []string{},
+				DataThrough: through[code],
+			}
+			if !slices.Contains(health.KnownRawKeys, code) {
+				unknown = append(unknown, "unknown_part "+code)
+			}
+			continue
+		}
 		warnings := make([]string, 0, len(parsed.Warnings))
 		for _, w := range parsed.Warnings {
 			warnings = append(warnings, w.String())
@@ -129,6 +146,6 @@ func buildResult(sessionID string, batch parse.ParsedBatch, through map[string]*
 		SessionID: sessionID,
 		Complete:  complete,
 		Types:     types,
-		Warnings:  []string{},
+		Warnings:  unknown,
 	}
 }

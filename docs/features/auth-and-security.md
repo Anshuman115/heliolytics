@@ -92,7 +92,7 @@ Client identity is the socket peer address. The server never reads `X-Forwarded-
 
 ## Body limits
 
-`POST /api/ingest` accepts at most 16 MiB. `PUT /api/profile` accepts at most 64 KiB. A `GET` route accepts no body.
+`POST /api/ingest` accepts at most 16 MiB, multipart envelope included. An upload of exactly `session`, `catalog` and one `0x07_raw.bin` part accepts at most 32 MiB; any other upload over 16 MiB gets 413. `PUT /api/profile` accepts at most 64 KiB. A `GET` route accepts no body.
 
 `MAX_CONCURRENT_BODY_READS` (default 2) sets the number of body read slots. The two write routes share these slots. A request takes a slot before it reads the body and holds it until the handler returns. Only a `phone` request reaches the slot, because a `web` write already got 403.
 

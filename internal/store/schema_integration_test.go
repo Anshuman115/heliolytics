@@ -337,6 +337,33 @@ func TestWriteSessionEnvelopeIsImmutable(t *testing.T) {
 	}
 }
 
+func TestWriteSessionSameKeyInTwoSessions(t *testing.T) {
+	st := newTestStore(t)
+	started := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	catalog := `{"chunked":[]}`
+	blobs := []RawBlob{
+		{TypeCode: "ch0049_08", Payload: []byte{1, 2, 3}},
+		{TypeCode: "probe", Payload: []byte{4, 5}},
+	}
+	for i, id := range []string{"repeat-key-a", "repeat-key-b"} {
+		meta := SessionMeta{
+			ID:        id,
+			DeviceMAC: "02:00:00:00:00:01",
+			StartedAt: started.Add(time.Duration(i) * time.Hour),
+			EndedAt:   started.Add(time.Duration(i+1) * time.Hour),
+		}
+		if _, err := writeSessionEnvelope(t, st, meta, catalog, blobs); err != nil {
+			t.Fatalf("session %s: %v", id, err)
+		}
+	}
+	if n := countRows(t, st, "raw_blobs"); n != 4 {
+		t.Fatalf("raw rows = %d, want 4", n)
+	}
+	if n := countRows(t, st, "sync_sessions"); n != 2 {
+		t.Fatalf("sessions = %d, want 2", n)
+	}
+}
+
 func TestWriteSessionRequiresEndedAt(t *testing.T) {
 	st := newTestStore(t)
 	started := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)

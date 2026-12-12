@@ -36,7 +36,7 @@ func TestParseBlobsAcceptsRawOnlySleepBreathing(t *testing.T) {
 	if !ok {
 		t.Fatal("0x26 has no type result")
 	}
-	if result.Status != statusRawOnly || result.Rows != 0 || result.ProcessedThrough != nil {
+	if result.Status != StatusRawOnly || result.Rows != 0 || result.ProcessedThrough != nil {
 		t.Fatalf("0x26 result = %+v, want raw_only with no watermark", result)
 	}
 	if len(batch.Observations.SpO2) != 0 {

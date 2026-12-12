@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"regexp"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 var macPattern = regexp.MustCompile(`^[0-9A-F]{2}(:[0-9A-F]{2}){5}$`)
@@ -38,14 +40,7 @@ func (m SessionMeta) Validate() error {
 }
 
 func validateTypeCode(code string) error {
-	if len(code) != 4 || code[0] != '0' || code[1] != 'x' {
-		return invalidRow("raw_blobs", "type_code %q invalid", code)
-	}
-	for i := 2; i < 4; i++ {
-		c := code[i]
-		if (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') {
-			continue
-		}
+	if !health.PartKeyPattern.MatchString(code) {
 		return invalidRow("raw_blobs", "type_code %q invalid", code)
 	}
 	return nil

@@ -1,6 +1,9 @@
 package health
 
-import "time"
+import (
+	"regexp"
+	"time"
+)
 
 // Upload type codes. Heart-rate samples carry the code of the upload type
 // that produced them as their source.
@@ -19,16 +22,29 @@ const (
 	TypeHRV           = "0x49"
 )
 
-// UploadTypes are accepted upload parts. MeasuredTypes have canonical rows and
-// coverage; 0x26 is retained raw only.
+// PartKeyPattern matches the key of a "<key>_raw.bin" upload part.
+var PartKeyPattern = regexp.MustCompile(`^(0x[0-9A-F]{2}|ch[0-9a-f]{4}_[0-9a-f]{2}|probe)$`)
+
+// ParsedTypes are the upload types that have a parser. Every key that matches
+// PartKeyPattern is accepted; a key outside this list is stored raw only.
+// MeasuredTypes have canonical rows and coverage; 0x26 is retained raw only.
 var (
-	UploadTypes = []string{
+	ParsedTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
 		TypeSpO2Sleep, TypeTemperature, TypeRespiration, TypeContinuousHR, TypeSleep, TypeHRV,
 	}
 	MeasuredTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
 		TypeTemperature, TypeRespiration, TypeContinuousHR, TypeSleep, TypeHRV,
+	}
+	// KnownRawKeys are accepted keys with no parser. They are stored raw and
+	// reported raw_only without an unknown_part warning.
+	KnownRawKeys = []string{
+		"0x02", "0x07", "0x08", "0x0B", "0x11", "0x12", "0x1E", "0x2C", "0x30",
+		"0x39", "0x3F", "0x40", "0x42", "0x4C", "0x55", "0x57", "0x3A", "0x3D",
+		"0x3B", "0x4A", "0x4E", "0x27", "0x58",
+		"ch0049_08", "ch0049_0c", "ch0049_06", "ch0022_0c",
+		"probe",
 	}
 )
 

@@ -59,7 +59,7 @@ func TestSpO2SleepTwoRoundsStayRawOnly(t *testing.T) {
 		t.Fatalf("parse 0x26: %v", err)
 	}
 	result := batch.Types[health.TypeSpO2Sleep]
-	if result.Status != statusRawOnly || result.Rows != 0 || result.Dropped != 2 || result.ProcessedThrough != nil {
+	if result.Status != StatusRawOnly || result.Rows != 0 || result.Dropped != 2 || result.ProcessedThrough != nil {
 		t.Fatalf("result = %+v, want raw_only with two placeholders", result)
 	}
 	if len(result.Warnings) != 1 || result.Warnings[0].String() != "spo2_sleep_placeholder offset=1 count=2" {
@@ -203,7 +203,7 @@ func TestSpO2SleepNonPlaceholderStaysRaw(t *testing.T) {
 		t.Fatalf("parse 0x26: %v", err)
 	}
 	result := batch.Types[health.TypeSpO2Sleep]
-	if result.Rows != 0 || result.Dropped != 1 || result.Status != statusRawOnly {
+	if result.Rows != 0 || result.Dropped != 1 || result.Status != StatusRawOnly {
 		t.Fatalf("result = %+v, want an unvalidated raw record", result)
 	}
 	if len(result.Warnings) != 1 || result.Warnings[0].String() != "spo2_sleep_unvalidated offset=1 count=1" {

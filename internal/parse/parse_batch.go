@@ -16,7 +16,7 @@ type Window struct {
 const (
 	statusAccepted = "accepted"
 	StatusPartial  = "partial"
-	statusRawOnly  = "raw_only"
+	StatusRawOnly  = "raw_only"
 )
 
 const (

@@ -134,9 +134,6 @@ func TestRealFixtureUploadPersistsApprovedBytesAndMetrics(t *testing.T) {
 	if rows := result.Types["0x06"].Rows; rows != 0 {
 		t.Fatalf("0x06 rows = %d, want 0", rows)
 	}
-	if _, ok := result.Types["0x39"]; ok {
-		t.Fatal("0x39 must not be reported")
-	}
 
 	if sessions := s.count(t, "sync_sessions"); sessions != 1 {
 		t.Fatalf("sync_sessions = %d, want 1", sessions)
