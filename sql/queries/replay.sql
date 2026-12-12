@@ -22,9 +22,10 @@ UNION ALL SELECT EXISTS (SELECT 1 FROM activities) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM sleep_observations) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM workout_observations) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM pai_scores) AS present
-UNION ALL SELECT EXISTS (SELECT 1 FROM workout_recovery_hr) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM pai_records) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM daily_metrics) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM coverage) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM transfer_cursors) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM profile) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM auth_nonces) AS present;
 

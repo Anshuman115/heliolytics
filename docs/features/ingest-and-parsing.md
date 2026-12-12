@@ -56,7 +56,8 @@ Auto activity detection grows its context around every changed interval and ever
 | `0x01` | Activity minute: heart rate and steps | `activity.go`, `activity_hr.go`, `steps_series.go` |
 | `0x05` | Workout summary protobuf | `workout.go`, `workout_proto.go` |
 | `0x06` | Workout detail blocks | `workout_detail.go`, `workout_detail_timestamps.go` |
-| `0x0D` | PAI records | `pai.go` |
+| `0x0D` | PAI records, versions 1 to 5 | `pai.go` |
+| `ch0022_0c` | PAI channel reply (`0D status count`, then records) | `pai_channel.go` |
 | `0x13` | Stress minutes | `series.go` |
 | `0x25` | Spot SpO2 | `spo2.go` |
 | `0x26` | Sleep SpO2, kept raw only | `spo2.go` |
@@ -74,7 +75,7 @@ A known key without a parser is stored in `raw_blobs`, is never deleted, and get
 
 - Types whose layout is not established: `0x07`, `0x2C`, `0x30`, `0x3F`, `0x40`, `0x08`, `0x0B`, `0x11`, `0x1E`.
 - Types whose decoding lands in later work: `0x02`, `0x12`, `0x39`, `0x42`, `0x4C`, `0x55`, `0x57`, `0x3A`, `0x3D`, `0x3B`, `0x4A`, `0x4E`, `0x27`, `0x58`.
-- Channel jobs: `ch0049_08`, `ch0049_0c`, `ch0049_06` (readiness) and `ch0022_0c` (PAI channel).
+- Channel jobs: `ch0049_08`, `ch0049_0c` and `ch0049_06` (readiness) are raw only. `ch0022_0c` (PAI channel) is parsed with the `0x0D` record decoder.
 
 `probe_raw.bin` is a UTF-8 JSON array in receipt order. Entries carry `kind`, an RFC3339 `receivedAt`, lowercase `hex` bytes and an optional integer `endpoint`. Empty replies and unknown kinds keep their positions. A malformed entry rejects only the probe part, not the other recordings. The original array remains in `raw_blobs`; no probe reading changes measured coverage.
 
@@ -95,7 +96,9 @@ A minute type without an anchor fails with `missing_anchor`, and the other types
 
 A record timestamp is an absolute epoch inside the record, or a count of minutes after the anchor. Day keys use IST. A sleep row carries the IST day of the sleep midnight field in the device record.
 
-The `0x38` and `0x49` parsers read a signed quarter-hour timezone byte, and `0x0D` carries a u32 at offsets 5 to 8. Neither value is added to the record time or used to refuse a record, and neither is stored yet.
+The `0x38` and `0x49` parsers read a signed quarter-hour timezone byte, and `0x0D` carries a u32 at offsets 5 to 8. Neither value is added to the record time or used to refuse a record. The `0x0D` value is stored as sent in `pai_records`.
+
+PAI records have a version byte at offset 0 and a length of 69, 97, 97, 99 or 102 bytes for versions 1 to 5. A version the parser does not know keeps the records before it, reports `unknown_pai_version` at its offset and leaves the type partial; nothing after it is read. A truncated record of a known version rejects the part. A total outside 0 to 1000, a non-finite total or a time outside the window keeps the record flagged. `pai_scores` takes the latest eligible record of each IST day from both parts, and the `0x0D` copy wins a tie. The coverage of `0x0D` counts only score winners that the `0x0D` part supplied.
 
 ## Plausibility
 

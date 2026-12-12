@@ -12,6 +12,7 @@ const (
 	TypeWorkout       = "0x05"
 	TypeWorkoutDetail = "0x06"
 	TypePAI           = "0x0D"
+	TypePAIChannel    = "ch0022_0c"
 	TypeStress        = "0x13"
 	TypeSpO2          = "0x25"
 	TypeSpO2Sleep     = "0x26"
@@ -33,7 +34,7 @@ var (
 	ParsedTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
 		TypeSpO2Sleep, TypeTemperature, TypeRespiration, TypeRecoveryHR, TypeSleep, TypeHRV,
-		TypeProbe,
+		TypeProbe, TypePAIChannel,
 	}
 	MeasuredTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
@@ -45,7 +46,7 @@ var (
 		"0x02", "0x07", "0x08", "0x0B", "0x11", "0x12", "0x1E", "0x2C", "0x30",
 		"0x39", "0x3F", "0x40", "0x42", "0x4C", "0x55", "0x57", "0x3A", "0x3D",
 		"0x3B", "0x4A", "0x4E", "0x27", "0x58",
-		"ch0049_08", "ch0049_0c", "ch0049_06", "ch0022_0c",
+		"ch0049_08", "ch0049_0c", "ch0049_06",
 	}
 )
 
@@ -166,10 +167,37 @@ type RecoveryHRBlock struct {
 	OutOfRange bool
 }
 
+// PAIScore is the served score of one IST day. Sources are the part keys that
+// supplied the winning record, sorted.
 type PAIScore struct {
 	DayKey    time.Time
 	SampledAt time.Time
 	Score     int
+	Sources   []string
+}
+
+// PAIRecord is one decoded PAI record. A field a version does not carry is
+// nil. Index, Kind, Timezone, Gender, Age and ZoneLimits are stored as sent.
+// OutOfRange marks a non-finite or out-of-range TotalPAI or an implausible time.
+type PAIRecord struct {
+	SampledAt   time.Time
+	Version     int
+	Timezone    uint32
+	Activity    []float32
+	ZonePAI     []float32
+	ZoneMinutes []uint16
+	DailyPAI    float32
+	TotalPAI    float32
+	RestingHR   uint16
+	MaxHR       uint16
+	Index       uint8
+	Kind        uint8
+	NextDay     []float32
+	Gender      *uint8
+	Age         *uint8
+	ZoneLimits  []uint8
+	Sources     []string
+	OutOfRange  bool
 }
 
 // Observations are the canonical candidates decoded from one upload.
@@ -185,6 +213,8 @@ type Observations struct {
 	Workouts    []ActivityRow
 	PAI         []PAIScore
 	RecoveryHR  []RecoveryHRBlock
+
+	PAIRecords []PAIRecord
 }
 
 type InstantInterval struct {

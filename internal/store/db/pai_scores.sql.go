@@ -12,7 +12,7 @@ import (
 )
 
 const listPaiScoresByDays = `-- name: ListPaiScoresByDays :many
-SELECT day_key, score, sampled_at, observed_at, session_id
+SELECT day_key, score, sampled_at, observed_at, session_id, sources
 FROM pai_scores
 WHERE day_key = ANY($1::date[])
 ORDER BY day_key ASC
@@ -33,6 +33,7 @@ func (q *Queries) ListPaiScoresByDays(ctx context.Context, days []pgtype.Date) (
 			&i.SampledAt,
 			&i.ObservedAt,
 			&i.SessionID,
+			&i.Sources,
 		); err != nil {
 			return nil, err
 		}
@@ -84,7 +85,8 @@ func (q *Queries) ListPaiScoresRange(ctx context.Context, arg ListPaiScoresRange
 
 const maxPaiSampledAt = `-- name: MaxPaiSampledAt :one
 SELECT sampled_at FROM pai_scores
-WHERE ($1::text IS NULL OR session_id = $1::text)
+WHERE '0x0D' = ANY(sources)
+  AND ($1::text IS NULL OR session_id = $1::text)
 ORDER BY sampled_at DESC
 LIMIT 1
 `
@@ -123,20 +125,23 @@ func (q *Queries) PaiDayBounds(ctx context.Context) ([]pgtype.Date, error) {
 }
 
 const upsertPaiScores = `-- name: UpsertPaiScores :exec
-INSERT INTO pai_scores (day_key, score, sampled_at, observed_at, session_id)
-SELECT v.day_key, v.score::smallint, v.sampled_at, v.observed_at, v.session_id
+INSERT INTO pai_scores (day_key, score, sampled_at, observed_at, session_id, sources)
+SELECT v.day_key, v.score::smallint, v.sampled_at, v.observed_at, v.session_id,
+       string_to_array(v.sources, ',')
 FROM ROWS FROM (
   unnest($1::date[]),
   unnest($2::smallint[]),
   unnest($3::timestamptz[]),
   unnest($4::timestamptz[]),
-  unnest($5::text[])
-) AS v(day_key, score, sampled_at, observed_at, session_id)
+  unnest($5::text[]),
+  unnest($6::text[])
+) AS v(day_key, score, sampled_at, observed_at, session_id, sources)
 ON CONFLICT (day_key) DO UPDATE SET
   score = EXCLUDED.score,
   sampled_at = EXCLUDED.sampled_at,
   observed_at = EXCLUDED.observed_at,
-  session_id = EXCLUDED.session_id
+  session_id = EXCLUDED.session_id,
+  sources = EXCLUDED.sources
 WHERE (EXCLUDED.observed_at, EXCLUDED.session_id COLLATE "C")
       >= (pai_scores.observed_at, pai_scores.session_id COLLATE "C")
 `
@@ -147,6 +152,7 @@ type UpsertPaiScoresParams struct {
 	SampledAt  []pgtype.Timestamptz `json:"sampled_at"`
 	ObservedAt []pgtype.Timestamptz `json:"observed_at"`
 	SessionID  []string             `json:"session_id"`
+	Sources    []string             `json:"sources"`
 }
 
 func (q *Queries) UpsertPaiScores(ctx context.Context, arg UpsertPaiScoresParams) error {
@@ -156,6 +162,7 @@ func (q *Queries) UpsertPaiScores(ctx context.Context, arg UpsertPaiScoresParams
 		arg.SampledAt,
 		arg.ObservedAt,
 		arg.SessionID,
+		arg.Sources,
 	)
 	return err
 }

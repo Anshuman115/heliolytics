@@ -74,7 +74,7 @@ var applicationTables = []string{
 	"heart_rate_samples", "step_samples", "temperature_samples", "hrv_samples",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
-	"pai_scores", "workout_recovery_hr", "daily_metrics", "coverage", "profile", "auth_nonces",
+	"pai_scores", "pai_records", "workout_recovery_hr", "daily_metrics", "coverage", "transfer_cursors", "profile", "auth_nonces",
 }
 
 var absentTables = []string{
@@ -177,6 +177,8 @@ func TestFreshSchemaAppRolePrivileges(t *testing.T) {
 	}{
 		{`SELECT has_table_privilege('heliolytics_app', 'heart_rate_samples', 'UPDATE')`, true, "sample update"},
 		{`SELECT has_table_privilege('heliolytics_app', 'daily_metrics', 'DELETE')`, true, "derived daily delete"},
+		{`SELECT has_table_privilege('heliolytics_app', 'transfer_cursors', 'UPDATE')`, true, "cursor advance"},
+		{`SELECT has_table_privilege('heliolytics_app', 'transfer_cursors', 'DELETE')`, false, "cursor delete forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'sleep_observations', 'INSERT')`, true, "candidate insert"},
 		{`SELECT has_table_privilege('heliolytics_app', 'sleep_observations', 'UPDATE')`, false, "candidate update forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'sync_sessions', 'UPDATE')`, false, "immutable envelope update forbidden"},

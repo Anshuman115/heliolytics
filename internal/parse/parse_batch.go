@@ -121,6 +121,7 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 		return ParsedBatch{}, err
 	}
 	out := ParsedBatch{Types: make(map[string]TypeResult, len(blobs))}
+	var paiDevice, paiChannel []health.PAIRecord
 	decoders := []struct {
 		code   string
 		decode func(raw []byte) error
@@ -153,12 +154,21 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 			return nil
 		}},
 		{health.TypePAI, func(raw []byte) error {
-			pai, result, err := parsePAI(raw, window)
+			records, result, err := parsePAI(raw, window)
 			if err != nil {
 				return err
 			}
-			out.Observations.PAI = pai
+			paiDevice = records
 			out.Types[health.TypePAI] = result
+			return nil
+		}},
+		{health.TypePAIChannel, func(raw []byte) error {
+			records, result, err := parsePAIChannel(raw, window)
+			if err != nil {
+				return err
+			}
+			paiChannel = records
+			out.Types[health.TypePAIChannel] = result
 			return nil
 		}},
 		{health.TypeStress, func(raw []byte) error {
@@ -257,6 +267,8 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 		}
 		out.Types[decoder.code] = result
 	}
+	out.Observations.PAIRecords = mergePAIRecords(paiChannel, paiDevice)
+	out.Observations.PAI = paiScores(out.Observations.PAIRecords)
 	for code, result := range out.Types {
 		result.Warnings = sortWarnings(result.Warnings)
 		out.Types[code] = result

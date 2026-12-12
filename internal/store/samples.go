@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -515,6 +516,9 @@ var paiTable = sampleTable[health.PAIScore, paiValue]{
 		if r.Score < 0 || r.Score > health.MaxPAIScore {
 			return r, invalidRow("pai_scores", "score out of range")
 		}
+		if len(r.Sources) == 0 {
+			return r, invalidRow("pai_scores", "sources required")
+		}
 		var err error
 		r.SampledAt, err = sampleInstant(r.SampledAt, "pai_scores")
 		r.DayKey = health.DayOf(r.DayKey)
@@ -543,6 +547,7 @@ var paiTable = sampleTable[health.PAIScore, paiValue]{
 			SampledAt:  make([]pgtype.Timestamptz, 0, n),
 			ObservedAt: make([]pgtype.Timestamptz, 0, n),
 			SessionID:  make([]string, 0, n),
+			Sources:    make([]string, 0, n),
 		}
 		for _, r := range rows {
 			p.DayKey = append(p.DayKey, pgDate(r.DayKey))
@@ -550,6 +555,7 @@ var paiTable = sampleTable[health.PAIScore, paiValue]{
 			p.SampledAt = append(p.SampledAt, tsAt(r.SampledAt))
 			p.ObservedAt = append(p.ObservedAt, tsAt(observedAt))
 			p.SessionID = append(p.SessionID, sessionID)
+			p.Sources = append(p.Sources, strings.Join(r.Sources, ","))
 		}
 		return q.UpsertPaiScores(ctx, p)
 	},

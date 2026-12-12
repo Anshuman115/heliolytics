@@ -92,7 +92,7 @@ func TestCoverageTracksExactCanonicalMaxima(t *testing.T) {
 			return err
 		}
 		if _, err := tx.writePAI(ctx, []health.PAIScore{
-			{DayKey: health.Day(2026, time.October, 1), SampledAt: paiAt, Score: 80},
+			{DayKey: health.Day(2026, time.October, 1), SampledAt: paiAt, Score: 80, Sources: []string{"0x0D"}},
 		}, sessionID, observedAt); err != nil {
 			return err
 		}

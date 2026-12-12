@@ -55,6 +55,8 @@ type DataCoverage struct {
 	LastIngestAt *time.Time            `json:"lastIngestAt"`
 	DataThrough  *time.Time            `json:"dataThrough"`
 	Types        map[string]*time.Time `json:"types"`
+	// Cursors are confirmed transfer marks, independent of Types.
+	Cursors map[string]time.Time `json:"cursors"`
 }
 
 type mutationBuilder struct {

@@ -177,7 +177,7 @@ func TestIngestStoresEveryRawPartKey(t *testing.T) {
 		"0x07":      "activity-bytes",
 		"0x4C":      "heart-rate-bytes",
 		"ch0049_08": "readiness-bytes",
-		"ch0022_0c": "pai-channel-bytes",
+		"ch0022_0c": "\x0d\x01\x00",
 		"probe":     "[]",
 	}
 	order := []string{"0x07", "0x4C", "ch0049_08", "ch0022_0c", "probe"}
@@ -204,7 +204,7 @@ func TestIngestStoresEveryRawPartKey(t *testing.T) {
 			t.Fatalf("%s missing from types: %s", code, recorder.Body.String())
 		}
 		wantStatus := "raw_only"
-		if code == "probe" {
+		if code == "probe" || code == "ch0022_0c" {
 			wantStatus = "accepted"
 		}
 		if entry.Status != wantStatus {

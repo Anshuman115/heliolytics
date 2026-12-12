@@ -96,12 +96,37 @@ type HrvSample struct {
 	FlagKey    string             `json:"flag_key"`
 }
 
+type PaiRecord struct {
+	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
+	Version        int16              `json:"version"`
+	Timezone       int64              `json:"timezone"`
+	ActivityScores []float32          `json:"activity_scores"`
+	ZonePai        []float32          `json:"zone_pai"`
+	ZoneMinutes    []int32            `json:"zone_minutes"`
+	DailyPai       float32            `json:"daily_pai"`
+	TotalPai       float32            `json:"total_pai"`
+	RestingHr      int32              `json:"resting_hr"`
+	MaxHr          int32              `json:"max_hr"`
+	RecordIndex    int16              `json:"record_index"`
+	RecordType     int16              `json:"record_type"`
+	NextDayScores  []float32          `json:"next_day_scores"`
+	Gender         pgtype.Int2        `json:"gender"`
+	Age            pgtype.Int2        `json:"age"`
+	ZoneLimits     []int16            `json:"zone_limits"`
+	Sources        []string           `json:"sources"`
+	OutOfRange     bool               `json:"out_of_range"`
+	SessionID      string             `json:"session_id"`
+	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
+	FlagKey        string             `json:"flag_key"`
+}
+
 type PaiScore struct {
 	DayKey     pgtype.Date        `json:"day_key"`
 	Score      int16              `json:"score"`
 	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
 	SessionID  string             `json:"session_id"`
+	Sources    []string           `json:"sources"`
 }
 
 type Profile struct {
@@ -216,6 +241,12 @@ type TemperatureSample struct {
 	OutOfRange bool               `json:"out_of_range"`
 	DayKey     pgtype.Date        `json:"day_key"`
 	FlagKey    string             `json:"flag_key"`
+}
+
+type TransferCursor struct {
+	PartKey   string             `json:"part_key"`
+	NextStart pgtype.Timestamptz `json:"next_start"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
 type WorkoutObservation struct {

@@ -109,6 +109,7 @@ func write(ctx context.Context, tx *store.Tx, meta store.SessionMeta, catalog []
 		Blobs:        blobs,
 		Observations: batch.Observations,
 		TypeCodes:    codes,
+		Cursors:      confirmedCursors(parsedCatalog, batch.Types, payloads),
 	})
 	return batch, codes, mutation, err
 }

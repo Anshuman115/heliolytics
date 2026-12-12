@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"sort"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -13,12 +14,21 @@ import (
 
 // refreshTypeCoverage recomputes exact canonical watermarks and removes empty
 // ones. Workout summaries also refresh detail coverage because a summary-only
-// winner can displace a detailed workout.
+// winner can displace a detailed workout. The 0x0D watermark counts only score
+// winners that 0x0D supplied, so a PAI channel upload refreshes it too.
 func (t *Tx) refreshTypeCoverage(ctx context.Context, typeCodes []string) error {
 	q := t.q
 	refreshDetail := false
 	hasDetail := false
+	refreshPAI := false
+	hasPAI := false
 	for _, code := range typeCodes {
+		if code == health.TypePAIChannel {
+			refreshPAI = true
+		}
+		if code == health.TypePAI {
+			hasPAI = true
+		}
 		if code == health.TypeWorkout {
 			refreshDetail = true
 		}
@@ -32,8 +42,35 @@ func (t *Tx) refreshTypeCoverage(ctx context.Context, typeCodes []string) error 
 			return err
 		}
 	}
+	if refreshPAI && !hasPAI {
+		if err := refreshCanonicalCoverage(ctx, q, health.TypePAI); err != nil {
+			return err
+		}
+	}
 	if refreshDetail && !hasDetail {
 		return refreshCanonicalCoverage(ctx, q, health.TypeWorkoutDetail)
+	}
+	return nil
+}
+
+// advanceCursors raises each confirmed transfer mark and never lowers one.
+// Marks are keyed by part alone and never derive from canonical rows.
+func (t *Tx) advanceCursors(ctx context.Context, cursors map[string]time.Time) error {
+	keys := make([]string, 0, len(cursors))
+	for key := range cursors {
+		if err := validateTypeCode(key); err != nil {
+			return err
+		}
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if err := t.q.AdvanceTransferCursor(ctx, db.AdvanceTransferCursorParams{
+			PartKey:   key,
+			NextStart: tsAt(normInstant(cursors[key])),
+		}); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -162,7 +199,16 @@ func (s *Store) GetCoverage(ctx context.Context) (DataCoverage, error) {
 		return DataCoverage{}, err
 	}
 
-	out := DataCoverage{Types: types}
+	marks, err := s.q.ListTransferCursors(ctx)
+	if err != nil {
+		return DataCoverage{}, err
+	}
+	cursors := make(map[string]time.Time, len(marks))
+	for _, m := range marks {
+		cursors[m.PartKey] = m.NextStart.Time
+	}
+
+	out := DataCoverage{Types: types, Cursors: cursors}
 	if err == nil {
 		out.LastIngestAt = tsTime(lastIngest)
 	}

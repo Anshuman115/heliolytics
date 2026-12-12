@@ -16,7 +16,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/metrics/hr` | signed | 31 days | `days`: compact heart rate blocks |
 | `GET /api/metrics/temperature` | signed | 31 days | `days`: compact temperature blocks |
 | `GET /api/metrics/series` | signed | 31 days | `days`: compact blocks with a `metric` key |
-| `GET /api/metrics/coverage` | signed | no parameters | `hasData`, `lastIngestAt`, `dataThrough`, `types` |
+| `GET /api/metrics/coverage` | signed | no parameters | `hasData`, `lastIngestAt`, `dataThrough`, `types`, `cursors` |
 | `PUT /api/profile` | `phone` only | none | 204 with an empty body |
 | `POST /api/ingest` | `phone` only | none | The per-type ingest result |
 
@@ -40,7 +40,7 @@ A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A 
 
 ## Coverage
 
-`types` has exactly the eleven measured codes: `0x01`, `0x05`, `0x06`, `0x0D`, `0x13`, `0x25`, `0x2E`, `0x38`, `0x46`, `0x48` and `0x49`. Each value is the watermark of the stored canonical rows, or null when there are none. `0x26` is raw only and never appears. `lastIngestAt` is the time the server received the latest stored session. `dataThrough` is the latest watermark of all types.
+`types` has exactly the eleven measured codes: `0x01`, `0x05`, `0x06`, `0x0D`, `0x13`, `0x25`, `0x2E`, `0x38`, `0x46`, `0x48` and `0x49`. Each value is the watermark of the stored canonical rows, or null when there are none. `0x26` is raw only and never appears. `lastIngestAt` is the time the server received the latest stored session. `dataThrough` is the latest watermark of all types. `cursors` is a separate object of confirmed transfer marks keyed by part key (for example `0x57`), each the RFC3339 next START the phone supplied for a complete transfer. It is `{}` until a mark exists and never depends on `types`.
 
 ## Writes
 

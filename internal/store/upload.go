@@ -15,6 +15,9 @@ type Upload struct {
 	Blobs        []RawBlob
 	Observations health.Observations
 	TypeCodes    []string
+	// Cursors are verified next START marks by part key; the caller has
+	// already applied the complete-transfer rules.
+	Cursors map[string]time.Time
 }
 
 // WriteUpload stores the envelope, reconciles its observations into the
@@ -31,6 +34,9 @@ func (t *Tx) WriteUpload(ctx context.Context, u Upload) (Mutation, error) {
 		return Mutation{}, err
 	}
 	if err := t.refreshTypeCoverage(ctx, u.TypeCodes); err != nil {
+		return Mutation{}, err
+	}
+	if err := t.advanceCursors(ctx, u.Cursors); err != nil {
 		return Mutation{}, err
 	}
 	return b.result(), nil
@@ -51,6 +57,7 @@ func (t *Tx) writeObservations(ctx context.Context, sessionID string, observedAt
 		func() error {
 			return writeCandidates(ctx, q, workoutTable, o.Workouts, sessionID, observedAt, retry, b)
 		},
+		func() error { return writePAIRecords(ctx, q, o.PAIRecords, sessionID, observedAt) },
 		func() error { return writeSamples(ctx, q, paiTable, o.PAI, sessionID, observedAt, b) },
 		func() error { return writeSamples(ctx, q, recoveryHRTable, o.RecoveryHR, sessionID, observedAt, b) },
 	}

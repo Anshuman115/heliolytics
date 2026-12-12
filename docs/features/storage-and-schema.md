@@ -27,9 +27,11 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `activities` | Canonical workouts and auto activities, keyed by start and kind |
 | `sleep_observations` | Every sleep candidate that a session submitted |
 | `workout_observations` | Every workout candidate that a session submitted |
-| `pai_scores` | Device PAI score with its record time |
+| `pai_scores` | Device PAI score with its record time and the part keys that supplied it |
+| `pai_records` | Every decoded PAI record by time, with the supplying part keys; flagged copies stay beside valid ones |
 | `daily_metrics` | One row for each supported day, written by the rollup |
 | `coverage` | One watermark for each measured type |
+| `transfer_cursors` | One confirmed next START for each accepted part key |
 | `profile` | The single profile row |
 | `auth_nonces` | Consumed request nonces |
 
@@ -76,7 +78,7 @@ The `ListCanonicalDayKeys` query checks each day with `sampled_at` bounds, so Ti
 
 ## Coverage
 
-`coverage` stores one row for each measured type. `Tx.WriteUpload` recomputes the exact canonical maximum of each submitted type inside the ingest transaction. It deletes a watermark when no rows are left. `Store.GetCoverage` reads only `coverage` and `sync_sessions`.
+`coverage` stores one row for each measured type. `Tx.WriteUpload` recomputes the exact canonical maximum of each submitted type inside the ingest transaction. It deletes a watermark when no rows are left. `transfer_cursors` is separate: a catalog entry's `cursor` (RFC3339 with a zone) is applied only when its part arrived in the upload and did not decode partially or fail. The `0x05` and `0x06` entries share one mark and advance together only when both carry the same instant. A mark is raised by per-key maximum, never lowered, never keyed by device MAC and never derived from canonical rows. `Store.GetCoverage` reads `coverage`, `transfer_cursors` and `sync_sessions`; the response `types` keep exactly the measured keys and `cursors` maps part keys to marks.
 
 The measured types are `0x01 0x05 0x06 0x0D 0x13 0x25 0x2E 0x38 0x46 0x48 0x49`. The raw-only `0x26` never appears. These types have special rules:
 
@@ -103,6 +105,6 @@ Rebuild is test-only tooling. The production image does not contain it.
 
 ## Grants
 
-`schema.sql` grants the application role `SELECT, INSERT, UPDATE` on the sample tables, `sleep_sessions`, `activities`, `pai_scores`, `daily_metrics`, `coverage`, `profile` and `auth_nonces`. It grants `SELECT, INSERT` on `sync_sessions`, `raw_blobs`, `sleep_observations` and `workout_observations`. It grants `DELETE` only on `auth_nonces`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The role can only select from `canonical_day_keys`, and it cannot call the identity function.
+`schema.sql` grants the application role `SELECT, INSERT, UPDATE` on the sample tables, `sleep_sessions`, `activities`, `pai_scores`, `pai_records`, `daily_metrics`, `coverage`, `transfer_cursors`, `profile` and `auth_nonces`. It grants `SELECT, INSERT` on `sync_sessions`, `raw_blobs`, `sleep_observations` and `workout_observations`. It grants `DELETE` only on `auth_nonces`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The role can only select from `canonical_day_keys`, and it cannot call the identity function.
 
 The grants run only when the `heliolytics_app` role exists, so a test database without that role still initializes. The deployment role script creates the role and its password.

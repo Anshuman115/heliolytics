@@ -184,7 +184,35 @@ CREATE TABLE pai_scores (
   score        SMALLINT NOT NULL CHECK (score BETWEEN 0 AND 1000),
   sampled_at   TIMESTAMPTZ NOT NULL,
   observed_at  TIMESTAMPTZ NOT NULL,
-  session_id   TEXT NOT NULL REFERENCES sync_sessions(session_id)
+  session_id   TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  sources      TEXT[] NOT NULL CHECK (cardinality(sources) > 0)
+);
+
+CREATE TABLE pai_records (
+  sampled_at       TIMESTAMPTZ NOT NULL,
+  version          SMALLINT NOT NULL CHECK (version BETWEEN 1 AND 5),
+  timezone         BIGINT NOT NULL CHECK (timezone BETWEEN 0 AND 4294967295),
+  activity_scores  REAL[] NOT NULL CHECK (cardinality(activity_scores) = 7),
+  zone_pai         REAL[] NOT NULL CHECK (cardinality(zone_pai) = 3),
+  zone_minutes     INT[] NOT NULL CHECK (cardinality(zone_minutes) = 3),
+  daily_pai        REAL NOT NULL,
+  total_pai        REAL NOT NULL CHECK (out_of_range OR total_pai BETWEEN 0 AND 1000),
+  resting_hr       INT NOT NULL,
+  max_hr           INT NOT NULL,
+  record_index     SMALLINT NOT NULL,
+  record_type      SMALLINT NOT NULL,
+  next_day_scores  REAL[] CHECK ((version >= 2) = (next_day_scores IS NOT NULL)
+                                 AND (next_day_scores IS NULL OR cardinality(next_day_scores) = 7)),
+  gender           SMALLINT CHECK ((version >= 4) = (gender IS NOT NULL)),
+  age              SMALLINT CHECK ((version >= 4) = (age IS NOT NULL)),
+  zone_limits      SMALLINT[] CHECK ((version >= 5) = (zone_limits IS NOT NULL)
+                                     AND (zone_limits IS NULL OR cardinality(zone_limits) = 3)),
+  sources          TEXT[] NOT NULL CHECK (cardinality(sources) > 0),
+  out_of_range     BOOLEAN NOT NULL DEFAULT false,
+  session_id       TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  observed_at      TIMESTAMPTZ NOT NULL,
+  flag_key         TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
+  PRIMARY KEY (sampled_at, flag_key)
 );
 
 
@@ -232,6 +260,12 @@ CREATE TABLE coverage (
   type_code     TEXT PRIMARY KEY CHECK (type_code ~ '^(0x[0-9A-F]{2}|ch[0-9a-f]{4}_[0-9a-f]{2}|probe)$'),
   data_through  TIMESTAMPTZ NOT NULL,
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE TABLE transfer_cursors (
+  part_key    TEXT PRIMARY KEY CHECK (part_key ~ '^(0x[0-9A-F]{2}|ch[0-9a-f]{4}_[0-9a-f]{2}|probe)$'),
+  next_start  TIMESTAMPTZ NOT NULL,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 
 CREATE TABLE profile (
@@ -339,7 +373,7 @@ BEGIN
   GRANT SELECT, INSERT, UPDATE ON
     heart_rate_samples, step_samples, temperature_samples, hrv_samples,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
-    pai_scores, workout_recovery_hr, daily_metrics, coverage, profile, auth_nonces
+    pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces
     TO heliolytics_app;
 
   GRANT SELECT, INSERT ON
