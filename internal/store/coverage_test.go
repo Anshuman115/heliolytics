@@ -57,7 +57,7 @@ func TestCoverageTracksExactCanonicalMaxima(t *testing.T) {
 	mustTx(t, st, func(tx *Tx) error {
 		if _, err := tx.writeHeartRate(ctx, []health.HeartRateSample{
 			{At: hrAt, Source: "0x01", BPM: 60},
-			{At: hrAt.Add(time.Minute), Source: "0x46", BPM: 120},
+			{At: hrAt.Add(time.Minute), Source: "0x01", BPM: 120, OutOfRange: true},
 		}, sessionID, observedAt); err != nil {
 			return err
 		}
@@ -112,7 +112,7 @@ func TestCoverageTracksExactCanonicalMaxima(t *testing.T) {
 		"0x25": new(spo2At),
 		"0x2E": new(tempAt),
 		"0x38": new(respAt),
-		"0x46": new(hrAt.Add(time.Minute)),
+		"0x46": nil,
 		"0x48": new(sleepEnd),
 		"0x49": new(hrvAt),
 	}
@@ -218,7 +218,7 @@ func TestSessionTypeDataThroughIsScopedToTheSession(t *testing.T) {
 		if _, err := tx.writeHeartRate(ctx, []health.HeartRateSample{{At: day.Add(2 * time.Hour), Source: "0x01", BPM: 62}}, "watermark-new", newObserved); err != nil {
 			return err
 		}
-		if _, err := tx.writeHeartRate(ctx, []health.HeartRateSample{{At: day.Add(2 * time.Hour), Source: "0x46", BPM: 90}}, "watermark-new", newObserved); err != nil {
+		if _, err := tx.writeHeartRate(ctx, []health.HeartRateSample{{At: day.Add(2 * time.Hour), Source: "0x01", BPM: 90, OutOfRange: true}}, "watermark-new", newObserved); err != nil {
 			return err
 		}
 		return nil

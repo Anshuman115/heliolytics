@@ -158,8 +158,14 @@ func TestRealFixtureUploadPersistsApprovedBytesAndMetrics(t *testing.T) {
 	if hr := s.countWhere(t, "heart_rate_samples", "source = '0x01'"); hr != 2109 {
 		t.Fatalf("heart_rate_samples source 0x01 = %d, want 2109", hr)
 	}
-	if hr := s.countWhere(t, "heart_rate_samples", "source = '0x46'"); hr != 180 {
-		t.Fatalf("heart_rate_samples source 0x46 = %d, want 180", hr)
+	if hr := s.countWhere(t, "heart_rate_samples", "source <> '0x01'"); hr != 0 {
+		t.Fatalf("heart_rate_samples with another source = %d, want 0", hr)
+	}
+	if recovery := s.count(t, "workout_recovery_hr"); recovery != 1 {
+		t.Fatalf("workout_recovery_hr = %d, want 1", recovery)
+	}
+	if bpm := s.queryText(t, "SELECT count || ':' || octet_length(bpm) FROM workout_recovery_hr"); bpm != "180:180" {
+		t.Fatalf("recovery block = %s, want 180:180", bpm)
 	}
 	if sleep := s.count(t, "sleep_sessions"); sleep != 2 {
 		t.Fatalf("sleep_sessions = %d, want 2", sleep)

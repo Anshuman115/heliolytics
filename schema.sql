@@ -27,7 +27,7 @@ CREATE INDEX raw_blobs_type_sha ON raw_blobs (type_code, sha256);
 
 CREATE TABLE heart_rate_samples (
   sampled_at    TIMESTAMPTZ NOT NULL,
-  source        TEXT NOT NULL CHECK (source IN ('0x01', '0x46')),
+  source        TEXT NOT NULL CHECK (source = '0x01'),
   bpm           SMALLINT NOT NULL CHECK (out_of_range OR bpm BETWEEN 25 AND 250),
   session_id    TEXT NOT NULL REFERENCES sync_sessions(session_id),
   observed_at   TIMESTAMPTZ NOT NULL,
@@ -165,6 +165,18 @@ ALTER TABLE workout_observations ADD FOREIGN KEY (session_id)
 ALTER TABLE workout_observations ADD CHECK (kind = 'workout');
 CREATE INDEX workout_observations_overlap ON workout_observations
   USING gist (tstzrange(started_at, ended_at, '[)'));
+
+
+CREATE TABLE workout_recovery_hr (
+  track_id      TIMESTAMPTZ NOT NULL,
+  count         INT NOT NULL CHECK (count >= 0),
+  bpm           BYTEA NOT NULL CHECK (octet_length(bpm) = count),
+  session_id    TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  observed_at   TIMESTAMPTZ NOT NULL,
+  out_of_range  BOOLEAN NOT NULL DEFAULT false,
+  flag_key      TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
+  PRIMARY KEY (track_id, flag_key)
+);
 
 
 CREATE TABLE pai_scores (
@@ -327,7 +339,7 @@ BEGIN
   GRANT SELECT, INSERT, UPDATE ON
     heart_rate_samples, step_samples, temperature_samples, hrv_samples,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
-    pai_scores, daily_metrics, coverage, profile, auth_nonces
+    pai_scores, workout_recovery_hr, daily_metrics, coverage, profile, auth_nonces
     TO heliolytics_app;
 
   GRANT SELECT, INSERT ON

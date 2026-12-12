@@ -52,24 +52,13 @@ func TestHeartRateSourceCollisionKeepsBothRows(t *testing.T) {
 	frame[8] = 120
 
 	batch, err := ParseBlobs(catalog, map[string][]byte{
-		health.TypeActivity:     activityMinute(5, 60),
-		health.TypeContinuousHR: frame,
+		health.TypeActivity: activityMinute(5, 60),
 	}, Window{Now: at})
 	if err != nil {
 		t.Fatalf("parse blobs: %v", err)
 	}
-	if len(batch.Observations.HeartRate) != 2 {
-		t.Fatalf("HR rows = %d, want both sources at one instant", len(batch.Observations.HeartRate))
-	}
-	bySource := map[string]int{}
-	for _, row := range batch.Observations.HeartRate {
-		if !row.At.Equal(at) {
-			t.Errorf("HR row at %s, want %s", formatFixtureTime(row.At), formatFixtureTime(at))
-		}
-		bySource[row.Source] = row.BPM
-	}
-	if bySource[health.TypeActivity] != 60 || bySource[health.TypeContinuousHR] != 120 {
-		t.Fatalf("HR by source = %v, want 0x01=60 and 0x46=120", bySource)
+	if len(batch.Observations.HeartRate) != 1 || batch.Observations.HeartRate[0].BPM != 60 {
+		t.Fatalf("HR rows = %+v, want only the 0x01 minute", batch.Observations.HeartRate)
 	}
 }
 

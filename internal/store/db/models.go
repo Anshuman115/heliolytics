@@ -234,3 +234,13 @@ type WorkoutObservation struct {
 	SessionID  string             `json:"session_id"`
 	DayKey     pgtype.Date        `json:"day_key"`
 }
+
+type WorkoutRecoveryHr struct {
+	TrackID    pgtype.Timestamptz `json:"track_id"`
+	Count      int32              `json:"count"`
+	Bpm        []byte             `json:"bpm"`
+	SessionID  string             `json:"session_id"`
+	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
+	FlagKey    string             `json:"flag_key"`
+}

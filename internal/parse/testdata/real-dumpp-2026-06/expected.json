@@ -63,9 +63,9 @@
     },
     "0x46": {
       "status": "accepted",
-      "rows": 180,
+      "rows": 1,
       "dropped": 0,
-      "processedThrough": "2026-06-22T02:23:15Z",
+      "processedThrough": "2026-06-22T02:20:16Z",
       "warnings": []
     },
     "0x48": {

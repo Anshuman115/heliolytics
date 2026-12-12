@@ -205,13 +205,13 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 			out.Types[health.TypeRespiration] = result
 			return nil
 		}},
-		{health.TypeContinuousHR, func(raw []byte) error {
-			hr, result, err := parseContinuousHR(raw, window)
+		{health.TypeRecoveryHR, func(raw []byte) error {
+			blocks, result, err := parseRecoveryHR(raw, window)
 			if err != nil {
 				return err
 			}
-			out.Observations.HeartRate = mergeHeartRate(out.Observations.HeartRate, hr)
-			out.Types[health.TypeContinuousHR] = result
+			out.Observations.RecoveryHR = blocks
+			out.Types[health.TypeRecoveryHR] = result
 			return nil
 		}},
 		{health.TypeSleep, func(raw []byte) error {
@@ -302,20 +302,4 @@ func sortWarnings(w []Warning) []Warning {
 		return w[i].ByteOffset < w[j].ByteOffset
 	})
 	return w
-}
-
-func mergeHeartRate(existing, extra []health.HeartRateSample) []health.HeartRateSample {
-	out := make([]health.HeartRateSample, 0, len(existing)+len(extra))
-	out = append(out, existing...)
-	out = append(out, extra...)
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].At.Equal(out[j].At) {
-			return out[i].At.Before(out[j].At)
-		}
-		if out[i].Source != out[j].Source {
-			return out[i].Source < out[j].Source
-		}
-		return !out[i].OutOfRange && out[j].OutOfRange
-	})
-	return out
 }

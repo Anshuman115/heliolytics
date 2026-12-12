@@ -55,7 +55,7 @@ func TestRealFixtureReplay(t *testing.T) {
 
 	checkRealSteps(t, batch, expected)
 	checkRealHeartRate(t, batch, expected)
-	checkRealContinuousHeartRate(t, batch, expected)
+	checkRealRecoveryHR(t, batch, expected)
 	checkRealTemperature(t, batch, expected)
 	checkRealScalarSeries(t, batch, expected)
 	checkRealPAI(t, batch, expected)
@@ -147,33 +147,16 @@ func checkRealHeartRate(t *testing.T, batch ParsedBatch, expected expectedFixtur
 	}
 }
 
-func checkRealContinuousHeartRate(t *testing.T, batch ParsedBatch, expected expectedFixture) {
+func checkRealRecoveryHR(t *testing.T, batch ParsedBatch, expected expectedFixture) {
 	t.Helper()
-	var seconds []health.HeartRateSample
-	for _, row := range batch.Observations.HeartRate {
-		if row.Source == health.TypeContinuousHR {
-			seconds = append(seconds, row)
-		}
-	}
 	want := expected.ContinuousHeartRate
-	if len(seconds) != want.Rows {
-		t.Fatalf("0x46 rows = %d, want %d", len(seconds), want.Rows)
+	if len(batch.Observations.RecoveryHR) != 1 || want.Rows != 180 {
+		t.Fatalf("recovery blocks = %d, want one 180-byte block", len(batch.Observations.RecoveryHR))
 	}
-	if got := formatFixtureTime(seconds[0].At); got != want.First {
-		t.Errorf("first 0x46 sample = %s, want %s", got, want.First)
-	}
-	if got := formatFixtureTime(seconds[len(seconds)-1].At); got != want.Last {
-		t.Errorf("last 0x46 sample = %s, want %s", got, want.Last)
-	}
-	if seconds[0].BPM != want.FirstBPM || seconds[len(seconds)-1].BPM != want.LastBPM {
-		t.Errorf("0x46 edge BPM = %d/%d, want %d/%d",
-			seconds[0].BPM, seconds[len(seconds)-1].BPM, want.FirstBPM, want.LastBPM)
-	}
-	for i, row := range seconds {
-		drift := row.At.Sub(seconds[0].At) - time.Duration(i)*time.Second
-		if drift != 0 {
-			t.Fatalf("0x46 sample %d is %v off the one-second cadence", i, drift)
-		}
+	block := batch.Observations.RecoveryHR[0]
+	if block.Count != want.Rows || int(block.BPM[0]) != want.FirstBPM || int(block.BPM[len(block.BPM)-1]) != want.LastBPM {
+		t.Errorf("0x46 block = count %d edges %d/%d, want %d edges %d/%d",
+			block.Count, block.BPM[0], block.BPM[len(block.BPM)-1], want.Rows, want.FirstBPM, want.LastBPM)
 	}
 }
 

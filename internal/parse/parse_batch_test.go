@@ -40,31 +40,6 @@ func TestParseBlobsRejectsOnlyTheFailingType(t *testing.T) {
 	}
 }
 
-func TestParseBlobsCountOverflowLeavesNoRowsForItsKey(t *testing.T) {
-	at := time.Date(2026, 7, 26, 0, 0, 0, 0, time.UTC)
-	complete := hrFrame(at.Unix(), 80, 81)
-	overflow := hrFrame(at.Add(time.Hour).Unix(), 82)
-	overflow[4] = 9 // declares nine samples, one follows
-	batch, err := ParseBlobs(activityCatalog("2026-07-26T05:30:00"), map[string][]byte{
-		health.TypeContinuousHR: append(complete, overflow...),
-		health.TypeActivity:     activityMinute(5, 60),
-	}, catalogWindow())
-	if err != nil {
-		t.Fatalf("parse blobs: %v", err)
-	}
-	result := batch.Types[health.TypeContinuousHR]
-	if want := "type_rejected key=0x46 reason=count_overflow offset=10"; result.Status != StatusRejected ||
-		len(result.Warnings) != 1 || result.Warnings[0].String() != want {
-		t.Fatalf("0x46 = %+v, want rejected with %q", result, want)
-	}
-	if len(batch.Observations.HeartRate) != 1 || batch.Observations.HeartRate[0].Source != health.TypeActivity {
-		t.Fatalf("HR rows = %+v, want only the 0x01 sibling", batch.Observations.HeartRate)
-	}
-	if sibling := batch.Types[health.TypeActivity]; sibling.Status != statusAccepted {
-		t.Fatalf("0x01 = %+v, want accepted", sibling)
-	}
-}
-
 func TestParseBlobsRejectsAStrayTailOnEveryFramingKind(t *testing.T) {
 	roundStart := "2026-07-26T05:30:00"
 	catalog := Catalog{Chunked: []catalogEntry{{Code: health.TypeTemperature, RoundStart: roundStart}}}
@@ -148,40 +123,6 @@ func TestParseBlobsIgnoresEmptyAndUnknownParts(t *testing.T) {
 	}
 	if batch.Types == nil {
 		t.Fatal("Types must be non-nil for consumers")
-	}
-}
-
-func TestParseBlobsPlausibilityBoundsAreInclusive(t *testing.T) {
-	now := time.Date(2026, 7, 26, 12, 0, 0, 0, time.UTC)
-	window := Window{Now: now}
-	floor := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
-
-	raw := append(hrFrame(floor.Add(-time.Second).Unix(), 80), hrFrame(floor.Unix(), 81)...)
-	raw = append(raw, hrFrame(now.Add(120*time.Second).Unix(), 82)...)
-	raw = append(raw, hrFrame(now.Add(121*time.Second).Unix(), 83)...)
-
-	batch, err := ParseBlobs(Catalog{}, map[string][]byte{health.TypeContinuousHR: raw}, window)
-	if err != nil {
-		t.Fatalf("parse blobs: %v", err)
-	}
-	rows := batch.Observations.HeartRate
-	if len(rows) != 4 {
-		t.Fatalf("HR rows = %d, want all four retained", len(rows))
-	}
-	for i, want := range []struct {
-		bpm     int
-		flagged bool
-	}{{80, true}, {81, false}, {82, false}, {83, true}} {
-		if rows[i].BPM != want.bpm || rows[i].OutOfRange != want.flagged {
-			t.Fatalf("row %d = %+v, want bpm %d flagged %v", i, rows[i], want.bpm, want.flagged)
-		}
-	}
-	result := batch.Types[health.TypeContinuousHR]
-	if result.Rows != 2 || result.Flagged != 2 || result.Dropped != 0 {
-		t.Fatalf("result = %+v, want 2 eligible, 2 flagged, none dropped", result)
-	}
-	if want := now.Add(120 * time.Second); result.ProcessedThrough == nil || !result.ProcessedThrough.Equal(want) {
-		t.Fatalf("through = %v, want %s", result.ProcessedThrough, want)
 	}
 }
 

@@ -144,7 +144,7 @@ var heartRateTable = sampleTable[health.HeartRateSample, intSampleValue]{
 	name: "heart_rate_samples",
 	normalize: func(r health.HeartRateSample) (health.HeartRateSample, error) {
 		const table = "heart_rate_samples"
-		if r.Source != health.TypeActivity && r.Source != health.TypeContinuousHR {
+		if r.Source != health.TypeActivity {
 			return r, invalidRow(table, "source %q invalid", r.Source)
 		}
 		if !r.OutOfRange && (r.BPM < health.MinBPM || r.BPM > health.MaxBPM) {

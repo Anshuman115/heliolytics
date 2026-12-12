@@ -17,7 +17,7 @@ const (
 	TypeSpO2Sleep     = "0x26"
 	TypeTemperature   = "0x2E"
 	TypeRespiration   = "0x38"
-	TypeContinuousHR  = "0x46"
+	TypeRecoveryHR    = "0x46"
 	TypeSleep         = "0x48"
 	TypeHRV           = "0x49"
 	TypeProbe         = "probe"
@@ -32,12 +32,12 @@ var PartKeyPattern = regexp.MustCompile(`^(0x[0-9A-F]{2}|ch[0-9a-f]{4}_[0-9a-f]{
 var (
 	ParsedTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
-		TypeSpO2Sleep, TypeTemperature, TypeRespiration, TypeContinuousHR, TypeSleep, TypeHRV,
+		TypeSpO2Sleep, TypeTemperature, TypeRespiration, TypeRecoveryHR, TypeSleep, TypeHRV,
 		TypeProbe,
 	}
 	MeasuredTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
-		TypeTemperature, TypeRespiration, TypeContinuousHR, TypeSleep, TypeHRV,
+		TypeTemperature, TypeRespiration, TypeRecoveryHR, TypeSleep, TypeHRV,
 	}
 	// KnownRawKeys are accepted keys with no parser. They are stored raw and
 	// reported raw_only without an unknown_part warning.
@@ -157,6 +157,15 @@ type ActivityRow struct {
 	HasDetail bool
 }
 
+// RecoveryHRBlock is one 0x46 block of bpm bytes after a workout, keyed by the
+// workout track id. It has no per-sample time.
+type RecoveryHRBlock struct {
+	TrackID    time.Time
+	Count      int
+	BPM        []byte
+	OutOfRange bool
+}
+
 type PAIScore struct {
 	DayKey    time.Time
 	SampledAt time.Time
@@ -175,6 +184,7 @@ type Observations struct {
 	Sleep       []SleepRow
 	Workouts    []ActivityRow
 	PAI         []PAIScore
+	RecoveryHR  []RecoveryHRBlock
 }
 
 type InstantInterval struct {

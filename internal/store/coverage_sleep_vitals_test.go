@@ -8,40 +8,6 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
-func TestSameInstantTwoHeartRateSourcesCoexist(t *testing.T) {
-	st := newTestStore(t)
-	ctx := context.Background()
-	at := time.Date(2026, 9, 24, 20, 0, 0, 0, time.UTC)
-	observedAt := at.Add(time.Hour)
-	seedSession(t, st, "hr-sources", at.Add(-time.Hour), observedAt)
-
-	write := func(source string, bpm int) {
-		mustTx(t, st, func(tx *Tx) error {
-			_, err := tx.writeHeartRate(ctx, []health.HeartRateSample{{At: at, Source: source, BPM: bpm}}, "hr-sources", observedAt)
-			return err
-		})
-	}
-	write("0x01", 60)
-	write("0x46", 120)
-
-	if n := countRows(t, st, "heart_rate_samples"); n != 2 {
-		t.Fatalf("rows = %d, want both sources at one instant", n)
-	}
-
-	days, err := st.ListHeartRateSamplesCompact(ctx, "2026-09-24", "2026-09-25")
-	if err != nil {
-		t.Fatalf("compact: %v", err)
-	}
-	if len(days) != 1 || len(days[0].Values) != 1 || days[0].Values[0] != 60 {
-		t.Fatalf("compact hr = %+v, want source 0x01 only", days)
-	}
-
-	write("0x46", 120)
-	if n := countRows(t, st, "heart_rate_samples"); n != 2 {
-		t.Fatalf("rows after retry = %d, want 2", n)
-	}
-}
-
 func TestTemperatureWearProxyUsesCanonicalHeartRate(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
@@ -58,12 +24,12 @@ func TestTemperatureWearProxyUsesCanonicalHeartRate(t *testing.T) {
 	}
 
 	mustTx(t, st, func(tx *Tx) error {
-		_, err := tx.writeHeartRate(ctx, []health.HeartRateSample{{At: at, Source: "0x46", BPM: 90}}, "wear-proxy", observedAt)
+		_, err := tx.writeHeartRate(ctx, []health.HeartRateSample{{At: at, Source: "0x01", BPM: 90, OutOfRange: true}}, "wear-proxy", observedAt)
 		return err
 	})
 	refreshWearProxy(t, st, at)
 	if got := temperatureWear(t, st, at); got {
-		t.Fatal("0x46 alone must not qualify as the wear proxy heart rate")
+		t.Fatal("a flagged heart rate must not qualify as the wear proxy")
 	}
 
 	mustTx(t, st, func(tx *Tx) error {

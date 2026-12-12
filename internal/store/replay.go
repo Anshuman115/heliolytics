@@ -31,7 +31,7 @@ var schemaRelations = []string{
 	"heart_rate_samples", "step_samples", "temperature_samples", "hrv_samples",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
-	"pai_scores", "daily_metrics", "coverage", "profile", "auth_nonces",
+	"pai_scores", "workout_recovery_hr", "daily_metrics", "coverage", "profile", "auth_nonces",
 	"canonical_day_keys",
 }
 

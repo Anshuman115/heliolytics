@@ -9,7 +9,7 @@ import (
 
 var fuzzCodes = []string{
 	health.TypeActivity, health.TypeWorkout, health.TypeWorkoutDetail, health.TypePAI, health.TypeStress, health.TypeSpO2,
-	health.TypeSpO2Sleep, health.TypeTemperature, health.TypeRespiration, health.TypeContinuousHR, health.TypeSleep, health.TypeHRV,
+	health.TypeSpO2Sleep, health.TypeTemperature, health.TypeRespiration, health.TypeRecoveryHR, health.TypeSleep, health.TypeHRV,
 }
 
 func fuzzWindow() Window {
