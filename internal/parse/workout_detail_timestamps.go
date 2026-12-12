@@ -1,49 +1,72 @@
 package parse
 
 import (
-	"bytes"
+	"encoding/binary"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
 )
-
-var workoutDetailHeader = []byte{1, 12, 'p', 's', 'm', 'h'}
-
-const workoutDetailTimestampSize = 6
-
-var workoutDetailHeaderSize = len(workoutDetailHeader) + workoutDetailTimestampSize
 
 type detailBlock struct {
 	off int
 	at  time.Time
 }
 
-func parseWorkoutDetailBlocks(raw []byte) ([]detailBlock, error) {
-	if !bytes.HasPrefix(raw, workoutDetailHeader) {
-		return nil, newError(ErrCodeInvalidFraming, health.TypeWorkoutDetail, 0,
-			"payload does not start with a detail block header")
+func workoutDetailPages(raw []byte, entry *catalogEntry) ([]detailBlock, error) {
+	parts, err := pages(health.TypeWorkoutDetail, raw, entry)
+	if err != nil {
+		return nil, err
 	}
-	var out []detailBlock
-	pos := 0
-	for {
-		if !bytes.HasPrefix(raw[pos:], workoutDetailHeader) {
-			return nil, newError(ErrCodeInvalidFraming, health.TypeWorkoutDetail, pos,
-				"unexpected detail block boundary")
+	var blocks []detailBlock
+	offset := 0
+	for _, part := range parts {
+		blocks, err = readDetailPage(part, offset, blocks)
+		if err != nil {
+			return nil, err
 		}
-		if len(raw)-pos < workoutDetailHeaderSize {
-			return nil, newError(ErrCodeInvalidFraming, health.TypeWorkoutDetail, pos,
-				"detail block header is truncated")
+		offset += len(part)
+	}
+	return blocks, nil
+}
+
+func readDetailPage(raw []byte, offset int, out []detailBlock) ([]detailBlock, error) {
+	minimum := [32]byte{1: 12, 4: 4, 5: 8, 8: 3, 9: 3}
+	for pos := 0; pos < len(raw); {
+		start := pos + offset
+		tag := raw[pos] & 31
+		pos++
+		if tag == 31 {
+			for pos < len(raw) && raw[pos]&128 != 0 {
+				pos++
+			}
+			pos++
 		}
-		millis := int64(0)
-		for index := range workoutDetailTimestampSize {
-			millis |= int64(raw[pos+len(workoutDetailHeader)+index]) << (8 * index)
+		if pos >= len(raw) {
+			return nil, newError(ErrCodeInvalidFraming, health.TypeWorkoutDetail, start, "missing detail length")
 		}
-		out = append(out, detailBlock{off: pos, at: time.UnixMilli(millis).UTC()})
-		next := bytes.Index(raw[pos+len(workoutDetailHeader):], workoutDetailHeader)
-		if next < 0 {
-			break
+		size := int(raw[pos])
+		pos++
+		if size >= 128 {
+			n := size & 127
+			if n == 0 || n > 3 || n > len(raw)-pos {
+				return nil, newError(ErrCodeInvalidFraming, health.TypeWorkoutDetail, start, "invalid detail length")
+			}
+			size = 0
+			for range n {
+				size = size<<8 | int(raw[pos])
+				pos++
+			}
 		}
-		pos += len(workoutDetailHeader) + next
+		if size < int(minimum[tag]) || size > len(raw)-pos {
+			return nil, newError(ErrCodeInvalidFraming, health.TypeWorkoutDetail, start, "invalid detail node size")
+		}
+		if tag == 1 {
+			millis := binary.LittleEndian.Uint64(raw[pos+4:])
+			if millis <= uint64(maxAnchorSec)*1000 {
+				out = append(out, detailBlock{off: start, at: time.UnixMilli(int64(millis)).UTC()})
+			}
+		}
+		pos += size
 	}
 	return out, nil
 }

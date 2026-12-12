@@ -18,6 +18,9 @@ type SessionMeta struct {
 	StartedAt  time.Time
 	EndedAt    time.Time
 	BatteryPct *int
+	// ReceivedAt is the server clock the upload was parsed with. Zero lets the
+	// database stamp the insert time; replay passes the stored value back.
+	ReceivedAt time.Time
 }
 
 // Normalized returns envelope instants at the precision used for observation
@@ -25,6 +28,7 @@ type SessionMeta struct {
 func (m SessionMeta) Normalized() SessionMeta {
 	m.StartedAt = normInstant(m.StartedAt)
 	m.EndedAt = normInstant(m.EndedAt)
+	m.ReceivedAt = normInstant(m.ReceivedAt)
 	return m
 }
 

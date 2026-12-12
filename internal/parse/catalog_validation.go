@@ -19,52 +19,31 @@ type headeredRecord struct {
 	nextRound *time.Time
 }
 
-type framing struct {
-	interior string
-	empty    string
+// frameSegment counts the complete records in one segment. A remainder that
+// does not fill a record is a truncated record, which fails the whole type.
+// No known type documents a padding byte, so none is exempt.
+func frameSegment(code, unit string, end, size, stride int) (int, error) {
+	if remainder := size % stride; remainder != 0 {
+		return 0, newError(ErrCodeInvalidFraming, code, end-remainder,
+			"%s ends with %d bytes that do not fill a %d-byte record", unit, remainder, stride)
+	}
+	return size / stride, nil
 }
 
-var (
-	minuteFraming   = framing{"interior segment ends with %d trailing bytes", "payload holds no complete %d-byte record"}
-	headeredFraming = framing{"interior round ends with %d trailing bytes", "round holds no complete %d-byte record"}
-)
-
-// frameSegment counts the complete records in one segment and its trailing
-// remainder. Only the last segment may end in a partial record.
-func frameSegment(code string, f framing, start, end, size, stride int, interior, haveRecords bool) (complete, trailing int, err error) {
-	complete = size / stride
-	remainder := size % stride
-	if remainder == 0 {
-		return complete, 0, nil
-	}
-	if interior {
-		return 0, 0, newError(ErrCodeInvalidFraming, code, end-remainder, f.interior, remainder)
-	}
-	if !haveRecords {
-		return 0, 0, newError(ErrCodeInvalidFraming, code, start, f.empty, stride)
-	}
-	return complete, remainder, nil
-}
-
-func minuteRecords(code string, raw []byte, entry *catalogEntry, stride int) ([]minuteRecord, int, error) {
+func minuteRecords(code string, raw []byte, entry *catalogEntry, stride int) ([]minuteRecord, error) {
 	anchors, err := minuteAnchors(code, raw, entry, stride)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	var out []minuteRecord
-	trailing := 0
 	for i, anchor := range anchors {
 		end := len(raw)
 		if i+1 < len(anchors) {
 			end = anchors[i+1].off
 		}
-		complete, remainder, err := frameSegment(code, minuteFraming, anchor.off, end, end-anchor.off, stride,
-			i+1 < len(anchors), len(out) > 0)
+		complete, err := frameSegment(code, "segment", end, end-anchor.off, stride)
 		if err != nil {
-			return nil, 0, err
-		}
-		if remainder != 0 {
-			trailing = remainder
+			return nil, err
 		}
 		for j := range complete {
 			out = append(out, minuteRecord{
@@ -73,7 +52,7 @@ func minuteRecords(code string, raw []byte, entry *catalogEntry, stride int) ([]
 			})
 		}
 	}
-	return out, trailing, nil
+	return out, nil
 }
 
 func minuteAnchors(code string, raw []byte, entry *catalogEntry, stride int) ([]roundAnchor, error) {
@@ -211,25 +190,17 @@ func pages(code string, raw []byte, entry *catalogEntry) ([][]byte, error) {
 	return out, nil
 }
 
-// headeredRecords frames every page on its own. pageSlices come from pages,
-// so a lead version byte is read at the start of each page, never mid-blob.
-func headeredRecords(code string, pageSlices [][]byte, entry *catalogEntry, stride int) ([]headeredRecord, int, error) {
+func headeredRecords(code string, pageSlices [][]byte, entry *catalogEntry, stride int) ([]headeredRecord, error) {
 	var out []headeredRecord
-	trailing := 0
 	start := 0
 	for i, page := range pageSlices {
 		end := start + len(page)
 		if page[0] != headeredRoundVersion {
-			return nil, 0, newError(ErrCodeUnsupportedVersion, code, start,
-				"round version is not 2")
+			return nil, newError(ErrCodeUnsupportedVersion, code, start, "round version is not 2")
 		}
-		complete, remainder, err := frameSegment(code, headeredFraming, start, end, len(page)-1, stride,
-			i+1 < len(pageSlices), len(out) > 0)
+		complete, err := frameSegment(code, "round", end, len(page)-1, stride)
 		if err != nil {
-			return nil, 0, err
-		}
-		if remainder != 0 {
-			trailing = remainder
+			return nil, err
 		}
 		var limit *time.Time
 		if entry != nil && i+1 < len(pageSlices) && i+1 < len(entry.RoundSegments) {
@@ -243,24 +214,17 @@ func headeredRecords(code string, pageSlices [][]byte, entry *catalogEntry, stri
 		}
 		start = end
 	}
-	return out, trailing, nil
+	return out, nil
 }
 
-func fixedRecords(code string, raw []byte, stride int) ([]int, int, error) {
-	complete := len(raw) / stride
-	remainder := len(raw) % stride
-	if remainder != 0 && complete == 0 {
-		return nil, 0, newError(ErrCodeInvalidFraming, code, 0,
-			"payload holds no complete %d-byte record", stride)
+func fixedRecords(code string, raw []byte, stride int) ([]int, error) {
+	complete, err := frameSegment(code, "payload", len(raw), len(raw), stride)
+	if err != nil {
+		return nil, err
 	}
 	out := make([]int, complete)
 	for i := range out {
 		out[i] = i * stride
 	}
-	return out, remainder, nil
-}
-
-func timezoneError(code string, offset int, value byte) error {
-	return newError(ErrCodeUnsupportedTimezone, code, offset,
-		"timezone byte %d is not the IST value 22", value)
+	return out, nil
 }

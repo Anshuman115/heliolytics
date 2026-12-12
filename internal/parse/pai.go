@@ -9,17 +9,18 @@ import (
 )
 
 const (
-	paiStride     = 102
-	paiMarker     = 0x05
-	paiEpochAt    = 1
-	paiTimezoneAt = 5
-	paiScoreAt    = 59
+	paiStride  = 102
+	paiMarker  = 0x05
+	paiEpochAt = 1
+	paiScoreAt = 59
 )
 
 // parsePAI decodes 102-byte records that start with the 0x05 marker. The score
-// is the float32 total at marker+59, never a byte read from the exponent.
+// is the float32 total at marker+59, never a byte read from the exponent. The
+// u32 at offsets 5 to 8 is not applied to the record time, and it never
+// refuses a record.
 func parsePAI(raw []byte, window Window) ([]health.PAIScore, TypeResult, error) {
-	offsets, trailing, err := fixedRecords(health.TypePAI, raw, paiStride)
+	offsets, err := fixedRecords(health.TypePAI, raw, paiStride)
 	if err != nil {
 		return nil, TypeResult{}, err
 	}
@@ -29,9 +30,6 @@ func parsePAI(raw []byte, window Window) ([]health.PAIScore, TypeResult, error) 
 		if raw[off] != paiMarker {
 			return nil, TypeResult{}, newError(ErrCodeInvalidFraming, health.TypePAI, off,
 				"record does not start with the 0x05 marker")
-		}
-		if raw[off+paiTimezoneAt] != istTimezoneQuarter {
-			return nil, TypeResult{}, timezoneError(health.TypePAI, off+paiTimezoneAt, raw[off+paiTimezoneAt])
 		}
 		epoch := int64(binary.LittleEndian.Uint32(raw[off+paiEpochAt:]))
 		score, ok := paiScore(raw[off : off+paiStride])
@@ -54,7 +52,7 @@ func parsePAI(raw []byte, window Window) ([]health.PAIScore, TypeResult, error) 
 		return a.SampledAt.Before(b.SampledAt)
 	})
 	through := latest(out, func(r health.PAIScore) time.Time { return r.SampledAt })
-	return out, newResult(len(raw), trailing, len(out), dropped, through), nil
+	return out, newResult(len(out), dropped, through), nil
 }
 
 func paiScore(record []byte) (int, bool) {

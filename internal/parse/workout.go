@@ -17,6 +17,9 @@ func parseWorkoutSummaries(raw []byte, window Window) ([]health.ActivityRow, Typ
 		return nil, TypeResult{}, newError(ErrCodeUnsupportedVersion, health.TypeWorkout, 0,
 			"payload carries no supported workout version marker")
 	}
+	if starts[0] != 0 && !bytes.Equal(raw[:starts[0]], []byte{0, 0x80}) {
+		return nil, TypeResult{}, newError(ErrCodeInvalidFraming, health.TypeWorkout, 0, "invalid workout prefix")
+	}
 	byStart := make(map[int64]health.ActivityRow, len(starts))
 	droppedRecords, droppedStats := 0, 0
 	firstStatsOffset := -1
@@ -24,6 +27,9 @@ func parseWorkoutSummaries(raw []byte, window Window) ([]health.ActivityRow, Typ
 		end := len(raw)
 		if i+1 < len(starts) {
 			end = starts[i+1]
+			if bytes.HasSuffix(raw[start:end], []byte{0, 0x80}) {
+				end -= 2
+			}
 		}
 		summary, statsDropped, err := decodeWorkoutSummary(raw[start:end], start)
 		if err != nil {
@@ -48,7 +54,7 @@ func parseWorkoutSummaries(raw []byte, window Window) ([]health.ActivityRow, Typ
 	}
 	out := sortedValues(byStart, func(a, b health.ActivityRow) bool { return a.StartedAt.Before(b.StartedAt) })
 	through := latest(out, func(r health.ActivityRow) time.Time { return r.EndedAt })
-	result := newResult(len(raw), 0, len(out), droppedRecords+droppedStats, through)
+	result := newResult(len(out), droppedRecords+droppedStats, through)
 	if droppedStats > 0 {
 		result.Warnings = append(result.Warnings, Warning{
 			Code: "workout_stat_out_of_range", ByteOffset: firstStatsOffset, Count: droppedStats,

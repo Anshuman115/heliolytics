@@ -10,10 +10,7 @@ import (
 )
 
 func catalogWindow() Window {
-	return Window{
-		StartedAt: time.Date(2026, 7, 26, 0, 0, 0, 0, time.UTC),
-		EndedAt:   time.Date(2026, 7, 26, 1, 0, 0, 0, time.UTC),
-	}
+	return Window{Now: time.Date(2026, 7, 26, 1, 0, 0, 0, time.UTC)}
 }
 
 func TestParseBlobsClassifiesRoundMetadataErrors(t *testing.T) {
@@ -67,10 +64,23 @@ func TestParseBlobsClassifiesRoundMetadataErrors(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parse catalog: %v", err)
 			}
-			_, err = ParseBlobs(catalog, map[string][]byte{test.code: make([]byte, test.rawLen)}, catalogWindow())
+			batch, err := ParseBlobs(catalog, map[string][]byte{test.code: make([]byte, test.rawLen)}, catalogWindow())
 			wantCode := test.wantCode
 			if wantCode == "" {
 				wantCode = ErrCodeInvalidCatalog
+			}
+			if wantCode == ErrCodeInvalidFraming || wantCode == ErrCodeUnsupportedVersion {
+				if err != nil {
+					t.Fatalf("error = %v, want the failure confined to the type", err)
+				}
+				result := batch.Types[test.code]
+				if result.Status != StatusRejected {
+					t.Fatalf("%s status = %q, want rejected", test.code, result.Status)
+				}
+				if len(result.Warnings) != 1 || result.Warnings[0].Reason != wantCode {
+					t.Fatalf("warnings = %v, want %s", result.Warnings, wantCode)
+				}
+				return
 			}
 			var parseErr *ParseError
 			if !errors.As(err, &parseErr) || parseErr.Code != wantCode {
@@ -83,13 +93,19 @@ func TestParseBlobsClassifiesRoundMetadataErrors(t *testing.T) {
 	}
 }
 
-func TestParseBlobsRejectsMissingRequiredRoundEntry(t *testing.T) {
+func TestParseBlobsRejectsATypeWithoutRoundEntry(t *testing.T) {
 	for _, code := range []string{health.TypeActivity, health.TypeStress, health.TypeTemperature} {
 		t.Run(code, func(t *testing.T) {
-			_, err := ParseBlobs(Catalog{}, map[string][]byte{code: make([]byte, 8)}, catalogWindow())
-			var parseErr *ParseError
-			if !errors.As(err, &parseErr) || parseErr.Code != ErrCodeMissingAnchor {
-				t.Fatalf("error = %v, want missing_anchor", err)
+			batch, err := ParseBlobs(Catalog{}, map[string][]byte{code: make([]byte, 8)}, catalogWindow())
+			if err != nil {
+				t.Fatalf("parse blobs: %v, want the failure confined to the type", err)
+			}
+			result := batch.Types[code]
+			if result.Status != StatusRejected {
+				t.Fatalf("%s status = %q, want rejected", code, result.Status)
+			}
+			if len(result.Warnings) != 1 || result.Warnings[0].Reason != ErrCodeMissingAnchor {
+				t.Fatalf("%s warnings = %v, want missing_anchor", code, result.Warnings)
 			}
 		})
 	}
@@ -146,27 +162,6 @@ func TestParseBlobsRejectsInvalidAnchorWithoutRows(t *testing.T) {
 	}
 }
 
-func TestParseBlobsRejectsInvalidWindow(t *testing.T) {
-	moment := time.Date(2026, 7, 26, 0, 0, 0, 0, time.UTC)
-	tests := []struct {
-		name   string
-		window Window
-	}{
-		{name: "zero start", window: Window{EndedAt: moment}},
-		{name: "zero end", window: Window{StartedAt: moment}},
-		{name: "end before start", window: Window{StartedAt: moment.Add(time.Hour), EndedAt: moment}},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			_, err := ParseBlobs(Catalog{}, map[string][]byte{}, test.window)
-			var parseErr *ParseError
-			if !errors.As(err, &parseErr) || parseErr.Code != ErrCodeInvalidWindow {
-				t.Fatalf("error = %v, want invalid_window", err)
-			}
-		})
-	}
-}
-
 func TestSameBytesWithAnotherCatalogDecodeToOtherTimes(t *testing.T) {
 	raw := make([]byte, 8)
 	raw[2], raw[3] = 4, 70
@@ -203,10 +198,16 @@ func TestMinuteTypeRejectsInteriorTrailingBytes(t *testing.T) {
 			{ByteOffset: 20, RoundStart: "2026-07-26T01:00:00"},
 		},
 	}}}
-	_, err := ParseBlobs(catalog, map[string][]byte{health.TypeActivity: raw}, catalogWindow())
-	var parseErr *ParseError
-	if !errors.As(err, &parseErr) || parseErr.Code != ErrCodeInvalidFraming {
-		t.Fatalf("error = %v, want invalid_framing", err)
+	batch, err := ParseBlobs(catalog, map[string][]byte{health.TypeActivity: raw}, catalogWindow())
+	if err != nil {
+		t.Fatalf("parse blobs: %v, want the failure confined to the type", err)
+	}
+	result := batch.Types[health.TypeActivity]
+	if result.Status != StatusRejected {
+		t.Fatalf("status = %q, want rejected", result.Status)
+	}
+	if len(result.Warnings) != 1 || result.Warnings[0].Reason != ErrCodeInvalidFraming {
+		t.Fatalf("warnings = %v, want invalid_framing", result.Warnings)
 	}
 }
 
@@ -221,7 +222,7 @@ func TestMinuteTypeRetainsCompleteFinalPrefix(t *testing.T) {
 		t.Fatalf("parse stress: %v", err)
 	}
 	result := batch.Types[health.TypeStress]
-	if len(batch.Observations.Stress) != 5 || result.TrailingBytes != 0 || result.Status != statusAccepted {
+	if len(batch.Observations.Stress) != 5 || result.Status != statusAccepted {
 		t.Fatalf("stress rows=%d result=%+v", len(batch.Observations.Stress), result)
 	}
 }

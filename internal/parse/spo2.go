@@ -33,7 +33,7 @@ func parseSpO2(raw []byte, catalog Catalog, window Window) ([]health.SpO2Sample,
 	if err != nil {
 		return nil, TypeResult{}, err
 	}
-	records, trailing, err := headeredRecords(health.TypeSpO2, pageSlices, entry, spo2Stride)
+	records, err := headeredRecords(health.TypeSpO2, pageSlices, entry, spo2Stride)
 	if err != nil {
 		return nil, TypeResult{}, err
 	}
@@ -57,7 +57,7 @@ func parseSpO2(raw []byte, catalog Catalog, window Window) ([]health.SpO2Sample,
 	}
 	out := sortedValues(byTime, func(a, b health.SpO2Sample) bool { return a.At.Before(b.At) })
 	through := latest(out, func(r health.SpO2Sample) time.Time { return r.At })
-	return out, newResult(len(raw), trailing, len(out), dropped, through), nil
+	return out, newResult(len(out), dropped, through), nil
 }
 
 // parseSpO2Sleep classifies 0x26 records. Every record stays raw: placeholders
@@ -68,7 +68,7 @@ func parseSpO2Sleep(raw []byte, catalog Catalog) (TypeResult, error) {
 	if err != nil {
 		return TypeResult{}, err
 	}
-	records, trailing, err := headeredRecords(health.TypeSpO2Sleep, pageSlices, entry, spo2SleepStride)
+	records, err := headeredRecords(health.TypeSpO2Sleep, pageSlices, entry, spo2SleepStride)
 	if err != nil {
 		return TypeResult{}, err
 	}
@@ -89,9 +89,8 @@ func parseSpO2Sleep(raw []byte, catalog Catalog) (TypeResult, error) {
 		}
 	}
 	result := TypeResult{
-		Status:        StatusRawOnly,
-		Dropped:       placeholders + unvalidated,
-		TrailingBytes: trailing,
+		Status:  StatusRawOnly,
+		Dropped: placeholders + unvalidated,
 	}
 	if placeholders > 0 {
 		result.Warnings = append(result.Warnings, Warning{

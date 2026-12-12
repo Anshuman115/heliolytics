@@ -1,6 +1,7 @@
 package parse
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -8,26 +9,20 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
+// Window is the plausibility rule for one parse. Now is the server clock at
+// the moment the upload is parsed.
 type Window struct {
-	StartedAt time.Time
-	EndedAt   time.Time
+	Now time.Time
 }
 
 const (
-	statusAccepted = "accepted"
-	StatusPartial  = "partial"
-	StatusRawOnly  = "raw_only"
-)
-
-const (
-	ErrCodeInvalidCatalog      = "invalid_catalog"
-	ErrCodeMissingAnchor       = "missing_anchor"
-	ErrCodeInvalidWindow       = "invalid_window"
-	ErrCodeInvalidFraming      = "invalid_framing"
-	ErrCodeUnsupportedVersion  = "unsupported_version"
-	ErrCodeUnsupportedTimezone = "unsupported_timezone"
-	ErrCodeCountOverflow       = "count_overflow"
-	ErrCodeMalformedProtobuf   = "malformed_protobuf"
+	ErrCodeInvalidCatalog     = "invalid_catalog"
+	ErrCodeMissingAnchor      = "missing_anchor"
+	ErrCodeInvalidWindow      = "invalid_window"
+	ErrCodeInvalidFraming     = "invalid_framing"
+	ErrCodeUnsupportedVersion = "unsupported_version"
+	ErrCodeCountOverflow      = "count_overflow"
+	ErrCodeMalformedProtobuf  = "malformed_protobuf"
 )
 
 type ParseError struct {
@@ -55,14 +50,23 @@ func newError(code, typeCode string, offset int, format string, args ...any) *Pa
 	}
 }
 
+// warningTypeRejected marks a type that failed structurally. Its Key and
+// Reason name the type and the failure code.
+const warningTypeRejected = "type_rejected"
+
 // Warnings must not carry raw bytes or device identity.
 type Warning struct {
 	Code       string
 	ByteOffset int
 	Count      int
+	Key        string
+	Reason     string
 }
 
 func (w Warning) String() string {
+	if w.Code == warningTypeRejected {
+		return fmt.Sprintf("%s key=%s reason=%s offset=%d", w.Code, w.Key, w.Reason, w.ByteOffset)
+	}
 	return fmt.Sprintf("%s offset=%d count=%d", w.Code, w.ByteOffset, w.Count)
 }
 
@@ -70,7 +74,6 @@ type TypeResult struct {
 	Status           string
 	Rows             int
 	Dropped          int
-	TrailingBytes    int
 	ProcessedThrough *time.Time
 	Warnings         []Warning
 }
@@ -81,17 +84,14 @@ type ParsedBatch struct {
 }
 
 func (w Window) validate() error {
-	if w.StartedAt.IsZero() || w.EndedAt.IsZero() {
-		return newError(ErrCodeInvalidWindow, "", 0, "session start and end are required")
-	}
-	if w.EndedAt.Before(w.StartedAt) {
-		return newError(ErrCodeInvalidWindow, "", 0, "session end is before its start")
+	if w.Now.IsZero() {
+		return newError(ErrCodeInvalidWindow, "", 0, "parse clock is required")
 	}
 	return nil
 }
 
-func (w Window) low() time.Time  { return w.StartedAt.Add(-measuredWindowSlack) }
-func (w Window) high() time.Time { return w.EndedAt.Add(measuredWindowTail) }
+func (w Window) low() time.Time  { return keptFloor() }
+func (w Window) high() time.Time { return w.Now.Add(futureGrace) }
 
 func (w Window) contains(at time.Time) bool {
 	return !at.Before(w.low()) && !at.After(w.high())
@@ -99,6 +99,13 @@ func (w Window) contains(at time.Time) bool {
 
 func (w Window) containsInterval(start, end time.Time) bool {
 	return !start.Before(w.low()) && !end.After(w.high())
+}
+
+// keepsMinute is the per-minute rule. A blank minute and anything before the
+// floor are dropped; a minute ahead of the parse clock is still kept. The
+// types that carry no parser yet share this rule through it.
+func keepsMinute(at time.Time, blank bool) bool {
+	return !blank && !at.Before(keptFloor())
 }
 
 func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (ParsedBatch, error) {
@@ -109,107 +116,165 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 		return ParsedBatch{}, err
 	}
 	out := ParsedBatch{Types: make(map[string]TypeResult, len(blobs))}
-
-	if raw := blobs[health.TypeActivity]; len(raw) > 0 {
-		hr, steps, result, err := parseActivity(raw, catalog, window)
-		if err != nil {
-			return ParsedBatch{}, err
-		}
-		out.Observations.HeartRate = hr
-		out.Observations.Steps = steps
-		out.Types[health.TypeActivity] = result
+	decoders := []struct {
+		code   string
+		decode func(raw []byte) error
+	}{
+		{health.TypeActivity, func(raw []byte) error {
+			hr, steps, result, err := parseActivity(raw, catalog, window)
+			if err != nil {
+				return err
+			}
+			out.Observations.HeartRate = hr
+			out.Observations.Steps = steps
+			out.Types[health.TypeActivity] = result
+			return nil
+		}},
+		{health.TypeWorkout, func(raw []byte) error {
+			workouts, result, err := parseWorkoutSummaries(raw, window)
+			if err != nil {
+				return err
+			}
+			out.Observations.Workouts = workouts
+			out.Types[health.TypeWorkout] = result
+			return nil
+		}},
+		{health.TypeWorkoutDetail, func(raw []byte) error {
+			blocks, err := workoutDetailPages(raw, findEntry(catalog, health.TypeWorkoutDetail))
+			if err != nil {
+				return err
+			}
+			out.Types[health.TypeWorkoutDetail] = attachWorkoutDetails(out.Observations.Workouts, blocks)
+			return nil
+		}},
+		{health.TypePAI, func(raw []byte) error {
+			pai, result, err := parsePAI(raw, window)
+			if err != nil {
+				return err
+			}
+			out.Observations.PAI = pai
+			out.Types[health.TypePAI] = result
+			return nil
+		}},
+		{health.TypeStress, func(raw []byte) error {
+			stress, result, err := parseStress(raw, catalog, window)
+			if err != nil {
+				return err
+			}
+			out.Observations.Stress = stress
+			out.Types[health.TypeStress] = result
+			return nil
+		}},
+		{health.TypeSpO2, func(raw []byte) error {
+			spo2, result, err := parseSpO2(raw, catalog, window)
+			if err != nil {
+				return err
+			}
+			out.Observations.SpO2 = spo2
+			out.Types[health.TypeSpO2] = result
+			return nil
+		}},
+		{health.TypeSpO2Sleep, func(raw []byte) error {
+			result, err := parseSpO2Sleep(raw, catalog)
+			if err != nil {
+				return err
+			}
+			out.Types[health.TypeSpO2Sleep] = result
+			return nil
+		}},
+		{health.TypeTemperature, func(raw []byte) error {
+			temperature, result, err := parseTemperature(raw, catalog, window)
+			if err != nil {
+				return err
+			}
+			out.Observations.Temperature = temperature
+			out.Types[health.TypeTemperature] = result
+			return nil
+		}},
+		{health.TypeRespiration, func(raw []byte) error {
+			respiration, result, err := parseScalarRecords(respirationSpec, raw, window)
+			if err != nil {
+				return err
+			}
+			out.Observations.Resp = respiration
+			out.Types[health.TypeRespiration] = result
+			return nil
+		}},
+		{health.TypeContinuousHR, func(raw []byte) error {
+			hr, result, err := parseContinuousHR(raw, window)
+			if err != nil {
+				return err
+			}
+			out.Observations.HeartRate = mergeHeartRate(out.Observations.HeartRate, hr)
+			out.Types[health.TypeContinuousHR] = result
+			return nil
+		}},
+		{health.TypeSleep, func(raw []byte) error {
+			sleep, result, err := parseSleep(raw, window)
+			if err != nil {
+				return err
+			}
+			out.Observations.Sleep = sleep
+			out.Types[health.TypeSleep] = result
+			return nil
+		}},
+		{health.TypeHRV, func(raw []byte) error {
+			hrv, result, err := parseScalarRecords(hrvSpec, raw, window)
+			if err != nil {
+				return err
+			}
+			out.Observations.HRV = hrv
+			out.Types[health.TypeHRV] = result
+			return nil
+		}},
 	}
-	if raw := blobs[health.TypeWorkout]; len(raw) > 0 {
-		workouts, result, err := parseWorkoutSummaries(raw, window)
-		if err != nil {
-			return ParsedBatch{}, err
+	for _, decoder := range decoders {
+		raw := blobs[decoder.code]
+		if len(raw) == 0 {
+			continue
 		}
-		out.Observations.Workouts = workouts
-		out.Types[health.TypeWorkout] = result
-	}
-	if raw := blobs[health.TypeWorkoutDetail]; len(raw) > 0 {
-		blocks, err := parseWorkoutDetailBlocks(raw)
-		if err != nil {
-			return ParsedBatch{}, err
+		err := decoder.decode(raw)
+		if err == nil {
+			continue
 		}
-		out.Types[health.TypeWorkoutDetail] = attachWorkoutDetails(out.Observations.Workouts, blocks)
-	}
-	if raw := blobs[health.TypePAI]; len(raw) > 0 {
-		pai, result, err := parsePAI(raw, window)
-		if err != nil {
-			return ParsedBatch{}, err
+		result, typeErr := typeFailure(decoder.code, err)
+		if typeErr != nil {
+			return ParsedBatch{}, typeErr
 		}
-		out.Observations.PAI = pai
-		out.Types[health.TypePAI] = result
-	}
-	if raw := blobs[health.TypeStress]; len(raw) > 0 {
-		stress, result, err := parseStress(raw, catalog, window)
-		if err != nil {
-			return ParsedBatch{}, err
-		}
-		out.Observations.Stress = stress
-		out.Types[health.TypeStress] = result
-	}
-	if raw := blobs[health.TypeSpO2]; len(raw) > 0 {
-		spo2, result, err := parseSpO2(raw, catalog, window)
-		if err != nil {
-			return ParsedBatch{}, err
-		}
-		out.Observations.SpO2 = spo2
-		out.Types[health.TypeSpO2] = result
-	}
-	if raw := blobs[health.TypeSpO2Sleep]; len(raw) > 0 {
-		result, err := parseSpO2Sleep(raw, catalog)
-		if err != nil {
-			return ParsedBatch{}, err
-		}
-		out.Types[health.TypeSpO2Sleep] = result
-	}
-	if raw := blobs[health.TypeTemperature]; len(raw) > 0 {
-		temperature, result, err := parseTemperature(raw, catalog, window)
-		if err != nil {
-			return ParsedBatch{}, err
-		}
-		out.Observations.Temperature = temperature
-		out.Types[health.TypeTemperature] = result
-	}
-	if raw := blobs[health.TypeRespiration]; len(raw) > 0 {
-		respiration, result, err := parseScalarRecords(respirationSpec, raw, window)
-		if err != nil {
-			return ParsedBatch{}, err
-		}
-		out.Observations.Resp = respiration
-		out.Types[health.TypeRespiration] = result
-	}
-	if raw := blobs[health.TypeContinuousHR]; len(raw) > 0 {
-		hr, result, err := parseContinuousHR(raw, window)
-		if err != nil {
-			return ParsedBatch{}, err
-		}
-		out.Observations.HeartRate = mergeHeartRate(out.Observations.HeartRate, hr)
-		out.Types[health.TypeContinuousHR] = result
-	}
-	if raw := blobs[health.TypeSleep]; len(raw) > 0 {
-		sleep, result, err := parseSleep(raw, window)
-		if err != nil {
-			return ParsedBatch{}, err
-		}
-		out.Observations.Sleep = sleep
-		out.Types[health.TypeSleep] = result
-	}
-	if raw := blobs[health.TypeHRV]; len(raw) > 0 {
-		hrv, result, err := parseScalarRecords(hrvSpec, raw, window)
-		if err != nil {
-			return ParsedBatch{}, err
-		}
-		out.Observations.HRV = hrv
-		out.Types[health.TypeHRV] = result
+		out.Types[decoder.code] = result
 	}
 	for code, result := range out.Types {
 		result.Warnings = sortWarnings(result.Warnings)
 		out.Types[code] = result
 	}
 	return out, nil
+}
+
+// typeFailure turns a decoder error into the result of that one type. A
+// structural failure rejects the type and leaves no rows for it. A version the
+// parser does not know is a sound but unsupported layout, so the type stays raw.
+// Any other error, such as an invalid catalog, fails the whole request and is
+// returned.
+func typeFailure(code string, err error) (TypeResult, error) {
+	var parseErr *ParseError
+	if !errors.As(err, &parseErr) {
+		return TypeResult{}, err
+	}
+	switch parseErr.Code {
+	case ErrCodeInvalidFraming, ErrCodeCountOverflow, ErrCodeMalformedProtobuf, ErrCodeMissingAnchor:
+		return TypeResult{
+			Status: StatusRejected,
+			Warnings: []Warning{{
+				Code: warningTypeRejected, Key: code, Reason: parseErr.Code, ByteOffset: parseErr.ByteOffset,
+			}},
+		}, nil
+	case ErrCodeUnsupportedVersion:
+		return TypeResult{
+			Status:   StatusRawOnly,
+			Warnings: []Warning{{Code: parseErr.Code, ByteOffset: parseErr.ByteOffset}},
+		}, nil
+	}
+	return TypeResult{}, err
 }
 
 func sortWarnings(w []Warning) []Warning {

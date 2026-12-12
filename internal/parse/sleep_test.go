@@ -15,10 +15,7 @@ const (
 )
 
 func sleepWindow() Window {
-	return Window{
-		StartedAt: time.Date(2026, 6, 22, 17, 7, 40, 0, time.UTC),
-		EndedAt:   time.Date(2026, 6, 22, 17, 8, 11, 0, time.UTC),
-	}
+	return Window{Now: time.Date(2026, 6, 22, 17, 8, 11, 0, time.UTC)}
 }
 
 func sleepRecord(write, midnight int64, startMinute, endMinute int) []byte {
@@ -251,10 +248,7 @@ func TestNapInclusiveEndBecomesExclusive(t *testing.T) {
 func TestSleepWriteDayRegression(t *testing.T) {
 	midnight := time.Date(2026, 9, 24, 18, 30, 0, 0, time.UTC) // September 25 IST midnight
 	write := time.Date(2026, 9, 25, 21, 39, 0, 0, time.UTC)    // September 26 03:09 IST
-	window := Window{
-		StartedAt: time.Date(2026, 9, 25, 0, 32, 0, 0, time.UTC),
-		EndedAt:   time.Date(2026, 9, 25, 0, 33, 0, 0, time.UTC),
-	}
+	window := Window{Now: time.Date(2026, 9, 25, 0, 33, 0, 0, time.UTC)}
 	// Header minutes count from 24 hours before the midnight field, so a 01:29
 	// IST start is 1440+89.
 	record := sleepRecord(write.Unix(), midnight.Unix(), 1440+89, 1440+361)

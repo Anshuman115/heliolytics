@@ -29,7 +29,7 @@
       "sha256": "efeb79d7e71d9772171d0044e286bdb832e49f71149535afa2b877cdb262e18d",
       "offsets": [0],
       "description": "0x25 round whose version byte is 3",
-      "expected": { "error": "unsupported_version" }
+      "expected": { "rows": 0, "status": "raw_only", "warning": "unsupported_version offset=0 count=0" }
     },
     {
       "name": "normal-trailing-fragment.bin",
@@ -37,7 +37,7 @@
       "sha256": "fb599ee10adacc0d256664796e96cb482cb6712e80869e758198bd334458b004",
       "offsets": [0, 66],
       "description": "two valid 0x25 rounds followed by three bytes that do not form a record",
-      "expected": { "rows": 2, "trailing_bytes": 3, "status": "partial", "warning": "trailing_fragment offset=132 count=3" }
+      "expected": { "rows": 0, "status": "rejected", "warning": "type_rejected key=0x25 reason=invalid_framing offset=132" }
     }
   ],
   "hex_cases": [
@@ -84,23 +84,23 @@
     {
       "name": "headerless-65",
       "hex": "a007396a62000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-      "expected": { "error": "unsupported_version", "note": "the first byte is an epoch byte, so the round version check fails" }
+      "expected": { "rows": 0, "status": "raw_only", "warning": "unsupported_version offset=0 count=0", "note": "the first byte is an epoch byte, so the round version check fails" }
     },
     {
       "name": "incomplete-first-record",
       "hex": "02a007396a6200000000000000000000",
-      "expected": { "error": "invalid_framing" }
+      "expected": { "rows": 0, "status": "rejected", "warning": "type_rejected key=0x25 reason=invalid_framing offset=1" }
     },
     {
       "name": "truncated-final-round",
       "hex": "02a007396a6200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002dc07396ae200000000000000000000000000000000000000000000000000",
       "offsets": [0, 66],
-      "expected": { "rows": 1, "trailing_bytes": 30, "status": "partial", "warning": "trailing_fragment offset=67 count=30" }
+      "expected": { "rows": 0, "status": "rejected", "warning": "type_rejected key=0x25 reason=invalid_framing offset=67" }
     },
     {
       "name": "sleep-wrong-version",
       "hex": "03a007396a6440646464646464636363636363000000000000400000000000",
-      "expected": { "error": "unsupported_version" }
+      "expected": { "rows": 0, "status": "raw_only", "warning": "unsupported_version offset=0 count=0" }
     },
     {
       "name": "sleep-non-placeholder",

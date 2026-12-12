@@ -275,7 +275,7 @@ func writeIngestError(w http.ResponseWriter, err error) {
 func parseFailure(parseErr *parse.ParseError) *middleware.Error {
 	code := middleware.CodeInvalidType
 	switch parseErr.Code {
-	case parse.ErrCodeInvalidCatalog, parse.ErrCodeMissingAnchor:
+	case parse.ErrCodeInvalidCatalog:
 		code = middleware.CodeInvalidCatalog
 	case parse.ErrCodeInvalidWindow:
 		code = middleware.CodeInvalidSession

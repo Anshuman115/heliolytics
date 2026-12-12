@@ -78,10 +78,7 @@ func loadFixtureSession(t testing.TB) fixtureSession {
 func loadFixtureWindow(t testing.TB) Window {
 	t.Helper()
 	session := loadFixtureSession(t)
-	return Window{
-		StartedAt: mustParseFixtureTime(t, session.StartedAt),
-		EndedAt:   mustParseFixtureTime(t, session.EndedAt),
-	}
+	return Window{Now: mustParseFixtureTime(t, session.EndedAt)}
 }
 
 func loadFixtureCatalog(t testing.TB) Catalog {
@@ -100,7 +97,6 @@ type expectedType struct {
 	Status           string   `json:"status"`
 	Rows             int      `json:"rows"`
 	Dropped          int      `json:"dropped"`
-	TrailingBytes    int      `json:"trailingBytes"`
 	ProcessedThrough *string  `json:"processedThrough"`
 	Warnings         []string `json:"warnings"`
 }

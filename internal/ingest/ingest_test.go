@@ -3,6 +3,7 @@ package ingest
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/parse"
 	"github.com/Anshuman115/heliolytics/internal/store"
 	"github.com/Anshuman115/heliolytics/internal/testutil"
@@ -151,38 +153,59 @@ func TestRunRejectsCatalogForAnotherSession(t *testing.T) {
 	}
 }
 
-func TestRunRejectsBadFramingAtomically(t *testing.T) {
+func TestRunRejectsOnlyTheFailingType(t *testing.T) {
 	st := openStore(t)
 	fixture := loadFixture(t)
+	at := time.Date(2026, 6, 22, 15, 0, 0, 0, time.UTC)
 
-	catalog := []byte(`{"sessionId":"fixture-dumpp-2026-06-22",` +
-		`"chunked":[{"code":"0x01","status":"ok","roundStart":"2026-06-21T11:16:00.000"}],` +
-		`"unsolicited":[]}`)
+	respiration := make([]byte, 8)
+	binary.LittleEndian.PutUint32(respiration, uint32(at.Unix()))
+	respiration[4], respiration[5] = 22, 15
+
+	result, err := Run(context.Background(), st, fixture.meta, []byte(`{"chunked":[]}`),
+		map[string][]byte{
+			health.TypeRespiration: respiration,
+			health.TypeHRV:         {0x01, 0x02, 0x03},
+		})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if result.Complete {
+		t.Fatalf("complete = true with a rejected type: %+v", result.Types)
+	}
+	if got := result.Types[health.TypeRespiration]; got.Status != "accepted" || got.Rows != 1 {
+		t.Fatalf("0x38 = %+v, want one accepted row", got)
+	}
+	const warning = "type_rejected key=0x49 reason=invalid_framing offset=0"
+	rejected := result.Types[health.TypeHRV]
+	if rejected.Status != "partial" || rejected.Rows != 0 || rejected.Dropped != 0 {
+		t.Fatalf("0x49 = %+v, want partial with no rows", rejected)
+	}
+	if len(rejected.Warnings) != 1 || rejected.Warnings[0] != warning {
+		t.Fatalf("0x49 warnings = %v, want %q", rejected.Warnings, warning)
+	}
+	if len(result.Warnings) != 1 || result.Warnings[0] != warning {
+		t.Fatalf("result warnings = %v, want %q", result.Warnings, warning)
+	}
+}
+
+func TestRunRejectsARepeatedCatalogCode(t *testing.T) {
+	st := openStore(t)
+	fixture := loadFixture(t)
+	catalog := []byte(`{"chunked":[{"code":"0x38"},{"code":"0x38"}]}`)
 
 	_, err := Run(context.Background(), st, fixture.meta, catalog,
-		map[string][]byte{"0x01": {0x00, 0x00, 0x00, 0x00}})
+		map[string][]byte{health.TypeRespiration: make([]byte, 8)})
 	var parseErr *parse.ParseError
-	if !errors.As(err, &parseErr) {
-		t.Fatalf("error = %v, want a parse error", err)
+	if !errors.As(err, &parseErr) || parseErr.Code != parse.ErrCodeInvalidCatalog {
+		t.Fatalf("error = %v, want invalid_catalog", err)
 	}
-	if parseErr.Code != parse.ErrCodeInvalidFraming || parseErr.TypeCode != "0x01" {
-		t.Fatalf("error = %v, want invalid_framing for 0x01", err)
-	}
-
 	coverage, err := st.GetCoverage(context.Background())
 	if err != nil {
 		t.Fatalf("coverage: %v", err)
 	}
 	if coverage.LastIngestAt != nil || coverage.HasData {
-		t.Fatalf("a rejected upload must not record a session: %+v", coverage)
-	}
-
-	result, err := Run(context.Background(), st, fixture.meta, fixture.catalog, fixture.blobs)
-	if err != nil {
-		t.Fatalf("valid upload after a rejected one: %v", err)
-	}
-	if got := result.Types["0x01"]; got.Status != "accepted" || got.Rows != 4218 {
-		t.Fatalf("0x01 = %+v, want the full accepted fixture", got)
+		t.Fatalf("a repeated catalog code stored a session: %+v", coverage)
 	}
 }
 

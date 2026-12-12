@@ -41,7 +41,7 @@ The handler does not read the catalog. `parse.ParseCatalog` checks it inside the
 6. If a canonical value changed, run the rollups. They refresh the temperature wear proxy, replace the auto activities in the changed intervals, and write the daily, load and readiness values.
 7. Read the per-type `dataThrough`, commit, and send the result.
 
-Any error rolls the transaction back. A rejected upload leaves no session, no raw bytes, no samples, no coverage and no daily row. The consumed authentication nonce stays, because the guard consumed it before the handler ran.
+Any error rolls the transaction back. A bad catalog or a missing parse clock refuses the whole upload: it leaves no session, no raw bytes, no samples, no coverage and no daily row. A structural failure inside one type (`invalid_framing`, `count_overflow`, `malformed_protobuf`, `missing_anchor`) fails only that type. The type leaves no decoded rows, even when a complete prefix came before the failure, and its coverage does not advance. The upload still stores every other type, and the failed type's bytes stay in `raw_blobs`. A record that stops short of its length is a structural failure: no type documents a padding byte, so no tail is ignored. A version byte or marker that the parser does not know is not a failure. That type stays raw, with status `raw_only`. The consumed authentication nonce stays in both cases, because the guard consumed it before the handler ran.
 
 An exact retry of a stored session is legal, and the server processes it again. The same `sessionId` with different bytes, catalog, timestamps, battery, device or type set gets 409 `session_conflict`, and the stored state does not change. The phone does not refetch the types after a 409. It reports the failure, and the next user sync fetches a new session.
 
@@ -90,13 +90,28 @@ Minute pages use `headerTime` (RFC3339) first, falling back to `roundStart` (off
 - Each offset is inside the payload and aligned to the record size of the type.
 - A page's signed `tzQuarterHours` is metadata, not an adjustment to its timestamp.
 
-A minute type without an anchor fails with `missing_anchor`, which the API returns as 422 `invalid_catalog`. The parser has no fallback anchor.
+A minute type without an anchor fails with `missing_anchor`, and the other types in the upload still parse. The parser has no fallback anchor.
 
 A record timestamp is an absolute epoch inside the record, or a count of minutes after the anchor. Day keys use IST. A sleep row carries the IST day of the sleep midnight field in the device record.
 
+The `0x38` and `0x49` parsers read a signed quarter-hour timezone byte, and `0x0D` carries a u32 at offsets 5 to 8. Neither value is added to the record time or used to refuse a record, and neither is stored yet.
+
+## Plausibility
+
+The parse clock is the server time when the upload is parsed. The server stores it as `sync_sessions.received_at`, and `cmd/rebuild` replays each session with its own stored value, so a replay keeps the same records. Two rules decide which records a type keeps:
+
+- The per-minute types (`0x01`, and `0x58` when its parser lands) drop a blank record and anything before 2024-01-01T00:00:00Z, and they have no upper bound. `0x01` also ends its payload at the first blank minute dated after the parse clock and drops everything after it. A blank `0x01` minute is eight `0xff` bytes; a blank `0x58` minute has version byte `0xff`.
+- Every other type, including workout summaries and sleep sessions, keeps only 2024-01-01T00:00:00Z to the parse clock plus 120 seconds, inclusive at both ends.
+
+The session start and end no longer decide what is kept. `dropped` in the type result counts both a record outside the plausibility rule and a value outside its domain in `internal/health`.
+
 ## Results
 
-The response has `sessionId`, `complete`, `types` and `warnings`. Each entry in `types` has `status`, `rows`, `dropped`, `trailingBytes`, `warnings` and `dataThrough`. `status` is `accepted`, `partial` or `raw_only`. `complete` is false only when a type reports `partial`; `raw_only` never makes it false. Every submitted key appears in `types`, including a key with no parser. The top-level `warnings` lists `unknown_part <key>` for each well-formed key outside `health.KnownRawKeys`; a known key without a parser gets no warning. Type warnings stay in the type entry; the top-level list carries no raw bytes and no device identity.
+The response has `sessionId`, `complete`, `types` and `warnings`. Each entry in `types` has `status`, `rows`, `dropped`, `trailingBytes`, `warnings` and `dataThrough`. `status` is `accepted`, `partial` or `raw_only`; the wire has no other status. `trailingBytes` is always 0.
+
+A type that failed structurally answers `partial` with `rows` 0 and `dropped` 0, and `complete` is false. It carries one warning, `type_rejected key=<code> reason=<failure code> offset=<byte offset>`, for example `type_rejected key=0x49 reason=invalid_framing offset=9`. The top-level `warnings` list repeats each of these warnings, sorted. The offset is the start of the first record that failed. A session with a failed type still answers 200, and an identical retry returns the same result. A catalog that does not validate still fails the whole request with 422 `invalid_catalog`.
+
+Every submitted key appears in `types`. Unknown well-formed keys also produce `unknown_part <key>` in the top-level warnings. Known raw-only keys do not.
 
 `dataThrough` is the latest canonical row of that type that this session owns after the writes. It is null for `0x26`, for a `raw_only` key with no canonical row, and for a type whose rows this session does not own. It is never the parser's own `ProcessedThrough` value.
 

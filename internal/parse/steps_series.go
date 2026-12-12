@@ -6,11 +6,11 @@ const stepsMissing = 0xFF
 
 // stepRows emits one row per 0x01 minute with a real step reading. The wire
 // value 0xff means the strap recorded nothing; a known zero is a real row.
-func stepRows(records []activityRecord, window Window) ([]health.StepSample, int) {
+func stepRows(records []activityRecord) ([]health.StepSample, int) {
 	byMinute := make(map[int64]health.StepSample, len(records))
 	dropped := 0
 	for _, record := range records {
-		if !window.contains(record.at) || record.steps == stepsMissing {
+		if !keepsMinute(record.at, record.blank) || record.steps == stepsMissing {
 			dropped++
 			continue
 		}

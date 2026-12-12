@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,12 +15,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/auth"
 	"github.com/Anshuman115/heliolytics/internal/ingest"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/parse"
 	"github.com/Anshuman115/heliolytics/internal/store"
+	"github.com/jackc/pgx/v5"
 )
 
 const testBoundary = "helio-test"
@@ -621,8 +624,6 @@ func TestIngestServiceErrorMapping(t *testing.T) {
 		{"session conflict", store.ErrSessionConflict, http.StatusConflict, "session_conflict"},
 		{"invalid catalog", &parse.ParseError{Code: parse.ErrCodeInvalidCatalog},
 			http.StatusUnprocessableEntity, "invalid_catalog"},
-		{"missing anchor", &parse.ParseError{Code: parse.ErrCodeMissingAnchor},
-			http.StatusUnprocessableEntity, "invalid_catalog"},
 		{"invalid window", &parse.ParseError{Code: parse.ErrCodeInvalidWindow},
 			http.StatusUnprocessableEntity, "invalid_session"},
 		{"invalid framing", &parse.ParseError{Code: parse.ErrCodeInvalidFraming, TypeCode: "0x01"},
@@ -668,4 +669,88 @@ func TestIngestOversizeIs413(t *testing.T) {
 	if ingest.calls != 0 || nonces.consumeCount() != 0 {
 		t.Fatal("oversize request reached the service or the nonce")
 	}
+}
+
+func TestIngestRejectedTypeReturns200AndKeepsRawBlobs(t *testing.T) {
+	st := testStore(t)
+	keys := testKeys()
+	run := func(ctx context.Context, meta store.SessionMeta, catalog []byte,
+		blobs map[string][]byte) (ingest.Result, error) {
+		return ingest.Run(ctx, st, meta, catalog, blobs)
+	}
+	mux := newMux(st, testConfig(keys), run, (&stubProfile{}).update, newFakeNonces())
+
+	at := time.Date(2026, 10, 1, 0, 30, 0, 0, time.UTC)
+	respiration := make([]byte, 8)
+	binary.LittleEndian.PutUint32(respiration, uint32(at.Unix()))
+	respiration[4], respiration[5] = 22, 15
+
+	body, contentType := buildUpload(t, []part{
+		{name: "session", filename: "session.json", body: validSessionJSON},
+		{name: "catalog", filename: "catalog.json", body: validCatalogJSON},
+		{name: "0x38_raw.bin", filename: "0x38_raw.bin", body: string(respiration)},
+		{name: "0x49_raw.bin", filename: "0x49_raw.bin", body: "\x01\x02\x03"},
+	})
+	recorder := postIngest(t, mux, keys, body, contentType)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %s, want 200", recorder.Code, recorder.Body.String())
+	}
+
+	var response struct {
+		Complete bool     `json:"complete"`
+		Warnings []string `json:"warnings"`
+		Types    map[string]struct {
+			Status   string   `json:"status"`
+			Rows     int      `json:"rows"`
+			Dropped  *int     `json:"dropped"`
+			Warnings []string `json:"warnings"`
+		} `json:"types"`
+	}
+	decodeJSON(t, recorder, &response)
+	if response.Complete {
+		t.Fatalf("complete = true with a rejected type: %s", recorder.Body.String())
+	}
+	if got := response.Types["0x38"]; got.Status != "accepted" || got.Rows != 1 {
+		t.Fatalf("0x38 = %+v, want one accepted row", got)
+	}
+	const warning = "type_rejected key=0x49 reason=invalid_framing offset=0"
+	rejected := response.Types["0x49"]
+	if rejected.Status != "partial" || rejected.Rows != 0 || rejected.Dropped == nil || *rejected.Dropped != 0 {
+		t.Fatalf("0x49 = %+v, want partial with a numeric dropped of 0", rejected)
+	}
+	if len(rejected.Warnings) != 1 || rejected.Warnings[0] != warning {
+		t.Fatalf("0x49 warnings = %v, want %q", rejected.Warnings, warning)
+	}
+	if len(response.Warnings) != 1 || response.Warnings[0] != warning {
+		t.Fatalf("response warnings = %v, want %q", response.Warnings, warning)
+	}
+	for code, got := range response.Types {
+		if got.Status != "accepted" && got.Status != "partial" && got.Status != "raw_only" {
+			t.Fatalf("%s status = %q, want one of the three wire statuses", code, got.Status)
+		}
+	}
+	for _, code := range []string{"0x38", "0x49"} {
+		if count := countRawBlobs(t, st, code); count != 1 {
+			t.Fatalf("raw_blobs %s = %d, want the submitted part stored", code, count)
+		}
+	}
+}
+
+func countRawBlobs(t *testing.T, st *store.Store, code string) int {
+	t.Helper()
+	dsn, ok := testDSNs.Load(st)
+	if !ok {
+		t.Fatal("countRawBlobs: store was not opened by testStore")
+	}
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, dsn.(string))
+	if err != nil {
+		t.Fatalf("countRawBlobs connect: %v", err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	var total int
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM raw_blobs WHERE type_code = $1`, code).Scan(&total); err != nil {
+		t.Fatalf("countRawBlobs: %v", err)
+	}
+	return total
 }

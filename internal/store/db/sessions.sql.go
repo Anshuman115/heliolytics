@@ -33,14 +33,15 @@ func (q *Queries) GetSessionEnvelope(ctx context.Context, sessionID string) (Syn
 }
 
 const insertSession = `-- name: InsertSession :exec
-INSERT INTO sync_sessions (session_id, device_mac, started_at, ended_at, battery_pct, catalog)
+INSERT INTO sync_sessions (session_id, device_mac, started_at, ended_at, battery_pct, catalog, received_at)
 VALUES (
   $1,
   $2,
   $3,
   $4,
   $5,
-  $6
+  $6,
+  COALESCE($7::timestamptz, clock_timestamp())
 )
 `
 
@@ -51,6 +52,7 @@ type InsertSessionParams struct {
 	EndedAt    pgtype.Timestamptz `json:"ended_at"`
 	BatteryPct pgtype.Int2        `json:"battery_pct"`
 	Catalog    []byte             `json:"catalog"`
+	ReceivedAt pgtype.Timestamptz `json:"received_at"`
 }
 
 func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) error {
@@ -61,6 +63,7 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 		arg.EndedAt,
 		arg.BatteryPct,
 		arg.Catalog,
+		arg.ReceivedAt,
 	)
 	return err
 }
@@ -77,29 +80,20 @@ func (q *Queries) LastSessionReceivedAt(ctx context.Context) (pgtype.Timestamptz
 }
 
 const listSessionsByIDs = `-- name: ListSessionsByIDs :many
-SELECT session_id, device_mac, started_at, ended_at, battery_pct, catalog
+SELECT session_id, device_mac, started_at, ended_at, battery_pct, catalog, received_at
 FROM sync_sessions
 WHERE session_id = ANY($1::text[])
 `
 
-type ListSessionsByIDsRow struct {
-	SessionID  string             `json:"session_id"`
-	DeviceMac  string             `json:"device_mac"`
-	StartedAt  pgtype.Timestamptz `json:"started_at"`
-	EndedAt    pgtype.Timestamptz `json:"ended_at"`
-	BatteryPct pgtype.Int2        `json:"battery_pct"`
-	Catalog    []byte             `json:"catalog"`
-}
-
-func (q *Queries) ListSessionsByIDs(ctx context.Context, ids []string) ([]ListSessionsByIDsRow, error) {
+func (q *Queries) ListSessionsByIDs(ctx context.Context, ids []string) ([]SyncSession, error) {
 	rows, err := q.db.Query(ctx, listSessionsByIDs, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListSessionsByIDsRow{}
+	items := []SyncSession{}
 	for rows.Next() {
-		var i ListSessionsByIDsRow
+		var i SyncSession
 		if err := rows.Scan(
 			&i.SessionID,
 			&i.DeviceMac,
@@ -107,6 +101,7 @@ func (q *Queries) ListSessionsByIDs(ctx context.Context, ids []string) ([]ListSe
 			&i.EndedAt,
 			&i.BatteryPct,
 			&i.Catalog,
+			&i.ReceivedAt,
 		); err != nil {
 			return nil, err
 		}

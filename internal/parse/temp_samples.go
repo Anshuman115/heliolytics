@@ -12,7 +12,7 @@ const temperatureStride = 8
 // parseTemperature decodes the signed int16 hundredths field at record+2 and
 // keeps the raw precision. The surrounding padding bytes are not a wear flag.
 func parseTemperature(raw []byte, catalog Catalog, window Window) ([]health.TemperatureSample, TypeResult, error) {
-	records, trailing, err := minuteRecords(health.TypeTemperature, raw,
+	records, err := minuteRecords(health.TypeTemperature, raw,
 		findEntry(catalog, health.TypeTemperature), temperatureStride)
 	if err != nil {
 		return nil, TypeResult{}, err
@@ -29,5 +29,5 @@ func parseTemperature(raw []byte, catalog Catalog, window Window) ([]health.Temp
 	}
 	out := sortedValues(byTime, func(a, b health.TemperatureSample) bool { return a.At.Before(b.At) })
 	through := latest(out, func(r health.TemperatureSample) time.Time { return r.At })
-	return out, newResult(len(raw), trailing, len(out), dropped, through), nil
+	return out, newResult(len(out), dropped, through), nil
 }

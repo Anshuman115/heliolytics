@@ -67,9 +67,6 @@ func readLengthDelimited(buf []byte, off int) ([]byte, int, error) {
 	return buf[next:end], end, nil
 }
 
-// readMessage decodes one message into its fields. Trailing zero and 0x80 bytes
-// after the last field are tolerated because workout records are concatenated
-// with a two-byte separator.
 func readMessage(buf []byte, depth int, budget *protoBudget) (*protoMessage, error) {
 	if depth > protoMaxDepth {
 		return nil, fmt.Errorf("message nesting exceeds %d levels", protoMaxDepth)
@@ -84,7 +81,7 @@ func readMessage(buf []byte, depth int, budget *protoBudget) (*protoMessage, err
 		field := int(tag >> 3)
 		wire := int(tag & 7)
 		if field == 0 {
-			if protoPadding(buf[offset:]) {
+			if depth == 0 && buf[offset] == 0 && offset+1 == len(buf) {
 				break
 			}
 			return nil, fmt.Errorf("field number 0 at offset %d", offset)
@@ -123,15 +120,6 @@ func readMessage(buf []byte, depth int, budget *protoBudget) (*protoMessage, err
 		}
 	}
 	return message, nil
-}
-
-func protoPadding(buf []byte) bool {
-	for _, value := range buf {
-		if value != 0x00 && value != 0x80 {
-			return false
-		}
-	}
-	return true
 }
 
 func subMessage(parent *protoMessage, field, depth int, budget *protoBudget) (*protoMessage, error) {

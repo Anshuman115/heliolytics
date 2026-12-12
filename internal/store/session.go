@@ -44,7 +44,12 @@ func (t *Tx) writeSession(ctx context.Context, meta SessionMeta,
 		return false, err
 	}
 
+	var receivedAt pgtype.Timestamptz
+	if !meta.ReceivedAt.IsZero() {
+		receivedAt = tsAt(meta.ReceivedAt)
+	}
 	if err := q.InsertSession(ctx, db.InsertSessionParams{
+		ReceivedAt: receivedAt,
 		SessionID:  meta.ID,
 		DeviceMac:  meta.DeviceMAC,
 		StartedAt:  tsAt(meta.StartedAt),

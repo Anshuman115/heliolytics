@@ -54,7 +54,7 @@ func TestHeartRateSourceCollisionKeepsBothRows(t *testing.T) {
 	batch, err := ParseBlobs(catalog, map[string][]byte{
 		health.TypeActivity:     activityMinute(5, 60),
 		health.TypeContinuousHR: frame,
-	}, Window{StartedAt: at.Add(-30 * time.Minute), EndedAt: at})
+	}, Window{Now: at})
 	if err != nil {
 		t.Fatalf("parse blobs: %v", err)
 	}

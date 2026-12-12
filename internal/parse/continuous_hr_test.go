@@ -18,7 +18,7 @@ func hrFrame(epoch int64, samples ...byte) []byte {
 }
 
 func hrWindow(center time.Time) Window {
-	return Window{StartedAt: center.Add(-time.Hour), EndedAt: center.Add(time.Hour)}
+	return Window{Now: center.Add(time.Hour)}
 }
 
 func TestParseContinuousHRRealFixture(t *testing.T) {

@@ -5,19 +5,20 @@ import (
 	"time"
 )
 
-func newResult(rawLen, trailing, rows, dropped int, through *time.Time) TypeResult {
-	result := TypeResult{
+const (
+	statusAccepted = "accepted"
+	StatusPartial  = "partial"
+	StatusRejected = "rejected"
+	StatusRawOnly  = "raw_only"
+)
+
+func newResult(rows, dropped int, through *time.Time) TypeResult {
+	return TypeResult{
 		Status:           statusAccepted,
 		Rows:             rows,
 		Dropped:          dropped,
-		TrailingBytes:    trailing,
 		ProcessedThrough: through,
 	}
-	if trailing > 0 {
-		result.Status = StatusPartial
-		result.Warnings = []Warning{{Code: "trailing_fragment", ByteOffset: rawLen - trailing, Count: trailing}}
-	}
-	return result
 }
 
 func sortedValues[K comparable, V any](values map[K]V, less func(a, b V) bool) []V {

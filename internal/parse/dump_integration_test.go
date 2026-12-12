@@ -29,10 +29,9 @@ func TestRealFixtureReplay(t *testing.T) {
 			t.Fatalf("%s has no type result", code)
 		}
 		if got.Status != want.Status || got.Rows != want.Rows ||
-			got.Dropped != want.Dropped || got.TrailingBytes != want.TrailingBytes {
-			t.Errorf("%s result = status=%s rows=%d dropped=%d trailing=%d, want status=%s rows=%d dropped=%d trailing=%d",
-				code, got.Status, got.Rows, got.Dropped, got.TrailingBytes,
-				want.Status, want.Rows, want.Dropped, want.TrailingBytes)
+			got.Dropped != want.Dropped {
+			t.Errorf("%s result = status=%s rows=%d dropped=%d, want status=%s rows=%d dropped=%d",
+				code, got.Status, got.Rows, got.Dropped, want.Status, want.Rows, want.Dropped)
 		}
 		switch {
 		case got.ProcessedThrough == nil && want.ProcessedThrough == nil:
@@ -402,7 +401,7 @@ func checkRealWorkout(t *testing.T, batch ParsedBatch, expected expectedFixture)
 		t.Errorf("0x05 result = rows=%d dropped=%d, want 1/0", result.Rows, result.Dropped)
 	}
 
-	blocks, err := parseWorkoutDetailBlocks(fixtureBytes(t, health.TypeWorkoutDetail))
+	blocks, err := workoutDetailPages(fixtureBytes(t, health.TypeWorkoutDetail), nil)
 	if err != nil {
 		t.Fatalf("parse workout detail blocks: %v", err)
 	}

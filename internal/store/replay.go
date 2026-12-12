@@ -100,7 +100,7 @@ func (t *Tx) ReadReplaySessions(ctx context.Context, after *ReplayCursor, limit 
 			Payload:  b.Payload,
 		})
 	}
-	metaByID := make(map[string]db.ListSessionsByIDsRow, len(sessions))
+	metaByID := make(map[string]db.SyncSession, len(sessions))
 	for _, s := range sessions {
 		metaByID[s.SessionID] = s
 	}
@@ -118,6 +118,7 @@ func (t *Tx) ReadReplaySessions(ctx context.Context, after *ReplayCursor, limit 
 				StartedAt:  session.StartedAt.Time,
 				EndedAt:    session.EndedAt.Time,
 				BatteryPct: int2Val(session.BatteryPct),
+				ReceivedAt: session.ReceivedAt.Time,
 			},
 			Catalog: session.Catalog,
 			Blobs:   blobsBySession[r.SessionID],

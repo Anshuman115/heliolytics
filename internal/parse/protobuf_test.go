@@ -88,8 +88,8 @@ func TestReadMessageRejectsZeroTagWithoutPadding(t *testing.T) {
 	if _, err := readMessage([]byte{0x08, 0x01, 0x00, 0x01}, 0, &protoBudget{}); err == nil {
 		t.Fatal("a zero tag followed by real bytes must fail")
 	}
-	if _, err := readMessage([]byte{0x08, 0x01, 0x00, 0x80}, 0, &protoBudget{}); err != nil {
-		t.Fatalf("trailing record padding must be tolerated: %v", err)
+	if _, err := readMessage([]byte{0x08, 0x01, 0x00}, 0, &protoBudget{}); err != nil {
+		t.Fatalf("captured summary terminator: %v", err)
 	}
 }
 

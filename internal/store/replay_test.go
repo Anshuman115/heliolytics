@@ -135,3 +135,30 @@ func TestIdentityIsStableAndDistinguishesDatabases(t *testing.T) {
 		t.Fatalf("two databases share OID %d", one.DatabaseOID)
 	}
 }
+
+func TestReplayCarriesTheOriginalReceivedAt(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	started := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	received := time.Date(2026, 10, 1, 13, 14, 15, 123456000, time.UTC)
+	meta := SessionMeta{
+		ID: "replay-clock", DeviceMAC: "02:00:00:00:00:01",
+		StartedAt: started, EndedAt: started.Add(time.Hour), ReceivedAt: received,
+	}
+	mustTx(t, st, func(tx *Tx) error {
+		_, err := tx.writeSession(ctx, meta, []byte(`{}`), []RawBlob{{TypeCode: "0x01", Payload: []byte{1}}})
+		return err
+	})
+
+	var page []SessionReplay
+	if err := st.WithReadOnlyTx(ctx, func(tx *Tx) error {
+		var err error
+		page, err = tx.ReadReplaySessions(ctx, nil, 1)
+		return err
+	}); err != nil {
+		t.Fatalf("replay page: %v", err)
+	}
+	if len(page) != 1 || !page[0].Meta.ReceivedAt.Equal(received) {
+		t.Fatalf("replayed received_at = %+v, want %s", page, received)
+	}
+}

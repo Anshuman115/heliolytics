@@ -42,5 +42,5 @@ func parseContinuousHR(raw []byte, window Window) ([]health.HeartRateSample, Typ
 	}
 	out := sortedValues(byTime, func(a, b health.HeartRateSample) bool { return a.At.Before(b.At) })
 	through := latest(out, func(r health.HeartRateSample) time.Time { return r.At })
-	return out, newResult(len(raw), 0, len(out), dropped, through), nil
+	return out, newResult(len(out), dropped, through), nil
 }
