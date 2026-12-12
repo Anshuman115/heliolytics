@@ -164,14 +164,24 @@ func TestParseBlobsPlausibilityBoundsAreInclusive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse blobs: %v", err)
 	}
-	if len(batch.Observations.HeartRate) != 2 {
-		t.Fatalf("HR rows = %d, want the two boundary samples only", len(batch.Observations.HeartRate))
+	rows := batch.Observations.HeartRate
+	if len(rows) != 4 {
+		t.Fatalf("HR rows = %d, want all four retained", len(rows))
 	}
-	if batch.Observations.HeartRate[0].BPM != 81 || batch.Observations.HeartRate[1].BPM != 82 {
-		t.Fatalf("boundary rows = %+v, want 81 at the floor and 82 at now+120s", batch.Observations.HeartRate)
+	for i, want := range []struct {
+		bpm     int
+		flagged bool
+	}{{80, true}, {81, false}, {82, false}, {83, true}} {
+		if rows[i].BPM != want.bpm || rows[i].OutOfRange != want.flagged {
+			t.Fatalf("row %d = %+v, want bpm %d flagged %v", i, rows[i], want.bpm, want.flagged)
+		}
 	}
-	if result := batch.Types[health.TypeContinuousHR]; result.Dropped != 2 {
-		t.Fatalf("dropped = %d, want the two implausible samples", result.Dropped)
+	result := batch.Types[health.TypeContinuousHR]
+	if result.Rows != 2 || result.Flagged != 2 || result.Dropped != 0 {
+		t.Fatalf("result = %+v, want 2 eligible, 2 flagged, none dropped", result)
+	}
+	if want := now.Add(120 * time.Second); result.ProcessedThrough == nil || !result.ProcessedThrough.Equal(want) {
+		t.Fatalf("through = %v, want %s", result.ProcessedThrough, want)
 	}
 }
 
@@ -197,7 +207,7 @@ func TestActivityMinutesUseThePerMinuteRule(t *testing.T) {
 		}
 	})
 
-	t.Run("record before the floor is dropped", func(t *testing.T) {
+	t.Run("record before the floor is kept flagged", func(t *testing.T) {
 		raw := append(activityMinute(5, 60), activityMinute(7, 61)...)
 		batch, err := ParseBlobs(activityCatalog("2023-12-31T23:59:00"), map[string][]byte{
 			health.TypeActivity: raw,
@@ -205,12 +215,23 @@ func TestActivityMinutesUseThePerMinuteRule(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parse 0x01: %v", err)
 		}
-		if len(batch.Observations.HeartRate) != 0 || len(batch.Observations.Steps) != 0 {
-			t.Fatalf("rows = %d/%d, want nothing before 2024-01-01",
+		if len(batch.Observations.HeartRate) != 2 || len(batch.Observations.Steps) != 2 {
+			t.Fatalf("rows = %d/%d, want both minutes retained",
 				len(batch.Observations.HeartRate), len(batch.Observations.Steps))
 		}
-		if result := batch.Types[health.TypeActivity]; result.Dropped != 4 {
-			t.Fatalf("dropped = %d, want four dropped rows", result.Dropped)
+		for _, row := range batch.Observations.HeartRate {
+			if !row.OutOfRange {
+				t.Fatalf("HR %+v before 2024-01-01 must be flagged", row)
+			}
+		}
+		for _, row := range batch.Observations.Steps {
+			if !row.OutOfRange {
+				t.Fatalf("steps %+v before 2024-01-01 must be flagged", row)
+			}
+		}
+		result := batch.Types[health.TypeActivity]
+		if result.Rows != 0 || result.Flagged != 4 || result.Dropped != 0 || result.ProcessedThrough != nil {
+			t.Fatalf("result = %+v, want 4 flagged, no eligible rows and no progress", result)
 		}
 	})
 

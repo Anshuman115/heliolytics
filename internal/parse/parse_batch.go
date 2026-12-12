@@ -71,15 +71,20 @@ func (w Warning) String() string {
 }
 
 type TypeResult struct {
-	Status           string
-	Rows             int
+	Status string
+	Rows   int
+	// Rows counts eligible observations only. Flagged counts retained
+	// observations that are ineligible (out of range or implausible time).
+	// Dropped counts discarded records that were not retained.
 	Dropped          int
+	Flagged          int
 	ProcessedThrough *time.Time
 	Warnings         []Warning
 }
 
 type ParsedBatch struct {
 	Observations health.Observations
+	Probe        []probeEntry
 	Types        map[string]TypeResult
 }
 
@@ -218,6 +223,15 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 			out.Types[health.TypeSleep] = result
 			return nil
 		}},
+		{health.TypeProbe, func(raw []byte) error {
+			entries, result, err := parseProbe(raw)
+			if err != nil {
+				return err
+			}
+			out.Probe = entries
+			out.Types[health.TypeProbe] = result
+			return nil
+		}},
 		{health.TypeHRV, func(raw []byte) error {
 			hrv, result, err := parseScalarRecords(hrvSpec, raw, window)
 			if err != nil {
@@ -261,7 +275,7 @@ func typeFailure(code string, err error) (TypeResult, error) {
 		return TypeResult{}, err
 	}
 	switch parseErr.Code {
-	case ErrCodeInvalidFraming, ErrCodeCountOverflow, ErrCodeMalformedProtobuf, ErrCodeMissingAnchor:
+	case ErrCodeInvalidFraming, ErrCodeCountOverflow, ErrCodeMalformedProtobuf, ErrCodeMissingAnchor, ErrCodeMalformedProbe:
 		return TypeResult{
 			Status: StatusRejected,
 			Warnings: []Warning{{
@@ -298,7 +312,10 @@ func mergeHeartRate(existing, extra []health.HeartRateSample) []health.HeartRate
 		if !out[i].At.Equal(out[j].At) {
 			return out[i].At.Before(out[j].At)
 		}
-		return out[i].Source < out[j].Source
+		if out[i].Source != out[j].Source {
+			return out[i].Source < out[j].Source
+		}
+		return !out[i].OutOfRange && out[j].OutOfRange
 	})
 	return out
 }

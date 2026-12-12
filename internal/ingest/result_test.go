@@ -66,3 +66,24 @@ func TestBuildResultKeepsRawOnlyComplete(t *testing.T) {
 		t.Fatalf("result = %+v, want complete with an empty, non-nil warnings list", result)
 	}
 }
+
+func TestBuildResultServesFlaggedSeparatelyFromRowsAndDropped(t *testing.T) {
+	result := buildResult("session", parse.ParsedBatch{Types: map[string]parse.TypeResult{
+		"0x13": {Status: "accepted", Rows: 4, Dropped: 1, Flagged: 3},
+	}}, []string{"0x13"}, nil)
+	got := result.Types["0x13"]
+	if got.Rows != 4 || got.Dropped != 1 || got.Flagged != 3 {
+		t.Fatalf("0x13 = %+v, want rows 4, dropped 1, flagged 3", got)
+	}
+	body, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var wire map[string]any
+	if err := json.Unmarshal(body, &wire); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if wire["flagged"] != float64(3) {
+		t.Fatalf("wire flagged = %v, want 3", wire["flagged"])
+	}
+}

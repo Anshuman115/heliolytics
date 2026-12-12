@@ -20,6 +20,7 @@ const (
 	TypeContinuousHR  = "0x46"
 	TypeSleep         = "0x48"
 	TypeHRV           = "0x49"
+	TypeProbe         = "probe"
 )
 
 // PartKeyPattern matches the key of a "<key>_raw.bin" upload part.
@@ -32,6 +33,7 @@ var (
 	ParsedTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
 		TypeSpO2Sleep, TypeTemperature, TypeRespiration, TypeContinuousHR, TypeSleep, TypeHRV,
+		TypeProbe,
 	}
 	MeasuredTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
@@ -44,7 +46,6 @@ var (
 		"0x39", "0x3F", "0x40", "0x42", "0x4C", "0x55", "0x57", "0x3A", "0x3D",
 		"0x3B", "0x4A", "0x4E", "0x27", "0x58",
 		"ch0049_08", "ch0049_0c", "ch0049_06", "ch0022_0c",
-		"probe",
 	}
 )
 
@@ -77,41 +78,48 @@ const (
 )
 
 type HeartRateSample struct {
-	At     time.Time
-	Source string
-	BPM    int
+	At         time.Time
+	Source     string
+	BPM        int
+	OutOfRange bool
 }
 
 type StepSample struct {
-	At    time.Time
-	Steps int
+	At         time.Time
+	Steps      int
+	OutOfRange bool
 }
 
 type TemperatureSample struct {
-	At     time.Time
-	CentiC int
+	At         time.Time
+	CentiC     int
+	OutOfRange bool
 }
 
 type HRVSample struct {
-	At      time.Time
-	RMSSDMS float64
+	At         time.Time
+	RMSSDMS    float64
+	OutOfRange bool
 }
 
 type StressSample struct {
-	At     time.Time
-	Stress int
+	At         time.Time
+	Stress     int
+	OutOfRange bool
 }
 
 type RespSample struct {
-	At    time.Time
-	BRMin float64
+	At         time.Time
+	BRMin      float64
+	OutOfRange bool
 }
 
 type SpO2Sample struct {
-	At     time.Time
-	Source string
-	Mode   string
-	Pct    int
+	At         time.Time
+	Source     string
+	Mode       string
+	Pct        int
+	OutOfRange bool
 }
 
 type SleepStagePoint struct {

@@ -178,7 +178,7 @@ func TestIngestStoresEveryRawPartKey(t *testing.T) {
 		"0x4C":      "heart-rate-bytes",
 		"ch0049_08": "readiness-bytes",
 		"ch0022_0c": "pai-channel-bytes",
-		"probe":     "probe-bytes",
+		"probe":     "[]",
 	}
 	order := []string{"0x07", "0x4C", "ch0049_08", "ch0022_0c", "probe"}
 	parts := []part{
@@ -203,8 +203,12 @@ func TestIngestStoresEveryRawPartKey(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s missing from types: %s", code, recorder.Body.String())
 		}
-		if entry.Status != "raw_only" {
-			t.Fatalf("%s status = %q, want raw_only", code, entry.Status)
+		wantStatus := "raw_only"
+		if code == "probe" {
+			wantStatus = "accepted"
+		}
+		if entry.Status != wantStatus {
+			t.Fatalf("%s status = %q, want %s", code, entry.Status, wantStatus)
 		}
 		if entry.Warnings == nil {
 			t.Fatalf("%s warnings serialized as null", code)

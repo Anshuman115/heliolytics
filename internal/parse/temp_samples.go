@@ -17,17 +17,14 @@ func parseTemperature(raw []byte, catalog Catalog, window Window) ([]health.Temp
 	if err != nil {
 		return nil, TypeResult{}, err
 	}
-	byTime := make(map[int64]health.TemperatureSample, len(records))
-	dropped := 0
+	set := newObservationSet[health.TemperatureSample](len(records))
 	for _, record := range records {
 		value := int16(binary.LittleEndian.Uint16(raw[record.off+2:]))
-		if !window.contains(record.at) || value < 0 || value > health.MaxCentiC {
-			dropped++
-			continue
-		}
-		byTime[record.at.Unix()] = health.TemperatureSample{At: record.at, CentiC: int(value)}
+		flagged := !window.contains(record.at) || value < 0 || value > health.MaxCentiC
+		set.put(record.at, flagged, health.TemperatureSample{At: record.at, CentiC: int(value), OutOfRange: flagged})
 	}
-	out := sortedValues(byTime, func(a, b health.TemperatureSample) bool { return a.At.Before(b.At) })
-	through := latest(out, func(r health.TemperatureSample) time.Time { return r.At })
-	return out, newResult(len(out), dropped, through), nil
+	out := set.sorted(func(r health.TemperatureSample) time.Time { return r.At })
+	return out, summarize(out, 0,
+		func(r health.TemperatureSample) time.Time { return r.At },
+		func(r health.TemperatureSample) bool { return r.OutOfRange }), nil
 }

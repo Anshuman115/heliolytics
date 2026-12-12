@@ -93,7 +93,7 @@ func TestScalarSeriesRejectsTruncatedRecordAfterCompletePrefix(t *testing.T) {
 	}
 }
 
-func TestScalarSeriesDropsValuesOutsideTheirDomain(t *testing.T) {
+func TestScalarSeriesFlagsValuesOutsideTheirDomain(t *testing.T) {
 	base := time.Date(2026, 7, 25, 23, 0, 0, 0, time.UTC)
 	hrvRaw := append(scalarRecord(base.Unix(), 22, 0, 6),
 		scalarRecord(base.Add(time.Minute).Unix(), 22, 255, 6)...)
@@ -101,8 +101,12 @@ func TestScalarSeriesDropsValuesOutsideTheirDomain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse HRV: %v", err)
 	}
-	if len(hrv) != 1 || hrvResult.Dropped != 1 || hrv[0].RMSSDMS != 255 {
-		t.Fatalf("HRV rows=%v result=%+v, want only the 255 ms value", hrv, hrvResult)
+	if len(hrv) != 2 || hrvResult.Rows != 1 || hrvResult.Flagged != 1 || hrvResult.Dropped != 0 ||
+		!hrv[0].OutOfRange || hrv[0].RMSSDMS != 0 || hrv[1].OutOfRange || hrv[1].RMSSDMS != 255 {
+		t.Fatalf("HRV rows=%v result=%+v, want 0 flagged and 255 eligible", hrv, hrvResult)
+	}
+	if want := base.Add(time.Minute); hrvResult.ProcessedThrough == nil || !hrvResult.ProcessedThrough.Equal(want) {
+		t.Fatalf("HRV through = %v, want %s", hrvResult.ProcessedThrough, want)
 	}
 
 	respirationRaw := append(scalarRecord(base.Unix(), 22, 3, 8),
@@ -113,7 +117,12 @@ func TestScalarSeriesDropsValuesOutsideTheirDomain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse respiration: %v", err)
 	}
-	if len(respiration) != 2 || respirationResult.Dropped != 2 {
-		t.Fatalf("respiration rows=%v result=%+v, want the 4 and 40 bounds only", respiration, respirationResult)
+	if len(respiration) != 4 || respirationResult.Rows != 2 || respirationResult.Flagged != 2 || respirationResult.Dropped != 0 {
+		t.Fatalf("respiration rows=%v result=%+v, want 4 and 40 eligible, 3 and 41 flagged", respiration, respirationResult)
+	}
+	for i, flagged := range []bool{true, true, false, false} {
+		if respiration[i].OutOfRange != flagged {
+			t.Fatalf("respiration row %d = %+v, want flagged %v", i, respiration[i], flagged)
+		}
 	}
 }

@@ -18,6 +18,7 @@ type TypeResult struct {
 	Status        string     `json:"status"`
 	Rows          int        `json:"rows"`
 	Dropped       int        `json:"dropped"`
+	Flagged       int        `json:"flagged"`
 	TrailingBytes int        `json:"trailingBytes"` // always 0: a truncated record rejects its type; kept for the response shape
 	Warnings      []string   `json:"warnings"`
 	DataThrough   *time.Time `json:"dataThrough"`
@@ -148,6 +149,7 @@ func buildResult(sessionID string, batch parse.ParsedBatch, codes []string,
 			Status:      status,
 			Rows:        parsed.Rows,
 			Dropped:     parsed.Dropped,
+			Flagged:     parsed.Flagged,
 			Warnings:    warnings,
 			DataThrough: through[code],
 		}

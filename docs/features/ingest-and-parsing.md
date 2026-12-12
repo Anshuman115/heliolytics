@@ -75,7 +75,8 @@ A known key without a parser is stored in `raw_blobs`, is never deleted, and get
 - Types whose layout is not established: `0x07`, `0x2C`, `0x30`, `0x3F`, `0x40`, `0x08`, `0x0B`, `0x11`, `0x1E`.
 - Types whose decoding lands in later work: `0x02`, `0x12`, `0x39`, `0x42`, `0x4C`, `0x55`, `0x57`, `0x3A`, `0x3D`, `0x3B`, `0x4A`, `0x4E`, `0x27`, `0x58`.
 - Channel jobs: `ch0049_08`, `ch0049_0c`, `ch0049_06` (readiness) and `ch0022_0c` (PAI channel).
-- `probe` (`probe_raw.bin`).
+
+`probe_raw.bin` is a UTF-8 JSON array in receipt order. Entries carry `kind`, an RFC3339 `receivedAt`, lowercase `hex` bytes and an optional integer `endpoint`. Empty replies and unknown kinds keep their positions. A malformed entry rejects only the probe part, not the other recordings. The original array remains in `raw_blobs`; no probe reading changes measured coverage.
 
 A well-formed key outside that list, such as a new firmware key `0x5A`, is also stored, reported `raw_only`, and its `dataThrough` is null. It is additionally named in the top-level `warnings` with `unknown_part <key>`, so an operator can see that no parser read it. A part name outside the grammar is rejected with 400 `unknown_part`.
 
@@ -98,16 +99,16 @@ The `0x38` and `0x49` parsers read a signed quarter-hour timezone byte, and `0x0
 
 ## Plausibility
 
-The parse clock is the server time when the upload is parsed. The server stores it as `sync_sessions.received_at`, and `cmd/rebuild` replays each session with its own stored value, so a replay keeps the same records. Two rules decide which records a type keeps:
+The server stores its parse time as `sync_sessions.received_at`. Rebuild uses that original time to decide which readings can contribute to measurements:
 
-- The per-minute types (`0x01`, and `0x58` when its parser lands) drop a blank record and anything before 2024-01-01T00:00:00Z, and they have no upper bound. `0x01` also ends its payload at the first blank minute dated after the parse clock and drops everything after it. A blank `0x01` minute is eight `0xff` bytes; a blank `0x58` minute has version byte `0xff`.
-- Every other type, including workout summaries and sleep sessions, keeps only 2024-01-01T00:00:00Z to the parse clock plus 120 seconds, inclusive at both ends.
+- `0x01` minutes are eligible from 2024-01-01T00:00:00Z with no upper bound. Eight `0xff` bytes indicate a blank minute. No sample is created for a blank minute, and the first future blank ends the activity stream.
+- Other decoded measurements must fall between 2024-01-01T00:00:00Z and the parse clock plus 120 seconds, inclusive.
 
-The session start and end no longer decide what is kept. `dropped` in the type result counts both a record outside the plausibility rule and a value outside its domain in `internal/health`.
+The seven sample tables retain readings outside their time or value limits as `out_of_range`. These readings never contribute to charts, daily values or measured coverage. `flagged` counts retained ineligible readings separately from `dropped`, which counts discarded observations.
 
 ## Results
 
-The response has `sessionId`, `complete`, `types` and `warnings`. Each entry in `types` has `status`, `rows`, `dropped`, `trailingBytes`, `warnings` and `dataThrough`. `status` is `accepted`, `partial` or `raw_only`; the wire has no other status. `trailingBytes` is always 0.
+The response has `sessionId`, `complete`, `types` and `warnings`. Each entry in `types` has `status`, `rows`, `dropped`, `flagged`, `trailingBytes`, `warnings` and `dataThrough`. `status` is `accepted`, `partial` or `raw_only`.
 
 A type that failed structurally answers `partial` with `rows` 0 and `dropped` 0, and `complete` is false. It carries one warning, `type_rejected key=<code> reason=<failure code> offset=<byte offset>`, for example `type_rejected key=0x49 reason=invalid_framing offset=9`. The top-level `warnings` list repeats each of these warnings, sorted. The offset is the start of the first record that failed. A session with a failed type still answers 200, and an identical retry returns the same result. A catalog that does not validate still fails the whole request with 422 `invalid_catalog`.
 

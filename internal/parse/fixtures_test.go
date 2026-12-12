@@ -97,6 +97,7 @@ type expectedType struct {
 	Status           string   `json:"status"`
 	Rows             int      `json:"rows"`
 	Dropped          int      `json:"dropped"`
+	Flagged          int      `json:"flagged"`
 	ProcessedThrough *string  `json:"processedThrough"`
 	Warnings         []string `json:"warnings"`
 }

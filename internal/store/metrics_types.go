@@ -123,12 +123,19 @@ func mergeIntervals(spans []health.InstantInterval) []health.InstantInterval {
 func normInstant(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
 
 type sampleKey struct {
-	at     int64
-	source string
+	at      int64
+	source  string
+	flagged bool
 }
 
 func keyOf(at time.Time, source string) sampleKey {
 	return sampleKey{at: at.UTC().UnixNano(), source: source}
+}
+
+// keyOfFlag separates a flagged row from the eligible row for the same
+// instant; the two are stored side by side.
+func keyOfFlag(at time.Time, source string, flagged bool) sampleKey {
+	return sampleKey{at: at.UTC().UnixNano(), source: source, flagged: flagged}
 }
 
 // tupleGE compares observation tuples; equal tuples stay writable so an exact

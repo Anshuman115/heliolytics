@@ -29,9 +29,9 @@ func TestRealFixtureReplay(t *testing.T) {
 			t.Fatalf("%s has no type result", code)
 		}
 		if got.Status != want.Status || got.Rows != want.Rows ||
-			got.Dropped != want.Dropped {
-			t.Errorf("%s result = status=%s rows=%d dropped=%d, want status=%s rows=%d dropped=%d",
-				code, got.Status, got.Rows, got.Dropped, want.Status, want.Rows, want.Dropped)
+			got.Dropped != want.Dropped || got.Flagged != want.Flagged {
+			t.Errorf("%s result = status=%s rows=%d dropped=%d flagged=%d, want status=%s rows=%d dropped=%d flagged=%d",
+				code, got.Status, got.Rows, got.Dropped, got.Flagged, want.Status, want.Rows, want.Dropped, want.Flagged)
 		}
 		switch {
 		case got.ProcessedThrough == nil && want.ProcessedThrough == nil:
@@ -202,7 +202,9 @@ func checkRealScalarSeries(t *testing.T, batch ParsedBatch, expected expectedFix
 	t.Helper()
 	var stress []int
 	for _, row := range batch.Observations.Stress {
-		stress = append(stress, row.Stress)
+		if !row.OutOfRange {
+			stress = append(stress, row.Stress)
+		}
 	}
 	checkScalarRange(t, "hrv", hrvValues(batch.Observations.HRV), expected.HRV.Rows, expected.HRV.MinRMSSD, expected.HRV.MaxRMSSD)
 	checkScalarRange(t, "respiration", respValues(batch.Observations.Resp),

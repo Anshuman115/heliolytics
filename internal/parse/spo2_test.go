@@ -128,8 +128,9 @@ func TestSpO2ValueAndModeBoundaries(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parse case: %v", err)
 			}
-			if len(rows) != 0 || result.Dropped != 1 {
-				t.Fatalf("rows=%v result=%+v, want the sample dropped", rows, result)
+			if len(rows) != 1 || !rows[0].OutOfRange || result.Rows != 0 || result.Flagged != 1 ||
+				result.Dropped != 0 || result.ProcessedThrough != nil {
+				t.Fatalf("rows=%v result=%+v, want one flagged sample and no progress", rows, result)
 			}
 		})
 	}
@@ -242,9 +243,9 @@ func TestSpO2RejectsSamplesBeyondTheNextRoundCursor(t *testing.T) {
 		t.Fatalf("parse 0x25: %v", err)
 	}
 	result := batch.Types[health.TypeSpO2]
-	if len(batch.Observations.SpO2) != 1 || result.Dropped != 1 {
-		t.Fatalf("rows=%d result=%+v, want the first round dropped by the cursor bound",
-			len(batch.Observations.SpO2), result)
+	rows := batch.Observations.SpO2
+	if len(rows) != 2 || rows[0].OutOfRange || !rows[1].OutOfRange || result.Rows != 1 || result.Flagged != 1 || result.Dropped != 0 {
+		t.Fatalf("rows=%+v result=%+v, want the first round flagged by the cursor bound beside the eligible one at the same instant", rows, result)
 	}
 }
 

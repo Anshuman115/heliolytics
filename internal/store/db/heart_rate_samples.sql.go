@@ -16,6 +16,7 @@ WITH filtered AS (
   SELECT day_key, sampled_at, bpm
   FROM heart_rate_samples
   WHERE source = '0x01'
+    AND NOT out_of_range
     AND sampled_at >= $1 AND sampled_at < $2
 ), computed AS (
   SELECT day_key, sampled_at, bpm::float8 AS value,
@@ -68,9 +69,9 @@ func (q *Queries) HeartRateCompact(ctx context.Context, arg HeartRateCompactPara
 }
 
 const heartRateDayBounds = `-- name: HeartRateDayBounds :many
-(SELECT day_key FROM heart_rate_samples ORDER BY sampled_at ASC LIMIT 1)
+(SELECT day_key FROM heart_rate_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
 UNION ALL
-(SELECT day_key FROM heart_rate_samples ORDER BY sampled_at DESC LIMIT 1)
+(SELECT day_key FROM heart_rate_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
 `
 
 func (q *Queries) HeartRateDayBounds(ctx context.Context) ([]pgtype.Date, error) {
@@ -97,6 +98,7 @@ const listHeartRateSamples = `-- name: ListHeartRateSamples :many
 SELECT sampled_at, source, bpm, session_id, observed_at
 FROM heart_rate_samples
 WHERE sampled_at >= $1 AND sampled_at < $2
+  AND NOT out_of_range
 ORDER BY sampled_at ASC
 `
 
@@ -140,16 +142,18 @@ func (q *Queries) ListHeartRateSamples(ctx context.Context, arg ListHeartRateSam
 }
 
 const listHeartRateSamplesByKeys = `-- name: ListHeartRateSamplesByKeys :many
-SELECT sampled_at, source, bpm, session_id, observed_at
+SELECT sampled_at, source, bpm, session_id, observed_at, out_of_range
 FROM heart_rate_samples
 WHERE sampled_at = ANY($1::timestamptz[])
   AND source = ANY($2::text[])
+  AND (NOT out_of_range OR session_id = $3::text)
 ORDER BY sampled_at ASC, source COLLATE "C" ASC
 `
 
 type ListHeartRateSamplesByKeysParams struct {
-	Keys    []pgtype.Timestamptz `json:"keys"`
-	Sources []string             `json:"sources"`
+	Keys      []pgtype.Timestamptz `json:"keys"`
+	Sources   []string             `json:"sources"`
+	SessionID string               `json:"session_id"`
 }
 
 type ListHeartRateSamplesByKeysRow struct {
@@ -158,10 +162,11 @@ type ListHeartRateSamplesByKeysRow struct {
 	Bpm        int16              `json:"bpm"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
 }
 
 func (q *Queries) ListHeartRateSamplesByKeys(ctx context.Context, arg ListHeartRateSamplesByKeysParams) ([]ListHeartRateSamplesByKeysRow, error) {
-	rows, err := q.db.Query(ctx, listHeartRateSamplesByKeys, arg.Keys, arg.Sources)
+	rows, err := q.db.Query(ctx, listHeartRateSamplesByKeys, arg.Keys, arg.Sources, arg.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +180,7 @@ func (q *Queries) ListHeartRateSamplesByKeys(ctx context.Context, arg ListHeartR
 			&i.Bpm,
 			&i.SessionID,
 			&i.ObservedAt,
+			&i.OutOfRange,
 		); err != nil {
 			return nil, err
 		}
@@ -189,6 +195,7 @@ func (q *Queries) ListHeartRateSamplesByKeys(ctx context.Context, arg ListHeartR
 const maxHeartRateSampleAt = `-- name: MaxHeartRateSampleAt :one
 SELECT sampled_at FROM heart_rate_samples
 WHERE source = $1
+  AND NOT out_of_range
   AND ($2::text IS NULL OR session_id = $2::text)
 ORDER BY sampled_at DESC
 LIMIT 1
@@ -207,20 +214,22 @@ func (q *Queries) MaxHeartRateSampleAt(ctx context.Context, arg MaxHeartRateSamp
 }
 
 const upsertHeartRateSamples = `-- name: UpsertHeartRateSamples :exec
-INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
-SELECT v.sampled_at, v.source, v.bpm, v.session_id, v.observed_at
+INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at, out_of_range)
+SELECT v.sampled_at, v.source, v.bpm, v.session_id, v.observed_at, v.out_of_range
 FROM ROWS FROM (
   unnest($1::timestamptz[]),
   unnest($2::text[]),
   unnest($3::smallint[]),
   unnest($4::text[]),
-  unnest($5::timestamptz[])
-) AS v(sampled_at, source, bpm, session_id, observed_at)
-ON CONFLICT (sampled_at, source) DO UPDATE SET
+  unnest($5::timestamptz[]),
+  unnest($6::boolean[])
+) AS v(sampled_at, source, bpm, session_id, observed_at, out_of_range)
+ON CONFLICT (sampled_at, source, flag_key) DO UPDATE SET
   bpm = EXCLUDED.bpm,
   session_id = EXCLUDED.session_id,
   observed_at = EXCLUDED.observed_at
-WHERE (EXCLUDED.observed_at, EXCLUDED.session_id COLLATE "C")
+WHERE NOT heart_rate_samples.out_of_range
+  AND (EXCLUDED.observed_at, EXCLUDED.session_id COLLATE "C")
       >= (heart_rate_samples.observed_at, heart_rate_samples.session_id COLLATE "C")
 `
 
@@ -230,6 +239,7 @@ type UpsertHeartRateSamplesParams struct {
 	Bpm        []int16              `json:"bpm"`
 	SessionID  []string             `json:"session_id"`
 	ObservedAt []pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange []bool               `json:"out_of_range"`
 }
 
 func (q *Queries) UpsertHeartRateSamples(ctx context.Context, arg UpsertHeartRateSamplesParams) error {
@@ -239,6 +249,7 @@ func (q *Queries) UpsertHeartRateSamples(ctx context.Context, arg UpsertHeartRat
 		arg.Bpm,
 		arg.SessionID,
 		arg.ObservedAt,
+		arg.OutOfRange,
 	)
 	return err
 }

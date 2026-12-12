@@ -83,11 +83,15 @@ func TestParseContinuousHRInvalidSampleKeepsSecondOffsets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse frame: %v", err)
 	}
-	if len(rows) != 7 || result.Dropped != 1 {
-		t.Fatalf("rows=%d dropped=%d, want 7 rows and one dropped sample", len(rows), result.Dropped)
+	if len(rows) != 8 || result.Rows != 7 || result.Flagged != 1 || result.Dropped != 0 {
+		t.Fatalf("rows=%d result=%+v, want 7 eligible and one flagged sample", len(rows), result)
 	}
-	if !rows[5].At.Equal(start.Add(6 * time.Second)) {
-		t.Errorf("row after the invalid sample at %s, want start+6s", formatFixtureTime(rows[5].At))
+	if !rows[5].OutOfRange || !rows[5].At.Equal(start.Add(5*time.Second)) || !rows[6].At.Equal(start.Add(6*time.Second)) {
+		t.Errorf("rows 5,6 = %+v, %+v, want the flagged sample at +5s then +6s", rows[5], rows[6])
+	}
+	wantThrough := start.Add(7 * time.Second)
+	if result.ProcessedThrough == nil || !result.ProcessedThrough.Equal(wantThrough) {
+		t.Errorf("through = %v, want %s", result.ProcessedThrough, wantThrough)
 	}
 }
 

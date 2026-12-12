@@ -65,10 +65,16 @@ func parseActivity(raw []byte, catalog Catalog, window Window) ([]health.HeartRa
 	records = cutAheadOfNow(records, window.Now)
 	heartRate, heartRateDropped := heartRateRows(records)
 	steps, stepsDropped := stepRows(records)
-	through := latest(heartRate, func(r health.HeartRateSample) time.Time { return r.At })
-	if stepsThrough := latest(steps, func(r health.StepSample) time.Time { return r.At }); stepsThrough != nil {
+	hrEligible, hrFlagged, through := tally(heartRate,
+		func(r health.HeartRateSample) time.Time { return r.At },
+		func(r health.HeartRateSample) bool { return r.OutOfRange })
+	stepEligible, stepFlagged, stepsThrough := tally(steps,
+		func(r health.StepSample) time.Time { return r.At },
+		func(r health.StepSample) bool { return r.OutOfRange })
+	if stepsThrough != nil {
 		through = maxTime(through, *stepsThrough)
 	}
-	result := newResult(len(heartRate)+len(steps), heartRateDropped+stepsDropped, through)
+	result := newResult(hrEligible+stepEligible, heartRateDropped+stepsDropped, through)
+	result.Flagged = hrFlagged + stepFlagged
 	return heartRate, steps, result, nil
 }

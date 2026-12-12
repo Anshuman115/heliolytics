@@ -13,8 +13,7 @@ const continuousHRHeaderSize = 8
 // count and that many one-second BPM bytes. A BPM byte run that happens to look
 // like an epoch is still a sample, never a new header.
 func parseContinuousHR(raw []byte, window Window) ([]health.HeartRateSample, TypeResult, error) {
-	byTime := make(map[int64]health.HeartRateSample)
-	dropped := 0
+	set := newObservationSet[health.HeartRateSample](0)
 	pos := 0
 	for pos < len(raw) {
 		if len(raw)-pos < continuousHRHeaderSize {
@@ -32,15 +31,15 @@ func parseContinuousHR(raw []byte, window Window) ([]health.HeartRateSample, Typ
 		for i := range count {
 			at := start.Add(time.Duration(i) * time.Second)
 			bpm := raw[pos+continuousHRHeaderSize+i]
-			if !window.contains(at) || bpm < health.MinBPM || bpm > health.MaxBPM {
-				dropped++
-				continue
-			}
-			byTime[at.Unix()] = health.HeartRateSample{At: at, Source: health.TypeContinuousHR, BPM: int(bpm)}
+			flagged := !window.contains(at) || bpm < health.MinBPM || bpm > health.MaxBPM
+			set.put(at, flagged, health.HeartRateSample{
+				At: at, Source: health.TypeContinuousHR, BPM: int(bpm), OutOfRange: flagged,
+			})
 		}
 		pos += continuousHRHeaderSize + count
 	}
-	out := sortedValues(byTime, func(a, b health.HeartRateSample) bool { return a.At.Before(b.At) })
-	through := latest(out, func(r health.HeartRateSample) time.Time { return r.At })
-	return out, newResult(len(out), dropped, through), nil
+	out := set.sorted(func(r health.HeartRateSample) time.Time { return r.At })
+	return out, summarize(out, 0,
+		func(r health.HeartRateSample) time.Time { return r.At },
+		func(r health.HeartRateSample) bool { return r.OutOfRange }), nil
 }

@@ -35,7 +35,8 @@
     "0x13": {
       "status": "accepted",
       "rows": 263,
-      "dropped": 1858,
+      "dropped": 0,
+      "flagged": 1858,
       "processedThrough": "2026-06-22T17:05:00Z",
       "warnings": []
     },

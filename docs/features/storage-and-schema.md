@@ -37,7 +37,7 @@ The seven sample tables are hypertables on `sampled_at` with 90-day chunks. A po
 
 ## Nullability and value limits
 
-NULL means missing, never zero. The measured value columns have CHECK constraints, and the writers send NULL when the sensor produced nothing. A measured zero is stored as zero. The `daily_metrics` counts are NOT NULL, because a missing count is zero. The averages, minimums and scores stay nullable.
+NULL means missing, never zero. The seven sample tables keep out-of-range readings separately from eligible values at the same instant. A flagged reading cannot replace a valid one, even if it arrives later. Measurements, coverage and `canonical_day_keys` exclude flagged samples. A measured zero stays zero. The `daily_metrics` counts are NOT NULL; averages, minimums and scores stay nullable.
 
 The store also checks values before it writes. For example, activity steps in `workout_observations` and auto `activities` must be from 0 to 2147483647 (`health.MaxSteps`, the INT column maximum). A value outside a limit returns an `InvalidRowError`.
 

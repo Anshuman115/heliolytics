@@ -37,8 +37,7 @@ func parseSpO2(raw []byte, catalog Catalog, window Window) ([]health.SpO2Sample,
 	if err != nil {
 		return nil, TypeResult{}, err
 	}
-	byTime := make(map[int64]health.SpO2Sample, len(records))
-	dropped := 0
+	set := newObservationSet[health.SpO2Sample](len(records))
 	for _, record := range records {
 		epoch := int64(binary.LittleEndian.Uint32(raw[record.off:]))
 		at := epochUTC(epoch)
@@ -49,15 +48,15 @@ func parseSpO2(raw []byte, catalog Catalog, window Window) ([]health.SpO2Sample,
 			mode = health.SpO2ModeAuto
 		}
 		beyondRound := record.nextRound != nil && at.After(*record.nextRound)
-		if !window.contains(at) || beyondRound || pct < health.MinSpO2Pct || pct > health.MaxSpO2Pct {
-			dropped++
-			continue
-		}
-		byTime[at.Unix()] = health.SpO2Sample{At: at, Source: health.TypeSpO2, Mode: mode, Pct: pct}
+		flagged := !window.contains(at) || beyondRound || pct < health.MinSpO2Pct || pct > health.MaxSpO2Pct
+		set.put(at, flagged, health.SpO2Sample{
+			At: at, Source: health.TypeSpO2, Mode: mode, Pct: pct, OutOfRange: flagged,
+		})
 	}
-	out := sortedValues(byTime, func(a, b health.SpO2Sample) bool { return a.At.Before(b.At) })
-	through := latest(out, func(r health.SpO2Sample) time.Time { return r.At })
-	return out, newResult(len(out), dropped, through), nil
+	out := set.sorted(func(r health.SpO2Sample) time.Time { return r.At })
+	return out, summarize(out, 0,
+		func(r health.SpO2Sample) time.Time { return r.At },
+		func(r health.SpO2Sample) bool { return r.OutOfRange }), nil
 }
 
 // parseSpO2Sleep classifies 0x26 records. Every record stays raw: placeholders
