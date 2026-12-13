@@ -8,22 +8,24 @@ import (
 // Upload type codes. Heart-rate and stress samples carry the code of the upload type
 // that produced them as their source.
 const (
-	TypeActivity      = "0x01"
-	TypeWorkout       = "0x05"
-	TypeWorkoutDetail = "0x06"
-	TypePAI           = "0x0D"
-	TypePAIChannel    = "ch0022_0c"
-	TypeStressSpot    = "0x12"
-	TypeStress        = "0x13"
-	TypeSpO2          = "0x25"
-	TypeSpO2Sleep     = "0x26"
-	TypeTemperature   = "0x2E"
-	TypeRespiration   = "0x38"
-	TypeRecoveryHR    = "0x46"
-	TypeSleep         = "0x48"
-	TypeHRV           = "0x49"
-	TypeHRBlocks      = "0x57"
-	TypeProbe         = "probe"
+	TypeActivity       = "0x01"
+	TypeWorkout        = "0x05"
+	TypeWorkoutDetail  = "0x06"
+	TypePAI            = "0x0D"
+	TypePAIChannel     = "ch0022_0c"
+	TypeStressSpot     = "0x12"
+	TypeStress         = "0x13"
+	TypeSpO2           = "0x25"
+	TypeSpO2Sleep      = "0x26"
+	TypeTemperature    = "0x2E"
+	TypeRespiration    = "0x38"
+	TypeRecoveryHR     = "0x46"
+	TypeSleep          = "0x48"
+	TypeHRV            = "0x49"
+	TypeHRBlocks       = "0x57"
+	TypeDailyRestingHR = "0x3A"
+	TypeDailyMaxHR     = "0x3D"
+	TypeProbe          = "probe"
 )
 
 // PartKeyPattern matches the key of a "<key>_raw.bin" upload part.
@@ -37,6 +39,7 @@ var (
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
 		TypeSpO2Sleep, TypeTemperature, TypeRespiration, TypeRecoveryHR, TypeSleep, TypeHRV,
 		TypeHRBlocks, TypeProbe, TypePAIChannel, TypeStressSpot,
+		TypeDailyRestingHR, TypeDailyMaxHR,
 	}
 	MeasuredTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
@@ -46,7 +49,7 @@ var (
 	// reported raw_only without an unknown_part warning.
 	KnownRawKeys = []string{
 		"0x02", "0x07", "0x08", "0x0B", "0x11", "0x1E", "0x2C", "0x30",
-		"0x39", "0x3F", "0x40", "0x42", "0x4C", "0x55", "0x3A", "0x3D",
+		"0x39", "0x3F", "0x40", "0x42", "0x4C", "0x55",
 		"0x3B", "0x4A", "0x4E", "0x27", "0x58",
 		"ch0049_08", "ch0049_0c", "ch0049_06",
 	}
@@ -67,6 +70,9 @@ const (
 	MaxBPM             = 250
 	MinPerSecondBPM    = 30
 	MaxPerSecondBPM    = 220
+	MinDailyBPM        = 30
+	MaxDailyRestingBPM = 120
+	MaxDailyPeakBPM    = 220
 	MaxStepsPerMinute  = 400
 	MaxCentiC          = 5000
 	MaxRMSSDMS         = 300
@@ -216,6 +222,13 @@ type PAIRecord struct {
 	OutOfRange  bool
 }
 
+type DailyHRSample struct {
+	At             time.Time
+	TZQuarterHours int16
+	BPM            int16
+	OutOfRange     bool
+}
+
 // Observations are the canonical candidates decoded from one upload.
 type Observations struct {
 	HeartRate       []HeartRateSample
@@ -230,6 +243,8 @@ type Observations struct {
 	Workouts        []ActivityRow
 	PAI             []PAIScore
 	RecoveryHR      []RecoveryHRBlock
+	DailyRestingHR  []DailyHRSample
+	DailyMaxHR      []DailyHRSample
 
 	PAIRecords []PAIRecord
 }

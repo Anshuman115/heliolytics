@@ -77,6 +77,7 @@ var applicationTables = []string{
 	"pai_scores", "pai_records", "workout_recovery_hr", "daily_metrics", "coverage", "transfer_cursors", "profile", "auth_nonces",
 	"goals",
 	"battery_readings", "battery_module_info",
+	"daily_resting_hr", "daily_max_hr",
 }
 
 var absentTables = []string{

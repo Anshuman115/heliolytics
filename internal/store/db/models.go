@@ -83,6 +83,17 @@ type Coverage struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type DailyMaxHr struct {
+	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
+	TzQuarterHours int16              `json:"tz_quarter_hours"`
+	Bpm            int16              `json:"bpm"`
+	SessionID      string             `json:"session_id"`
+	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange     bool               `json:"out_of_range"`
+	DayKey         pgtype.Date        `json:"day_key"`
+	FlagKey        string             `json:"flag_key"`
+}
+
 type DailyMetric struct {
 	DayKey              pgtype.Date        `json:"day_key"`
 	Steps               pgtype.Int4        `json:"steps"`
@@ -115,6 +126,17 @@ type DailyMetric struct {
 	Readiness           pgtype.Int2        `json:"readiness"`
 	ReadinessComponents []byte             `json:"readiness_components"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+}
+
+type DailyRestingHr struct {
+	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
+	TzQuarterHours int16              `json:"tz_quarter_hours"`
+	Bpm            int16              `json:"bpm"`
+	SessionID      string             `json:"session_id"`
+	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange     bool               `json:"out_of_range"`
+	DayKey         pgtype.Date        `json:"day_key"`
+	FlagKey        string             `json:"flag_key"`
 }
 
 type Goal struct {

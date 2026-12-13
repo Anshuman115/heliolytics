@@ -130,6 +130,17 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 	}
 	out := ParsedBatch{Types: make(map[string]TypeResult, len(blobs))}
 	var paiDevice, paiChannel []health.PAIRecord
+	dailyHRDecoder := func(code string, maxBPM int16, dest *[]health.DailyHRSample) func([]byte) error {
+		return func(raw []byte) error {
+			rows, result, err := parseDailyHR(code, raw, catalog, window, maxBPM)
+			if err != nil {
+				return err
+			}
+			*dest = rows
+			out.Types[code] = result
+			return nil
+		}
+	}
 	decoders := []struct {
 		code   string
 		decode func(raw []byte) error
@@ -288,6 +299,8 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 			out.Types[health.TypeHRBlocks] = result
 			return nil
 		}},
+		{health.TypeDailyRestingHR, dailyHRDecoder(health.TypeDailyRestingHR, health.MaxDailyRestingBPM, &out.Observations.DailyRestingHR)},
+		{health.TypeDailyMaxHR, dailyHRDecoder(health.TypeDailyMaxHR, health.MaxDailyPeakBPM, &out.Observations.DailyMaxHR)},
 	}
 	for _, decoder := range decoders {
 		raw := blobs[decoder.code]
