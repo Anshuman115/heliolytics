@@ -141,15 +141,20 @@ type floatSampleValue struct {
 	outOfRange bool
 }
 
-var heartRateTable = sampleTable[health.HeartRateSample, intSampleValue]{
+type heartRateValue struct {
+	bpm int
+	tz  int8
+}
+
+var heartRateTable = sampleTable[health.HeartRateSample, heartRateValue]{
 	name: "heart_rate_samples",
 	normalize: func(r health.HeartRateSample) (health.HeartRateSample, error) {
 		const table = "heart_rate_samples"
 		var minBPM, maxBPM int
 		switch r.Source {
-		case health.TypeActivity:
+		case health.TypeActivity, health.TypeHRManual:
 			minBPM, maxBPM = health.MinBPM, health.MaxBPM
-		case health.TypeHRBlocks:
+		case health.TypeHRBlocks, health.TypeHRFlatOlder, health.TypeHRFlat:
 			minBPM, maxBPM = health.MinPerSecondBPM, health.MaxPerSecondBPM
 		default:
 			return r, invalidRow(table, "source %q invalid", r.Source)
@@ -162,17 +167,16 @@ var heartRateTable = sampleTable[health.HeartRateSample, intSampleValue]{
 		return r, err
 	},
 	key: func(r health.HeartRateSample) sampleKey { return keyOfFlag(r.At, r.Source, r.OutOfRange) },
-	value: func(r health.HeartRateSample) intSampleValue {
-		return intSampleValue{r.BPM, r.OutOfRange}
+	value: func(r health.HeartRateSample) heartRateValue {
+		return heartRateValue{r.BPM, r.TZQuarterHours}
 	},
 	touch: func(b *mutationBuilder, r health.HeartRateSample) {
-		// 0x57 per-second HR does not feed legacy rollups, daily metrics, or
-		// auto-activity detection; only 0x01 activity minutes mark touched intervals.
+		// Only 0x01 HR feeds legacy rollups and auto-activity detection.
 		if r.Source == health.TypeActivity {
 			b.addPoint(r.At)
 		}
 	},
-	stored: func(ctx context.Context, q *db.Queries, chunk []health.HeartRateSample, sessionID string) (map[sampleKey]storedSample[intSampleValue], error) {
+	stored: func(ctx context.Context, q *db.Queries, chunk []health.HeartRateSample, sessionID string) (map[sampleKey]storedSample[heartRateValue], error) {
 		sources := make([]string, 0, len(chunk))
 		for _, r := range chunk {
 			sources = append(sources, r.Source)
@@ -186,26 +190,28 @@ var heartRateTable = sampleTable[health.HeartRateSample, intSampleValue]{
 			func(r db.ListHeartRateSamplesByKeysRow) sampleKey {
 				return keyOfFlag(r.SampledAt.Time, r.Source, r.OutOfRange)
 			},
-			func(r db.ListHeartRateSamplesByKeysRow) storedSample[intSampleValue] {
-				return storedSample[intSampleValue]{
-					intSampleValue{int(r.Bpm), r.OutOfRange}, r.ObservedAt.Time, r.SessionID,
+			func(r db.ListHeartRateSamplesByKeysRow) storedSample[heartRateValue] {
+				return storedSample[heartRateValue]{
+					heartRateValue{int(r.Bpm), int8(r.TzQuarterHours.Int16)}, r.ObservedAt.Time, r.SessionID,
 				}
 			}), err
 	},
 	upsert: func(ctx context.Context, q *db.Queries, rows []health.HeartRateSample, sessionID string, observedAt time.Time) error {
 		n := len(rows)
 		p := db.UpsertHeartRateSamplesParams{
-			SampledAt:  make([]pgtype.Timestamptz, 0, n),
-			Source:     make([]string, 0, n),
-			Bpm:        make([]int16, 0, n),
-			SessionID:  make([]string, 0, n),
-			ObservedAt: make([]pgtype.Timestamptz, 0, n),
-			OutOfRange: make([]bool, 0, n),
+			TzQuarterHours: make([]int16, 0, n),
+			SampledAt:      make([]pgtype.Timestamptz, 0, n),
+			Source:         make([]string, 0, n),
+			Bpm:            make([]int16, 0, n),
+			SessionID:      make([]string, 0, n),
+			ObservedAt:     make([]pgtype.Timestamptz, 0, n),
+			OutOfRange:     make([]bool, 0, n),
 		}
 		for _, r := range rows {
 			p.SampledAt = append(p.SampledAt, tsAt(r.At))
 			p.Source = append(p.Source, r.Source)
 			p.Bpm = append(p.Bpm, int16(r.BPM))
+			p.TzQuarterHours = append(p.TzQuarterHours, int16(r.TZQuarterHours))
 			p.SessionID = append(p.SessionID, sessionID)
 			p.ObservedAt = append(p.ObservedAt, tsAt(observedAt))
 			p.OutOfRange = append(p.OutOfRange, r.OutOfRange)

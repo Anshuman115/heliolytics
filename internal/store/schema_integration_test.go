@@ -247,6 +247,14 @@ func TestSchemaConstraintsRejectInvalidRows(t *testing.T) {
 		 VALUES ('2026-10-19 06:00:01+00', '0x57', 29, 'constraint-session', now())`,
 		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
 		 VALUES ('2026-10-19 06:00:02+00', '0x57', 221, 'constraint-session', now())`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at, tz_quarter_hours)
+		 VALUES ('2026-10-19 06:00:02+00', '0x02', 24, 'constraint-session', now(), -20)`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
+		 VALUES ('2026-10-19 06:00:02+00', '0x4C', 29, 'constraint-session', now())`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
+		 VALUES ('2026-10-19 06:00:02+00', '0x55', 221, 'constraint-session', now())`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at, tz_quarter_hours)
+		 VALUES ('2026-10-19 06:00:02+00', '0x55', 80, 'constraint-session', now(), 22)`,
 		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
 		 VALUES ('2026-10-19 06:00:00+00', '0x99', 60, 'constraint-session', now())`,
 		`INSERT INTO step_samples (sampled_at, steps, session_id, observed_at)

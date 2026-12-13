@@ -99,7 +99,7 @@ SELECT date_trunc('minute', sampled_at)::timestamptz AS minute_at,
        source,
        (SUM(bpm) / COUNT(*))::smallint AS bpm
 FROM heart_rate_samples
-WHERE NOT out_of_range
+WHERE source <> '0x02' AND NOT out_of_range
   AND sampled_at >= date_trunc('minute', $1::timestamptz)
   AND sampled_at < date_trunc('minute', $2::timestamptz) + INTERVAL '1 minute'
 GROUP BY date_trunc('minute', sampled_at), source
@@ -188,7 +188,7 @@ func (q *Queries) ListHeartRateSamples(ctx context.Context, arg ListHeartRateSam
 }
 
 const listHeartRateSamplesByKeys = `-- name: ListHeartRateSamplesByKeys :many
-SELECT sampled_at, source, bpm, session_id, observed_at, out_of_range
+SELECT sampled_at, source, bpm, session_id, observed_at, out_of_range, tz_quarter_hours
 FROM heart_rate_samples
 WHERE sampled_at = ANY($1::timestamptz[])
   AND source = ANY($2::text[])
@@ -203,12 +203,13 @@ type ListHeartRateSamplesByKeysParams struct {
 }
 
 type ListHeartRateSamplesByKeysRow struct {
-	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
-	Source     string             `json:"source"`
-	Bpm        int16              `json:"bpm"`
-	SessionID  string             `json:"session_id"`
-	ObservedAt pgtype.Timestamptz `json:"observed_at"`
-	OutOfRange bool               `json:"out_of_range"`
+	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
+	Source         string             `json:"source"`
+	Bpm            int16              `json:"bpm"`
+	SessionID      string             `json:"session_id"`
+	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange     bool               `json:"out_of_range"`
+	TzQuarterHours pgtype.Int2        `json:"tz_quarter_hours"`
 }
 
 func (q *Queries) ListHeartRateSamplesByKeys(ctx context.Context, arg ListHeartRateSamplesByKeysParams) ([]ListHeartRateSamplesByKeysRow, error) {
@@ -227,6 +228,53 @@ func (q *Queries) ListHeartRateSamplesByKeys(ctx context.Context, arg ListHeartR
 			&i.SessionID,
 			&i.ObservedAt,
 			&i.OutOfRange,
+			&i.TzQuarterHours,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHighResolutionHeartRate = `-- name: ListHighResolutionHeartRate :many
+SELECT sampled_at, source, bpm, tz_quarter_hours
+FROM heart_rate_samples
+WHERE sampled_at >= $1 AND sampled_at < $2
+  AND source IN ('0x02', '0x4C', '0x55', '0x57')
+  AND NOT out_of_range
+ORDER BY sampled_at ASC, source COLLATE "C" ASC
+`
+
+type ListHighResolutionHeartRateParams struct {
+	FromAt pgtype.Timestamptz `json:"from_at"`
+	ToAt   pgtype.Timestamptz `json:"to_at"`
+}
+
+type ListHighResolutionHeartRateRow struct {
+	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
+	Source         string             `json:"source"`
+	Bpm            int16              `json:"bpm"`
+	TzQuarterHours pgtype.Int2        `json:"tz_quarter_hours"`
+}
+
+func (q *Queries) ListHighResolutionHeartRate(ctx context.Context, arg ListHighResolutionHeartRateParams) ([]ListHighResolutionHeartRateRow, error) {
+	rows, err := q.db.Query(ctx, listHighResolutionHeartRate, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListHighResolutionHeartRateRow{}
+	for rows.Next() {
+		var i ListHighResolutionHeartRateRow
+		if err := rows.Scan(
+			&i.SampledAt,
+			&i.Source,
+			&i.Bpm,
+			&i.TzQuarterHours,
 		); err != nil {
 			return nil, err
 		}
@@ -260,18 +308,21 @@ func (q *Queries) MaxHeartRateSampleAt(ctx context.Context, arg MaxHeartRateSamp
 }
 
 const upsertHeartRateSamples = `-- name: UpsertHeartRateSamples :exec
-INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at, out_of_range)
-SELECT v.sampled_at, v.source, v.bpm, v.session_id, v.observed_at, v.out_of_range
+INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at, out_of_range, tz_quarter_hours)
+SELECT v.sampled_at, v.source, v.bpm, v.session_id, v.observed_at, v.out_of_range,
+       CASE WHEN v.source = '0x02' THEN v.tz_quarter_hours END
 FROM ROWS FROM (
   unnest($1::timestamptz[]),
   unnest($2::text[]),
   unnest($3::smallint[]),
   unnest($4::text[]),
   unnest($5::timestamptz[]),
-  unnest($6::boolean[])
-) AS v(sampled_at, source, bpm, session_id, observed_at, out_of_range)
+  unnest($6::boolean[]),
+  unnest($7::smallint[])
+) AS v(sampled_at, source, bpm, session_id, observed_at, out_of_range, tz_quarter_hours)
 ON CONFLICT (sampled_at, source, flag_key) DO UPDATE SET
   bpm = EXCLUDED.bpm,
+  tz_quarter_hours = EXCLUDED.tz_quarter_hours,
   session_id = EXCLUDED.session_id,
   observed_at = EXCLUDED.observed_at
 WHERE NOT heart_rate_samples.out_of_range
@@ -280,12 +331,13 @@ WHERE NOT heart_rate_samples.out_of_range
 `
 
 type UpsertHeartRateSamplesParams struct {
-	SampledAt  []pgtype.Timestamptz `json:"sampled_at"`
-	Source     []string             `json:"source"`
-	Bpm        []int16              `json:"bpm"`
-	SessionID  []string             `json:"session_id"`
-	ObservedAt []pgtype.Timestamptz `json:"observed_at"`
-	OutOfRange []bool               `json:"out_of_range"`
+	SampledAt      []pgtype.Timestamptz `json:"sampled_at"`
+	Source         []string             `json:"source"`
+	Bpm            []int16              `json:"bpm"`
+	SessionID      []string             `json:"session_id"`
+	ObservedAt     []pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange     []bool               `json:"out_of_range"`
+	TzQuarterHours []int16              `json:"tz_quarter_hours"`
 }
 
 func (q *Queries) UpsertHeartRateSamples(ctx context.Context, arg UpsertHeartRateSamplesParams) error {
@@ -296,6 +348,7 @@ func (q *Queries) UpsertHeartRateSamples(ctx context.Context, arg UpsertHeartRat
 		arg.SessionID,
 		arg.ObservedAt,
 		arg.OutOfRange,
+		arg.TzQuarterHours,
 	)
 	return err
 }

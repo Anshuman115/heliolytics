@@ -64,17 +64,20 @@ CREATE TABLE battery_module_info (
 
 CREATE TABLE heart_rate_samples (
   sampled_at    TIMESTAMPTZ NOT NULL,
-  source        TEXT NOT NULL CHECK (source IN ('0x01', '0x57')),
+  source        TEXT NOT NULL CHECK (source IN ('0x01', '0x02', '0x4C', '0x55', '0x57')),
   bpm           SMALLINT NOT NULL,
+  tz_quarter_hours SMALLINT,
   session_id    TEXT NOT NULL REFERENCES sync_sessions(session_id),
   observed_at   TIMESTAMPTZ NOT NULL,
   out_of_range  BOOLEAN NOT NULL DEFAULT false,
   day_key       DATE GENERATED ALWAYS AS ((sampled_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
   flag_key      TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
   PRIMARY KEY (sampled_at, source, flag_key),
+  CHECK ((source = '0x02') = (tz_quarter_hours IS NOT NULL)),
+  CHECK (tz_quarter_hours BETWEEN -128 AND 127),
   CHECK (out_of_range
-         OR (source = '0x01' AND bpm BETWEEN 25 AND 250)
-         OR (source = '0x57' AND bpm BETWEEN 30 AND 220))
+         OR (source IN ('0x01', '0x02') AND bpm BETWEEN 25 AND 250)
+         OR (source IN ('0x4C', '0x55', '0x57') AND bpm BETWEEN 30 AND 220))
 );
 
 CREATE TABLE daily_resting_hr (
@@ -404,7 +407,7 @@ SELECT date_trunc('minute', sampled_at) AS minute_at,
        source,
        (SUM(bpm) / COUNT(*))::smallint AS bpm
 FROM heart_rate_samples
-WHERE NOT out_of_range
+WHERE source <> '0x02' AND NOT out_of_range
 GROUP BY date_trunc('minute', sampled_at), source;
 
 

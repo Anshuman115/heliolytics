@@ -141,10 +141,11 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 			return nil
 		}
 	}
-	decoders := []struct {
+	type decoder struct {
 		code   string
 		decode func(raw []byte) error
-	}{
+	}
+	decoders := []decoder{
 		{health.TypeActivity, func(raw []byte) error {
 			minutes, hr, steps, result, err := parseActivity(raw, catalog, window)
 			if err != nil {
@@ -301,6 +302,17 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 		}},
 		{health.TypeDailyRestingHR, dailyHRDecoder(health.TypeDailyRestingHR, health.MaxDailyRestingBPM, &out.Observations.DailyRestingHR)},
 		{health.TypeDailyMaxHR, dailyHRDecoder(health.TypeDailyMaxHR, health.MaxDailyPeakBPM, &out.Observations.DailyMaxHR)},
+	}
+	for _, source := range [...]string{health.TypeHRManual, health.TypeHRFlatOlder, health.TypeHRFlat} {
+		decoders = append(decoders, decoder{source, func(raw []byte) error {
+			hr, result, err := parseHRFlat(source, raw, catalog, window)
+			if err != nil {
+				return err
+			}
+			out.Observations.HeartRate = append(out.Observations.HeartRate, hr...)
+			out.Types[source] = result
+			return nil
+		}})
 	}
 	for _, decoder := range decoders {
 		raw := blobs[decoder.code]

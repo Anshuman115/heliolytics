@@ -155,14 +155,15 @@ type HeartRateMinuteMean struct {
 }
 
 type HeartRateSample struct {
-	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
-	Source     string             `json:"source"`
-	Bpm        int16              `json:"bpm"`
-	SessionID  string             `json:"session_id"`
-	ObservedAt pgtype.Timestamptz `json:"observed_at"`
-	OutOfRange bool               `json:"out_of_range"`
-	DayKey     pgtype.Date        `json:"day_key"`
-	FlagKey    string             `json:"flag_key"`
+	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
+	Source         string             `json:"source"`
+	Bpm            int16              `json:"bpm"`
+	TzQuarterHours pgtype.Int2        `json:"tz_quarter_hours"`
+	SessionID      string             `json:"session_id"`
+	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange     bool               `json:"out_of_range"`
+	DayKey         pgtype.Date        `json:"day_key"`
+	FlagKey        string             `json:"flag_key"`
 }
 
 type HrvSample struct {

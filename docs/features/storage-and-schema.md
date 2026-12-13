@@ -17,7 +17,7 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `sync_sessions` | The upload envelope: device, start, end, battery, catalog JSON |
 | `ingest_results` | The original response for each committed upload, preserved across rebuilds |
 | `raw_blobs` | The exact bytes of each session and type, with SHA-256 |
-| `heart_rate_samples` | Heart rate from `0x01` (25 to 250 bpm) or `0x57` (30 to 220 bpm), keyed by instant and source |
+| `heart_rate_samples` | Heart rate keyed by instant and source: `0x01` and manual `0x02` (25 to 250 bpm); `0x4C`, `0x55` and `0x57` (30 to 220 bpm). Only `0x02` stores `tz_quarter_hours`. |
 | `daily_resting_hr` | Strap `0x3A` readings; latest eligible value (30 to 120 bpm) per IST day |
 | `daily_max_hr` | Strap `0x3D` readings; highest eligible value (30 to 220 bpm) per IST day |
 | `step_samples` | Steps per minute, including a measured zero |
@@ -81,7 +81,7 @@ Each canonical write returns a `Mutation`. It holds the affected IST days, the o
 
 The `canonical_day_keys` view unions the day keys of the seven sample tables (`0x01` only from `heart_rate_samples`), `sleep_sessions`, `activities` and `pai_scores`. The application code does not query it. The schema tests check it.
 
-The `heart_rate_minute_mean` view aggregates eligible `heart_rate_samples` rows per UTC minute and source using exact truncating integer division (`(SUM(bpm) / COUNT(*))::smallint`). Only `0x01` heart rate rows trigger daily rollups, drive auto-activity detection, appear in `GET /api/metrics/hr`, or support `canonical_day_keys`.
+The `heart_rate_minute_mean` view aggregates eligible non-spot heart rate per UTC minute and source, truncating the mean to whole bpm. The minute input for calorie and intensity calculations takes the first available source: `0x57`, `0x4C`, `0x55`, then `0x01`, leaving missing minutes empty. Only `0x01` heart rate rows trigger legacy daily rollups, drive auto-activity detection, appear in the existing HR endpoints, or support `canonical_day_keys`.
 
 The `ListCanonicalDayKeys` query checks each day with `sampled_at` bounds, so TimescaleDB can skip unrelated chunks. `Tx.ListCanonicalDayKeys` returns the supported subset of the days you pass in. `Tx.NormalizeDailyDomain` deletes the `daily_metrics` rows of unsupported days in that set. It fails if a supported day has no computed row. Raw sessions, the profile, coverage and losing candidates never support a day.
 

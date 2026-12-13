@@ -175,12 +175,12 @@ func TestIngestStoresEveryRawPartKey(t *testing.T) {
 
 	payloads := map[string]string{
 		"0x07":      "activity-bytes",
-		"0x4C":      "heart-rate-bytes",
+		"0x3F":      "opaque-bytes",
 		"ch0049_08": "readiness-bytes",
 		"ch0022_0c": "\x0d\x01\x00",
 		"probe":     "[]",
 	}
-	order := []string{"0x07", "0x4C", "ch0049_08", "ch0022_0c", "probe"}
+	order := []string{"0x07", "0x3F", "ch0049_08", "ch0022_0c", "probe"}
 	parts := []part{
 		{name: "session", body: validSessionJSON},
 		{name: "catalog", body: validCatalogJSON},
