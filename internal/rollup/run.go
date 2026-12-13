@@ -34,11 +34,11 @@ func runAt(ctx context.Context, tx *store.Tx, in RunInput, today time.Time) erro
 	}
 	intervals := mergeIntIntervals(in.MutationIntervals)
 	if from, to, ok := intervalBounds(intervals); ok {
-		// The proxy compares temperature and HR in the same UTC minute, so the
-		// refresh range needs one minute of halo on both edges.
+		// Wear compares temperature and activity in the same UTC minute, so
+		// the refresh range needs one minute of halo on both edges.
 		proxyFrom := from.Add(-time.Minute)
 		proxyTo := to.Add(time.Minute)
-		proxy, err := tx.RecomputeTemperatureWearProxy(ctx, proxyFrom, proxyTo)
+		proxy, err := tx.RecomputeTemperatureWear(ctx, proxyFrom, proxyTo)
 		if err != nil {
 			return err
 		}

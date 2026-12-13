@@ -11,6 +11,45 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const listActivityMinutesForWear = `-- name: ListActivityMinutesForWear :many
+SELECT sampled_at, off_wrist
+FROM activity_minutes
+WHERE NOT blank
+  AND NOT out_of_range
+  AND sampled_at >= $1 AND sampled_at < $2
+ORDER BY sampled_at ASC
+`
+
+type ListActivityMinutesForWearParams struct {
+	FromAt pgtype.Timestamptz `json:"from_at"`
+	ToAt   pgtype.Timestamptz `json:"to_at"`
+}
+
+type ListActivityMinutesForWearRow struct {
+	SampledAt pgtype.Timestamptz `json:"sampled_at"`
+	OffWrist  pgtype.Bool        `json:"off_wrist"`
+}
+
+func (q *Queries) ListActivityMinutesForWear(ctx context.Context, arg ListActivityMinutesForWearParams) ([]ListActivityMinutesForWearRow, error) {
+	rows, err := q.db.Query(ctx, listActivityMinutesForWear, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActivityMinutesForWearRow{}
+	for rows.Next() {
+		var i ListActivityMinutesForWearRow
+		if err := rows.Scan(&i.SampledAt, &i.OffWrist); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTemperatureSamples = `-- name: ListTemperatureSamples :many
 SELECT sampled_at, (celsius * 100)::int AS centi_c, on_wrist, session_id, observed_at
 FROM temperature_samples
@@ -120,47 +159,49 @@ func (q *Queries) MaxTemperatureSampleAt(ctx context.Context, sessionID pgtype.T
 	return sampled_at, err
 }
 
-const refreshTemperatureWearProxy = `-- name: RefreshTemperatureWearProxy :many
+const refreshTemperatureWear = `-- name: RefreshTemperatureWear :many
 UPDATE temperature_samples t
-SET on_wrist = candidate.valid
+SET on_wrist = candidate.worn
 FROM (
   SELECT ts.sampled_at,
-         (ts.celsius >= 30 AND ts.celsius <= 40 AND EXISTS (
-            SELECT 1 FROM heart_rate_samples h
-            WHERE h.source = '0x01'
-              AND NOT h.out_of_range
-              AND h.sampled_at >= date_trunc('minute', ts.sampled_at)
-              AND h.sampled_at < date_trunc('minute', ts.sampled_at) + INTERVAL '1 minute'
-         )) AS valid
+         (ts.celsius >= 0 AND ts.celsius <= 50 AND EXISTS (
+            SELECT 1 FROM activity_minutes a
+            WHERE NOT a.blank
+              AND NOT a.out_of_range
+              AND NOT a.off_wrist
+              AND a.sampled_at = date_trunc('minute', ts.sampled_at)
+         )) AS worn
   FROM temperature_samples ts
   WHERE NOT ts.out_of_range
     AND ts.sampled_at >= $1 AND ts.sampled_at < $2
 ) AS candidate
 WHERE NOT t.out_of_range
   AND t.sampled_at = candidate.sampled_at
-  AND t.on_wrist IS DISTINCT FROM candidate.valid
+  AND t.on_wrist IS DISTINCT FROM candidate.worn
 RETURNING t.sampled_at AS sampled_at, t.on_wrist AS on_wrist
 `
 
-type RefreshTemperatureWearProxyParams struct {
+type RefreshTemperatureWearParams struct {
 	FromAt pgtype.Timestamptz `json:"from_at"`
 	ToAt   pgtype.Timestamptz `json:"to_at"`
 }
 
-type RefreshTemperatureWearProxyRow struct {
+type RefreshTemperatureWearRow struct {
 	SampledAt pgtype.Timestamptz `json:"sampled_at"`
 	OnWrist   bool               `json:"on_wrist"`
 }
 
-func (q *Queries) RefreshTemperatureWearProxy(ctx context.Context, arg RefreshTemperatureWearProxyParams) ([]RefreshTemperatureWearProxyRow, error) {
-	rows, err := q.db.Query(ctx, refreshTemperatureWearProxy, arg.FromAt, arg.ToAt)
+// A temperature sample is on wrist only when it is in the 0..50 C served range
+// and a usable same-minute 0x01 activity row is present and not off wrist.
+func (q *Queries) RefreshTemperatureWear(ctx context.Context, arg RefreshTemperatureWearParams) ([]RefreshTemperatureWearRow, error) {
+	rows, err := q.db.Query(ctx, refreshTemperatureWear, arg.FromAt, arg.ToAt)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []RefreshTemperatureWearProxyRow{}
+	items := []RefreshTemperatureWearRow{}
 	for rows.Next() {
-		var i RefreshTemperatureWearProxyRow
+		var i RefreshTemperatureWearRow
 		if err := rows.Scan(&i.SampledAt, &i.OnWrist); err != nil {
 			return nil, err
 		}
@@ -282,8 +323,8 @@ type UpsertTemperatureSamplesParams struct {
 	OutOfRange []bool               `json:"out_of_range"`
 }
 
-// on_wrist is written false for new keys and never changed here; the wear proxy
-// has its own maintenance statement.
+// on_wrist is written false for new keys and never changed here; the wear
+// refresh has its own maintenance statement.
 func (q *Queries) UpsertTemperatureSamples(ctx context.Context, arg UpsertTemperatureSamplesParams) error {
 	_, err := q.db.Exec(ctx, upsertTemperatureSamples,
 		arg.SampledAt,

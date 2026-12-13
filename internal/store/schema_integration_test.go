@@ -266,7 +266,7 @@ func TestSchemaConstraintsRejectInvalidRows(t *testing.T) {
 		`INSERT INTO resp_samples (sampled_at, br_min, session_id, observed_at)
 		 VALUES ('2026-10-19 06:04:00+00', 3, 'constraint-session', now())`,
 		`INSERT INTO temperature_samples (sampled_at, celsius, on_wrist, session_id, observed_at)
-		 VALUES ('2026-10-19 06:05:00+00', 25.00, true, 'constraint-session', now())`,
+		 VALUES ('2026-10-19 06:05:00+00', 50.01, true, 'constraint-session', now())`,
 		`INSERT INTO sync_sessions (session_id, device_mac, started_at, ended_at, catalog, battery_pct)
 		 VALUES ('bad-battery', '02:00:00:00:00:01', now(), now(), '{}'::jsonb, 101)`,
 		`INSERT INTO sleep_sessions (started_at, ended_at, day_key, is_nap, total_mins,

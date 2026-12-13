@@ -109,6 +109,7 @@ type ActivityMinute struct {
 	Raw        [8]byte
 	Blank      bool
 	OutOfRange bool
+	OffWrist   bool
 }
 
 type StepSample struct {

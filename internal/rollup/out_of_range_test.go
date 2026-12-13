@@ -26,6 +26,10 @@ func outOfRangeDay(flagged bool) health.Observations {
 		resp = append(resp, health.RespSample{At: at, BRMin: 14})
 		temp = append(temp, health.TemperatureSample{At: at, CentiC: 3300})
 	}
+	activity := make([]health.ActivityMinute, 0, 180)
+	for i := range 180 {
+		activity = append(activity, health.ActivityMinute{At: at(-2, 0).Add(time.Duration(i) * time.Minute)})
+	}
 	steps := []health.StepSample{{At: at(9, 0), Steps: 100}}
 	stress := []health.StressSample{{At: at(10, 0), Source: health.TypeStress, Stress: 20}}
 	spo2 := []health.SpO2Sample{
@@ -59,13 +63,14 @@ func outOfRangeDay(flagged bool) health.Observations {
 			LightMins: 60,
 			WakeMins:  10,
 		}},
-		HeartRate:   hr,
-		HRV:         hrv,
-		Resp:        resp,
-		Temperature: temp,
-		Steps:       steps,
-		Stress:      stress,
-		SpO2:        spo2,
+		HeartRate:       hr,
+		HRV:             hrv,
+		Resp:            resp,
+		Temperature:     temp,
+		ActivityMinutes: activity,
+		Steps:           steps,
+		Stress:          stress,
+		SpO2:            spo2,
 	}
 }
 

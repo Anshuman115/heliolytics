@@ -22,7 +22,7 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `daily_max_hr` | Strap `0x3D` readings; highest eligible value (30 to 220 bpm) per IST day |
 | `step_samples` | Steps per minute, including a measured zero |
 | `activity_minutes` | All eight `0x01` bytes, low-nibble mode, off-wrist, blank and temporal validity; wear evidence requires `NOT blank AND NOT out_of_range` |
-| `temperature_samples` | Celsius with two decimals and the wear proxy flag |
+| `temperature_samples` | Celsius with two decimals and the on-wrist flag |
 | `hrv_samples` | RMSSD in milliseconds |
 | `stress_samples` | Stress spots (`0x12`) and minute scores (`0x13`), keyed by instant and source; flagged rows are retained separately per session. Only eligible minute scores feed the daily average and coverage. |
 | `resp_samples` | Breaths per minute |

@@ -8,6 +8,11 @@ import (
 
 const activityStride = 8
 
+// offWrist mirrors the activity_minutes.off_wrist generated column.
+func offWrist(record [activityStride]byte) bool {
+	return (record[0]&15) == 3 || (record[0]&15) == 6 || record[0] == 126
+}
+
 func activityRecords(raw []byte, catalog Catalog, now time.Time) ([]health.ActivityMinute, error) {
 	minutes, err := minuteRecords(health.TypeActivity, raw, findEntry(catalog, health.TypeActivity), activityStride)
 	if err != nil {
@@ -22,6 +27,7 @@ func activityRecords(raw []byte, catalog Catalog, now time.Time) ([]health.Activ
 		out[i] = health.ActivityMinute{
 			At: minute.at, Raw: record, Blank: blank,
 			OutOfRange: cut || !keepsMinute(minute.at, false),
+			OffWrist:   offWrist(record),
 		}
 	}
 	return out, nil

@@ -113,4 +113,4 @@ The flags appear in this order:
 
 The weights, priors, thresholds, prior strength, bands and coverage floor are Heliolytics choices. They are not validated medicine, and no universal industry formula exists. If you change one of them, replay a test database into a fresh target and compare the results.
 
-The on-wrist temperature flag is a project proxy. A sample is on wrist when it is 30 to 40 C and a canonical `0x01` heart rate sample exists in the same minute. A missing heart rate can mean missing device history. It does not prove that the strap was off the wrist.
+A temperature sample is on wrist when it is unflagged, within 0 to 50 C, and a usable `0x01` activity minute exists in the same minute with the device's off-wrist flag clear. Blank, flagged, off-wrist or missing activity gives off wrist. A valid heart rate is not required.

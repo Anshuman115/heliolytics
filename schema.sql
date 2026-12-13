@@ -166,7 +166,6 @@ CREATE TABLE temperature_samples (
   observed_at   TIMESTAMPTZ NOT NULL,
   out_of_range  BOOLEAN NOT NULL DEFAULT false,
   day_key       DATE GENERATED ALWAYS AS ((sampled_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
-  CHECK (out_of_range OR NOT on_wrist OR (celsius >= 30 AND celsius <= 40)),
   flag_key      TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
   PRIMARY KEY (sampled_at, flag_key)
 );

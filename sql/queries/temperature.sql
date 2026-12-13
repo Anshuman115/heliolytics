@@ -1,6 +1,6 @@
 -- name: UpsertTemperatureSamples :exec
--- on_wrist is written false for new keys and never changed here; the wear proxy
--- has its own maintenance statement.
+-- on_wrist is written false for new keys and never changed here; the wear
+-- refresh has its own maintenance statement.
 INSERT INTO temperature_samples (sampled_at, celsius, on_wrist, session_id, observed_at, out_of_range)
 SELECT v.sampled_at, v.celsius, false, v.session_id, v.observed_at, v.out_of_range
 FROM ROWS FROM (
@@ -51,26 +51,36 @@ FROM computed
 GROUP BY day_key, day_start
 ORDER BY start_time ASC;
 
--- name: RefreshTemperatureWearProxy :many
+-- name: RefreshTemperatureWear :many
+-- A temperature sample is on wrist only when it is in the 0..50 C served range
+-- and a usable same-minute 0x01 activity row is present and not off wrist.
 UPDATE temperature_samples t
-SET on_wrist = candidate.valid
+SET on_wrist = candidate.worn
 FROM (
   SELECT ts.sampled_at,
-         (ts.celsius >= 30 AND ts.celsius <= 40 AND EXISTS (
-            SELECT 1 FROM heart_rate_samples h
-            WHERE h.source = '0x01'
-              AND NOT h.out_of_range
-              AND h.sampled_at >= date_trunc('minute', ts.sampled_at)
-              AND h.sampled_at < date_trunc('minute', ts.sampled_at) + INTERVAL '1 minute'
-         )) AS valid
+         (ts.celsius >= 0 AND ts.celsius <= 50 AND EXISTS (
+            SELECT 1 FROM activity_minutes a
+            WHERE NOT a.blank
+              AND NOT a.out_of_range
+              AND NOT a.off_wrist
+              AND a.sampled_at = date_trunc('minute', ts.sampled_at)
+         )) AS worn
   FROM temperature_samples ts
   WHERE NOT ts.out_of_range
     AND ts.sampled_at >= sqlc.arg(from_at) AND ts.sampled_at < sqlc.arg(to_at)
 ) AS candidate
 WHERE NOT t.out_of_range
   AND t.sampled_at = candidate.sampled_at
-  AND t.on_wrist IS DISTINCT FROM candidate.valid
+  AND t.on_wrist IS DISTINCT FROM candidate.worn
 RETURNING t.sampled_at AS sampled_at, t.on_wrist AS on_wrist;
+
+-- name: ListActivityMinutesForWear :many
+SELECT sampled_at, off_wrist
+FROM activity_minutes
+WHERE NOT blank
+  AND NOT out_of_range
+  AND sampled_at >= sqlc.arg(from_at) AND sampled_at < sqlc.arg(to_at)
+ORDER BY sampled_at ASC;
 
 -- name: TemperatureDayBounds :many
 (SELECT day_key FROM temperature_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
