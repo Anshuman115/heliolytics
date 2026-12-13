@@ -134,9 +134,6 @@ func TestRealFixtureUploadPersistsApprovedBytesAndMetrics(t *testing.T) {
 	if rows := result.Types["0x06"].Rows; rows != 0 {
 		t.Fatalf("0x06 rows = %d, want 0", rows)
 	}
-	if _, ok := result.Types["0x39"]; ok {
-		t.Fatal("0x39 must not be reported")
-	}
 
 	if sessions := s.count(t, "sync_sessions"); sessions != 1 {
 		t.Fatalf("sync_sessions = %d, want 1", sessions)
@@ -161,8 +158,14 @@ func TestRealFixtureUploadPersistsApprovedBytesAndMetrics(t *testing.T) {
 	if hr := s.countWhere(t, "heart_rate_samples", "source = '0x01'"); hr != 2109 {
 		t.Fatalf("heart_rate_samples source 0x01 = %d, want 2109", hr)
 	}
-	if hr := s.countWhere(t, "heart_rate_samples", "source = '0x46'"); hr != 180 {
-		t.Fatalf("heart_rate_samples source 0x46 = %d, want 180", hr)
+	if hr := s.countWhere(t, "heart_rate_samples", "source <> '0x01'"); hr != 0 {
+		t.Fatalf("heart_rate_samples with another source = %d, want 0", hr)
+	}
+	if recovery := s.count(t, "workout_recovery_hr"); recovery != 1 {
+		t.Fatalf("workout_recovery_hr = %d, want 1", recovery)
+	}
+	if bpm := s.queryText(t, "SELECT count || ':' || octet_length(bpm) FROM workout_recovery_hr"); bpm != "180:180" {
+		t.Fatalf("recovery block = %s, want 180:180", bpm)
 	}
 	if sleep := s.count(t, "sleep_sessions"); sleep != 2 {
 		t.Fatalf("sleep_sessions = %d, want 2", sleep)
@@ -454,7 +457,7 @@ func equalStrings(got, want []string) bool {
 	return true
 }
 
-func TestMalformedFramingRejectsWholeUpload(t *testing.T) {
+func TestMalformedFramingRejectsOnlyItsType(t *testing.T) {
 	s := newStack(t)
 	started, ended := realWindow(t)
 	session := sessionPart(t, "framing-2026-09-22", started, ended)
@@ -463,24 +466,40 @@ func TestMalformedFramingRejectsWholeUpload(t *testing.T) {
 	recorder := s.upload(t, phoneKid, session, catalog, map[string][]byte{
 		"0x01": {0x00, 0x00, 0x00},
 	})
-	if recorder.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("status %d, want 422: %s", recorder.Code, recorder.Body.String())
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200: %s", recorder.Code, recorder.Body.String())
 	}
-	if code := errorCode(t, recorder); code != "invalid_type" {
-		t.Fatalf("error code = %q, want invalid_type", code)
+	result := decodeResult(t, recorder)
+	if result.Complete {
+		t.Fatalf("complete = true with a rejected type: %+v", result.Types)
+	}
+	const warning = "type_rejected key=0x01 reason=invalid_framing offset=0"
+	rejected := result.Types["0x01"]
+	if rejected.Status != "partial" || rejected.Rows != 0 {
+		t.Fatalf("0x01 = %+v, want partial with no rows", rejected)
+	}
+	if len(rejected.Warnings) != 1 || rejected.Warnings[0] != warning {
+		t.Fatalf("0x01 warnings = %v, want %q", rejected.Warnings, warning)
 	}
 
+	stored := map[string]bool{"sync_sessions": true, "ingest_results": true, "raw_blobs": true, "auth_nonces": true}
 	for _, table := range appTables {
-		if table == "auth_nonces" {
+		if stored[table] {
 			continue
 		}
 		if count := s.count(t, table); count != 0 {
-			t.Fatalf("%s = %d rows after a rejected upload", table, count)
+			t.Fatalf("%s = %d rows after a rejected type", table, count)
 		}
+	}
+	if sessions := s.count(t, "sync_sessions"); sessions != 1 {
+		t.Fatalf("sync_sessions = %d, want the rejected upload's session", sessions)
+	}
+	if blobs := s.count(t, "raw_blobs"); blobs != 1 {
+		t.Fatalf("raw_blobs = %d, want the rejected type's bytes kept", blobs)
 	}
 
 	s.uploadOK(t, realSession(t), realCatalog(t), realBlobs(t))
-	if sessions := s.count(t, "sync_sessions"); sessions != 1 {
+	if sessions := s.count(t, "sync_sessions"); sessions != 2 {
 		t.Fatalf("sync_sessions = %d after the retry", sessions)
 	}
 	if steps := s.count(t, "step_samples"); steps != 2109 {

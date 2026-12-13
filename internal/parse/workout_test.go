@@ -64,12 +64,14 @@ func encodeWorkout(spec workoutSpec) []byte {
 	return append(out, 0x00)
 }
 
+var workoutDetailHeader = []byte{1, 12, 'p', 's', 'm', 'h'}
+
 func detailStream(times ...time.Time) []byte {
 	var out []byte
 	for _, at := range times {
 		out = append(out, workoutDetailHeader...)
 		millis := at.UnixMilli()
-		for index := range workoutDetailTimestampSize {
+		for index := range 8 {
 			out = append(out, byte(millis>>(8*index)))
 		}
 	}
@@ -77,7 +79,7 @@ func detailStream(times ...time.Time) []byte {
 }
 
 func workoutWindow(center time.Time) Window {
-	return Window{StartedAt: center.Add(-time.Hour), EndedAt: center.Add(4 * time.Hour)}
+	return Window{Now: center.Add(4 * time.Hour)}
 }
 
 func TestWorkoutUnknownSportKeepsNumericID(t *testing.T) {
@@ -151,6 +153,24 @@ func TestWorkoutWithoutVersionMarkerIsRejected(t *testing.T) {
 	}
 }
 
+func TestWorkoutBrokenTailDoesNotAttachDetail(t *testing.T) {
+	start := time.Date(2026, 6, 22, 2, 20, 16, 0, time.UTC)
+	summary := encodeWorkout(workoutSpec{start: start.Unix(), duration: 60})
+	for _, tail := range [][]byte{{8, 3, 1}, {1, 2}, {31, 128}, {4, 0x82, 1}} {
+		batch, err := ParseBlobs(Catalog{}, map[string][]byte{
+			health.TypeWorkout:       summary,
+			health.TypeWorkoutDetail: append(detailStream(start), tail...),
+		}, workoutWindow(start))
+		if err != nil || batch.Types[health.TypeWorkoutDetail].Status != StatusRejected ||
+			len(batch.Observations.Workouts) != 1 || batch.Observations.Workouts[0].HasDetail {
+			t.Fatalf("tail %x: %+v, %v", tail, batch, err)
+		}
+	}
+	if _, _, err := parseWorkoutSummaries(append(summary, 0x80, 0x80), workoutWindow(start)); err == nil {
+		t.Fatal("invalid summary separator accepted")
+	}
+}
+
 func TestDetailOnlyInputCreatesNoWorkout(t *testing.T) {
 	start := time.Date(2026, 6, 22, 2, 20, 16, 0, time.UTC)
 	batch, err := ParseBlobs(Catalog{}, map[string][]byte{
@@ -205,8 +225,8 @@ func TestDetailTrailerBlocksKeepTheWorkoutCount(t *testing.T) {
 	}
 	result := batch.Types[health.TypeWorkoutDetail]
 	if result.Dropped != 1 || len(result.Warnings) != 1 ||
-		result.Warnings[0].String() != "unmatched_workout_detail offset=12 count=1" {
-		t.Fatalf("result = %+v, want the trailer block warned at offset 12", result)
+		result.Warnings[0].String() != "unmatched_workout_detail offset=14 count=1" {
+		t.Fatalf("result = %+v, want the trailer block warned at offset 14", result)
 	}
 }
 

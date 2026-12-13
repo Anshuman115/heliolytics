@@ -4,9 +4,12 @@ package ingest
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
 	"sort"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/parse"
 	"github.com/Anshuman115/heliolytics/internal/rollup"
 	"github.com/Anshuman115/heliolytics/internal/store"
@@ -16,7 +19,8 @@ type TypeResult struct {
 	Status        string     `json:"status"`
 	Rows          int        `json:"rows"`
 	Dropped       int        `json:"dropped"`
-	TrailingBytes int        `json:"trailingBytes"`
+	Flagged       int        `json:"flagged"`
+	TrailingBytes int        `json:"trailingBytes"` // always 0: a truncated record rejects its type; kept for the response shape
 	Warnings      []string   `json:"warnings"`
 	DataThrough   *time.Time `json:"dataThrough"`
 }
@@ -39,6 +43,13 @@ func Run(ctx context.Context, st *store.Store, meta store.SessionMeta,
 	}
 	var result Result
 	err := st.WithTx(ctx, func(tx *store.Tx) error {
+		saved, err := tx.RetryResult(ctx, meta, catalog, raw)
+		if err != nil {
+			return err
+		}
+		if saved != nil {
+			return json.Unmarshal(saved, &result)
+		}
 		batch, codes, mutation, err := write(ctx, tx, meta, catalog, blobs, raw)
 		if err != nil {
 			return err
@@ -56,8 +67,12 @@ func Run(ctx context.Context, st *store.Store, meta store.SessionMeta,
 		if err != nil {
 			return err
 		}
-		result = buildResult(meta.ID, batch, through)
-		return nil
+		result = buildResult(meta.ID, batch, codes, through)
+		response, err := json.Marshal(result)
+		if err != nil {
+			return err
+		}
+		return tx.SaveIngestResult(ctx, meta.ID, response)
 	})
 	if err != nil {
 		return Result{}, err
@@ -77,20 +92,25 @@ func Persist(ctx context.Context, tx *store.Tx, meta store.SessionMeta,
 	return mutation, err
 }
 
+// write parses with the clock the session was received at. A live upload has
+// none yet, so it takes the server clock now; replay carries the original.
 func write(ctx context.Context, tx *store.Tx, meta store.SessionMeta, catalog []byte,
 	payloads map[string][]byte, blobs []store.RawBlob) (parse.ParsedBatch, []string, store.Mutation, error) {
+	if meta.ReceivedAt.IsZero() {
+		meta.ReceivedAt = time.Now()
+	}
+	meta = meta.Normalized()
 	parsedCatalog, err := parse.ParseCatalog(catalog, meta.ID)
 	if err != nil {
 		return parse.ParsedBatch{}, nil, store.Mutation{}, err
 	}
-	batch, err := parse.ParseBlobs(parsedCatalog, payloads,
-		parse.Window{StartedAt: meta.StartedAt, EndedAt: meta.EndedAt})
+	batch, err := parse.ParseBlobs(parsedCatalog, payloads, parse.Window{Now: meta.ReceivedAt})
 	if err != nil {
 		return parse.ParsedBatch{}, nil, store.Mutation{}, err
 	}
 
-	codes := make([]string, 0, len(batch.Types))
-	for code := range batch.Types {
+	codes := make([]string, 0, len(payloads))
+	for code := range payloads {
 		codes = append(codes, code)
 	}
 	sort.Strings(codes)
@@ -101,34 +121,57 @@ func write(ctx context.Context, tx *store.Tx, meta store.SessionMeta, catalog []
 		Blobs:        blobs,
 		Observations: batch.Observations,
 		TypeCodes:    codes,
+		Cursors:      confirmedCursors(parsedCatalog, batch.Types, payloads),
 	})
 	return batch, codes, mutation, err
 }
 
-func buildResult(sessionID string, batch parse.ParsedBatch, through map[string]*time.Time) Result {
-	types := make(map[string]TypeResult, len(batch.Types))
+func buildResult(sessionID string, batch parse.ParsedBatch, codes []string,
+	through map[string]*time.Time) Result {
+	types := make(map[string]TypeResult, len(codes))
+	topWarnings := []string{}
 	complete := true
-	for code, parsed := range batch.Types {
+	for _, code := range codes {
+		parsed, ok := batch.Types[code]
+		if !ok {
+			// The key is well formed and stored raw, but no parser reads it.
+			types[code] = TypeResult{
+				Status:      parse.StatusRawOnly,
+				Warnings:    []string{},
+				DataThrough: through[code],
+			}
+			if !slices.Contains(health.KnownRawKeys, code) {
+				topWarnings = append(topWarnings, "unknown_part "+code)
+			}
+			continue
+		}
 		warnings := make([]string, 0, len(parsed.Warnings))
 		for _, w := range parsed.Warnings {
 			warnings = append(warnings, w.String())
 		}
-		if parsed.Status == parse.StatusPartial {
+		status := parsed.Status
+		if status == parse.StatusRejected {
+			// The wire has three statuses; a rejected type reads as partial.
+			status = parse.StatusPartial
+			topWarnings = append(topWarnings, warnings...)
+		}
+		if status == parse.StatusPartial {
 			complete = false
 		}
 		types[code] = TypeResult{
-			Status:        parsed.Status,
-			Rows:          parsed.Rows,
-			Dropped:       parsed.Dropped,
-			TrailingBytes: parsed.TrailingBytes,
-			Warnings:      warnings,
-			DataThrough:   through[code],
+			Status:      status,
+			Rows:        parsed.Rows,
+			Dropped:     parsed.Dropped,
+			Flagged:     parsed.Flagged,
+			Warnings:    warnings,
+			DataThrough: through[code],
 		}
 	}
+	sort.Strings(topWarnings)
 	return Result{
 		SessionID: sessionID,
 		Complete:  complete,
 		Types:     types,
-		Warnings:  []string{},
+		Warnings:  topWarnings,
 	}
 }

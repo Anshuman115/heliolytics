@@ -64,19 +64,26 @@ WITH bounds AS (
 SELECT b.day::date AS day
 FROM bounds b
 WHERE EXISTS (SELECT 1 FROM heart_rate_samples s
-              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at)
+              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM step_samples s
-              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at)
+              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM temperature_samples s
-              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at)
+              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM hrv_samples s
-              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at)
+              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM stress_samples s
-              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at)
+              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM resp_samples s
-              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at)
+              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM spo2_samples s
-              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at)
+              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM sleep_sessions ss WHERE ss.day_key = b.day)
    OR EXISTS (SELECT 1 FROM activities a WHERE a.day_key = b.day)
    OR EXISTS (SELECT 1 FROM pai_scores p WHERE p.day_key = b.day)

@@ -65,17 +65,3 @@ func TestRestingHeartRateCoverageFloor(t *testing.T) {
 		t.Fatalf("5 of 10 minutes = %v, want NULL below 60%% coverage", *got)
 	}
 }
-
-func TestRestingHeartRateIgnoresSnapshotSource(t *testing.T) {
-	window := spanOf(at(1, 0), at(1, 5))
-	rows := []health.HeartRateSample{
-		{At: at(1, 0), Source: "0x46", BPM: 40},
-		{At: at(1, 1), Source: "0x46", BPM: 40},
-		{At: at(1, 2), Source: "0x46", BPM: 40},
-		{At: at(1, 3), Source: "0x46", BPM: 40},
-		{At: at(1, 4), Source: "0x46", BPM: 40},
-	}
-	if got := restingHeartRate(rows, window); got != nil {
-		t.Fatalf("0x46 rows = %v, want NULL", *got)
-	}
-}

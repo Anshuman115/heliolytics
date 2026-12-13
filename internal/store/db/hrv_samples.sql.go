@@ -12,9 +12,9 @@ import (
 )
 
 const hrvDayBounds = `-- name: HrvDayBounds :many
-(SELECT day_key FROM hrv_samples ORDER BY sampled_at ASC LIMIT 1)
+(SELECT day_key FROM hrv_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
 UNION ALL
-(SELECT day_key FROM hrv_samples ORDER BY sampled_at DESC LIMIT 1)
+(SELECT day_key FROM hrv_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
 `
 
 func (q *Queries) HrvDayBounds(ctx context.Context) ([]pgtype.Date, error) {
@@ -41,6 +41,7 @@ const listHrvSamples = `-- name: ListHrvSamples :many
 SELECT sampled_at, rmssd_ms::float8 AS rmssd, session_id, observed_at
 FROM hrv_samples
 WHERE sampled_at >= $1 AND sampled_at < $2
+  AND NOT out_of_range
 ORDER BY sampled_at ASC
 `
 
@@ -82,21 +83,28 @@ func (q *Queries) ListHrvSamples(ctx context.Context, arg ListHrvSamplesParams) 
 }
 
 const listHrvSamplesByKeys = `-- name: ListHrvSamplesByKeys :many
-SELECT sampled_at, rmssd_ms::float8 AS rmssd, session_id, observed_at
+SELECT sampled_at, rmssd_ms::float8 AS rmssd, session_id, observed_at, out_of_range
 FROM hrv_samples
 WHERE sampled_at = ANY($1::timestamptz[])
+  AND (NOT out_of_range OR session_id = $2::text)
 ORDER BY sampled_at ASC
 `
+
+type ListHrvSamplesByKeysParams struct {
+	Keys      []pgtype.Timestamptz `json:"keys"`
+	SessionID string               `json:"session_id"`
+}
 
 type ListHrvSamplesByKeysRow struct {
 	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
 	Rmssd      float64            `json:"rmssd"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
 }
 
-func (q *Queries) ListHrvSamplesByKeys(ctx context.Context, keys []pgtype.Timestamptz) ([]ListHrvSamplesByKeysRow, error) {
-	rows, err := q.db.Query(ctx, listHrvSamplesByKeys, keys)
+func (q *Queries) ListHrvSamplesByKeys(ctx context.Context, arg ListHrvSamplesByKeysParams) ([]ListHrvSamplesByKeysRow, error) {
+	rows, err := q.db.Query(ctx, listHrvSamplesByKeys, arg.Keys, arg.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -109,6 +117,7 @@ func (q *Queries) ListHrvSamplesByKeys(ctx context.Context, keys []pgtype.Timest
 			&i.Rmssd,
 			&i.SessionID,
 			&i.ObservedAt,
+			&i.OutOfRange,
 		); err != nil {
 			return nil, err
 		}
@@ -122,7 +131,8 @@ func (q *Queries) ListHrvSamplesByKeys(ctx context.Context, keys []pgtype.Timest
 
 const maxHrvSampleAt = `-- name: MaxHrvSampleAt :one
 SELECT sampled_at FROM hrv_samples
-WHERE ($1::text IS NULL OR session_id = $1::text)
+WHERE NOT out_of_range
+  AND ($1::text IS NULL OR session_id = $1::text)
 ORDER BY sampled_at DESC
 LIMIT 1
 `
@@ -135,19 +145,21 @@ func (q *Queries) MaxHrvSampleAt(ctx context.Context, sessionID pgtype.Text) (pg
 }
 
 const upsertHrvSamples = `-- name: UpsertHrvSamples :exec
-INSERT INTO hrv_samples (sampled_at, rmssd_ms, session_id, observed_at)
-SELECT v.sampled_at, v.rmssd, v.session_id, v.observed_at
+INSERT INTO hrv_samples (sampled_at, rmssd_ms, session_id, observed_at, out_of_range)
+SELECT v.sampled_at, v.rmssd, v.session_id, v.observed_at, v.out_of_range
 FROM ROWS FROM (
   unnest($1::timestamptz[]),
   unnest($2::real[]),
   unnest($3::text[]),
-  unnest($4::timestamptz[])
-) AS v(sampled_at, rmssd, session_id, observed_at)
-ON CONFLICT (sampled_at) DO UPDATE SET
+  unnest($4::timestamptz[]),
+  unnest($5::boolean[])
+) AS v(sampled_at, rmssd, session_id, observed_at, out_of_range)
+ON CONFLICT (sampled_at, flag_key) DO UPDATE SET
   rmssd_ms = EXCLUDED.rmssd_ms,
   session_id = EXCLUDED.session_id,
   observed_at = EXCLUDED.observed_at
-WHERE (EXCLUDED.observed_at, EXCLUDED.session_id COLLATE "C")
+WHERE NOT hrv_samples.out_of_range
+  AND (EXCLUDED.observed_at, EXCLUDED.session_id COLLATE "C")
       >= (hrv_samples.observed_at, hrv_samples.session_id COLLATE "C")
 `
 
@@ -156,6 +168,7 @@ type UpsertHrvSamplesParams struct {
 	Rmssd      []float32            `json:"rmssd"`
 	SessionID  []string             `json:"session_id"`
 	ObservedAt []pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange []bool               `json:"out_of_range"`
 }
 
 func (q *Queries) UpsertHrvSamples(ctx context.Context, arg UpsertHrvSamplesParams) error {
@@ -164,6 +177,7 @@ func (q *Queries) UpsertHrvSamples(ctx context.Context, arg UpsertHrvSamplesPara
 		arg.Rmssd,
 		arg.SessionID,
 		arg.ObservedAt,
+		arg.OutOfRange,
 	)
 	return err
 }

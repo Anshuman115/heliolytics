@@ -15,6 +15,7 @@ const listRespSamples = `-- name: ListRespSamples :many
 SELECT sampled_at, br_min::float8 AS br_min, session_id, observed_at
 FROM resp_samples
 WHERE sampled_at >= $1 AND sampled_at < $2
+  AND NOT out_of_range
 ORDER BY sampled_at ASC
 `
 
@@ -56,21 +57,28 @@ func (q *Queries) ListRespSamples(ctx context.Context, arg ListRespSamplesParams
 }
 
 const listRespSamplesByKeys = `-- name: ListRespSamplesByKeys :many
-SELECT sampled_at, br_min::float8 AS br_min, session_id, observed_at
+SELECT sampled_at, br_min::float8 AS br_min, session_id, observed_at, out_of_range
 FROM resp_samples
 WHERE sampled_at = ANY($1::timestamptz[])
+  AND (NOT out_of_range OR session_id = $2::text)
 ORDER BY sampled_at ASC
 `
+
+type ListRespSamplesByKeysParams struct {
+	Keys      []pgtype.Timestamptz `json:"keys"`
+	SessionID string               `json:"session_id"`
+}
 
 type ListRespSamplesByKeysRow struct {
 	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
 	BrMin      float64            `json:"br_min"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
 }
 
-func (q *Queries) ListRespSamplesByKeys(ctx context.Context, keys []pgtype.Timestamptz) ([]ListRespSamplesByKeysRow, error) {
-	rows, err := q.db.Query(ctx, listRespSamplesByKeys, keys)
+func (q *Queries) ListRespSamplesByKeys(ctx context.Context, arg ListRespSamplesByKeysParams) ([]ListRespSamplesByKeysRow, error) {
+	rows, err := q.db.Query(ctx, listRespSamplesByKeys, arg.Keys, arg.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +91,7 @@ func (q *Queries) ListRespSamplesByKeys(ctx context.Context, keys []pgtype.Times
 			&i.BrMin,
 			&i.SessionID,
 			&i.ObservedAt,
+			&i.OutOfRange,
 		); err != nil {
 			return nil, err
 		}
@@ -96,7 +105,8 @@ func (q *Queries) ListRespSamplesByKeys(ctx context.Context, keys []pgtype.Times
 
 const maxRespSampleAt = `-- name: MaxRespSampleAt :one
 SELECT sampled_at FROM resp_samples
-WHERE ($1::text IS NULL OR session_id = $1::text)
+WHERE NOT out_of_range
+  AND ($1::text IS NULL OR session_id = $1::text)
 ORDER BY sampled_at DESC
 LIMIT 1
 `
@@ -109,9 +119,9 @@ func (q *Queries) MaxRespSampleAt(ctx context.Context, sessionID pgtype.Text) (p
 }
 
 const respDayBounds = `-- name: RespDayBounds :many
-(SELECT day_key FROM resp_samples ORDER BY sampled_at ASC LIMIT 1)
+(SELECT day_key FROM resp_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
 UNION ALL
-(SELECT day_key FROM resp_samples ORDER BY sampled_at DESC LIMIT 1)
+(SELECT day_key FROM resp_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
 `
 
 func (q *Queries) RespDayBounds(ctx context.Context) ([]pgtype.Date, error) {
@@ -135,19 +145,21 @@ func (q *Queries) RespDayBounds(ctx context.Context) ([]pgtype.Date, error) {
 }
 
 const upsertRespSamples = `-- name: UpsertRespSamples :exec
-INSERT INTO resp_samples (sampled_at, br_min, session_id, observed_at)
-SELECT v.sampled_at, v.br_min, v.session_id, v.observed_at
+INSERT INTO resp_samples (sampled_at, br_min, session_id, observed_at, out_of_range)
+SELECT v.sampled_at, v.br_min, v.session_id, v.observed_at, v.out_of_range
 FROM ROWS FROM (
   unnest($1::timestamptz[]),
   unnest($2::real[]),
   unnest($3::text[]),
-  unnest($4::timestamptz[])
-) AS v(sampled_at, br_min, session_id, observed_at)
-ON CONFLICT (sampled_at) DO UPDATE SET
+  unnest($4::timestamptz[]),
+  unnest($5::boolean[])
+) AS v(sampled_at, br_min, session_id, observed_at, out_of_range)
+ON CONFLICT (sampled_at, flag_key) DO UPDATE SET
   br_min = EXCLUDED.br_min,
   session_id = EXCLUDED.session_id,
   observed_at = EXCLUDED.observed_at
-WHERE (EXCLUDED.observed_at, EXCLUDED.session_id COLLATE "C")
+WHERE NOT resp_samples.out_of_range
+  AND (EXCLUDED.observed_at, EXCLUDED.session_id COLLATE "C")
       >= (resp_samples.observed_at, resp_samples.session_id COLLATE "C")
 `
 
@@ -156,6 +168,7 @@ type UpsertRespSamplesParams struct {
 	BrMin      []float32            `json:"br_min"`
 	SessionID  []string             `json:"session_id"`
 	ObservedAt []pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange []bool               `json:"out_of_range"`
 }
 
 func (q *Queries) UpsertRespSamples(ctx context.Context, arg UpsertRespSamplesParams) error {
@@ -164,6 +177,7 @@ func (q *Queries) UpsertRespSamples(ctx context.Context, arg UpsertRespSamplesPa
 		arg.BrMin,
 		arg.SessionID,
 		arg.ObservedAt,
+		arg.OutOfRange,
 	)
 	return err
 }

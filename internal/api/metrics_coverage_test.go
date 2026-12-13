@@ -1,11 +1,15 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
+	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
 func TestCoverageCarriesEveryMeasuredType(t *testing.T) {
@@ -24,9 +28,13 @@ func TestCoverageCarriesEveryMeasuredType(t *testing.T) {
 		LastIngestAt *string            `json:"lastIngestAt"`
 		DataThrough  *string            `json:"dataThrough"`
 		Types        map[string]*string `json:"types"`
+		Cursors      map[string]string  `json:"cursors"`
 	}
 	decodeJSON(t, recorder, &body)
 
+	if body.Cursors == nil || len(body.Cursors) != 0 {
+		t.Fatalf("cursors = %v, want an empty object", body.Cursors)
+	}
 	if body.HasData {
 		t.Fatal("hasData true on an empty database")
 	}
@@ -89,5 +97,30 @@ func TestCoverageReportsStoredWatermark(t *testing.T) {
 	}
 	if body.Types["0x46"] != nil {
 		t.Fatalf("types[0x46] = %v, want null", *body.Types["0x46"])
+	}
+}
+
+func TestCoverageBodyKeepsMeasuredKeysAndAddsCursors(t *testing.T) {
+	at := time.Date(2026, 6, 1, 0, 1, 0, 0, time.UTC)
+	body := coverageBody(store.DataCoverage{
+		Types:   map[string]*time.Time{health.TypeActivity: &at},
+		Cursors: map[string]time.Time{"0x57": at, "ch0049_08": at.Add(time.Hour)},
+	})
+	if len(body.Types) != len(health.MeasuredTypes) {
+		t.Fatalf("types = %v, want exactly the measured keys", body.Types)
+	}
+	if body.Types["0x01"] == nil || *body.Types["0x01"] != "2026-06-01T00:01:00Z" || body.Types["0x0D"] != nil {
+		t.Fatalf("types = %v", body.Types)
+	}
+	if body.Cursors["0x57"] != "2026-06-01T00:01:00Z" || body.Cursors["ch0049_08"] != "2026-06-01T01:01:00Z" ||
+		len(body.Cursors) != 2 {
+		t.Fatalf("cursors = %v", body.Cursors)
+	}
+	raw, err := json.Marshal(coverageBody(store.DataCoverage{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"cursors":{}`) {
+		t.Fatalf("empty cursors must serialize as an object: %s", raw)
 	}
 }

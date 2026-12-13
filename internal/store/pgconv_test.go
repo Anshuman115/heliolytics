@@ -66,12 +66,18 @@ func TestCanonicalJSONIgnoresPropertyOrder(t *testing.T) {
 }
 
 func TestValidateTypeCodeShape(t *testing.T) {
-	for _, good := range []string{"0x01", "0x0D", "0x2E", "0x49"} {
+	for _, good := range []string{
+		"0x01", "0x0D", "0x2E", "0x49", "0x5A",
+		"ch0049_08", "ch0049_0c", "ch0022_0c", "probe",
+	} {
 		if err := validateTypeCode(good); err != nil {
 			t.Fatalf("validateTypeCode(%q): %v", good, err)
 		}
 	}
-	for _, bad := range []string{"", "0x1", "0x001", "0X01", "0x0d", "0xGG"} {
+	for _, bad := range []string{
+		"", "0x1", "0x001", "0X01", "0x0d", "0x5a", "0xGG",
+		"ch0049_8", "ch0049_08_raw", "probe_raw.bin",
+	} {
 		if err := validateTypeCode(bad); err == nil {
 			t.Fatalf("validateTypeCode(%q) accepted an invalid code", bad)
 		}

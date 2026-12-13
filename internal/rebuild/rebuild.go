@@ -106,6 +106,11 @@ func replay(ctx context.Context, src, dst *store.Tx, log func(string)) error {
 			if err != nil {
 				return err
 			}
+			if session.Response != nil {
+				if err := dst.SaveIngestResult(ctx, session.Meta.ID, session.Response); err != nil {
+					return err
+				}
+			}
 			if mutation.Changed {
 				changed = true
 				days = append(days, mutation.Days...)

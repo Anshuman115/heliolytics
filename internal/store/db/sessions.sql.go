@@ -11,6 +11,33 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getIngestResult = `-- name: GetIngestResult :one
+SELECT s.session_id, s.device_mac, s.started_at, s.ended_at, s.battery_pct, s.catalog, s.received_at, r.response
+FROM sync_sessions s JOIN ingest_results r USING (session_id)
+WHERE s.session_id = $1
+`
+
+type GetIngestResultRow struct {
+	SyncSession SyncSession `json:"sync_session"`
+	Response    []byte      `json:"response"`
+}
+
+func (q *Queries) GetIngestResult(ctx context.Context, sessionID string) (GetIngestResultRow, error) {
+	row := q.db.QueryRow(ctx, getIngestResult, sessionID)
+	var i GetIngestResultRow
+	err := row.Scan(
+		&i.SyncSession.SessionID,
+		&i.SyncSession.DeviceMac,
+		&i.SyncSession.StartedAt,
+		&i.SyncSession.EndedAt,
+		&i.SyncSession.BatteryPct,
+		&i.SyncSession.Catalog,
+		&i.SyncSession.ReceivedAt,
+		&i.Response,
+	)
+	return i, err
+}
+
 const getSessionEnvelope = `-- name: GetSessionEnvelope :one
 SELECT session_id, device_mac, started_at, ended_at, battery_pct, catalog, received_at
 FROM sync_sessions
@@ -32,15 +59,30 @@ func (q *Queries) GetSessionEnvelope(ctx context.Context, sessionID string) (Syn
 	return i, err
 }
 
+const insertIngestResult = `-- name: InsertIngestResult :exec
+INSERT INTO ingest_results (session_id, response) VALUES ($1, $2)
+`
+
+type InsertIngestResultParams struct {
+	SessionID string `json:"session_id"`
+	Response  []byte `json:"response"`
+}
+
+func (q *Queries) InsertIngestResult(ctx context.Context, arg InsertIngestResultParams) error {
+	_, err := q.db.Exec(ctx, insertIngestResult, arg.SessionID, arg.Response)
+	return err
+}
+
 const insertSession = `-- name: InsertSession :exec
-INSERT INTO sync_sessions (session_id, device_mac, started_at, ended_at, battery_pct, catalog)
+INSERT INTO sync_sessions (session_id, device_mac, started_at, ended_at, battery_pct, catalog, received_at)
 VALUES (
   $1,
   $2,
   $3,
   $4,
   $5,
-  $6
+  $6,
+  COALESCE($7::timestamptz, clock_timestamp())
 )
 `
 
@@ -51,6 +93,7 @@ type InsertSessionParams struct {
 	EndedAt    pgtype.Timestamptz `json:"ended_at"`
 	BatteryPct pgtype.Int2        `json:"battery_pct"`
 	Catalog    []byte             `json:"catalog"`
+	ReceivedAt pgtype.Timestamptz `json:"received_at"`
 }
 
 func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) error {
@@ -61,6 +104,7 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 		arg.EndedAt,
 		arg.BatteryPct,
 		arg.Catalog,
+		arg.ReceivedAt,
 	)
 	return err
 }
@@ -77,9 +121,9 @@ func (q *Queries) LastSessionReceivedAt(ctx context.Context) (pgtype.Timestamptz
 }
 
 const listSessionsByIDs = `-- name: ListSessionsByIDs :many
-SELECT session_id, device_mac, started_at, ended_at, battery_pct, catalog
-FROM sync_sessions
-WHERE session_id = ANY($1::text[])
+SELECT s.session_id, s.device_mac, s.started_at, s.ended_at, s.battery_pct, s.catalog, s.received_at, r.response
+FROM sync_sessions s LEFT JOIN ingest_results r USING (session_id)
+WHERE s.session_id = ANY($1::text[])
 `
 
 type ListSessionsByIDsRow struct {
@@ -89,6 +133,8 @@ type ListSessionsByIDsRow struct {
 	EndedAt    pgtype.Timestamptz `json:"ended_at"`
 	BatteryPct pgtype.Int2        `json:"battery_pct"`
 	Catalog    []byte             `json:"catalog"`
+	ReceivedAt pgtype.Timestamptz `json:"received_at"`
+	Response   []byte             `json:"response"`
 }
 
 func (q *Queries) ListSessionsByIDs(ctx context.Context, ids []string) ([]ListSessionsByIDsRow, error) {
@@ -107,6 +153,8 @@ func (q *Queries) ListSessionsByIDs(ctx context.Context, ids []string) ([]ListSe
 			&i.EndedAt,
 			&i.BatteryPct,
 			&i.Catalog,
+			&i.ReceivedAt,
+			&i.Response,
 		); err != nil {
 			return nil, err
 		}

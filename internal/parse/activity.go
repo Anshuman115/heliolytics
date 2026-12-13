@@ -15,12 +15,13 @@ type activityRecord struct {
 	off   int
 	steps byte
 	bpm   byte
+	blank bool
 }
 
-func activityRecords(raw []byte, catalog Catalog) ([]activityRecord, int, error) {
-	minutes, trailing, err := minuteRecords(health.TypeActivity, raw, findEntry(catalog, health.TypeActivity), activityStride)
+func activityRecords(raw []byte, catalog Catalog) ([]activityRecord, error) {
+	minutes, err := minuteRecords(health.TypeActivity, raw, findEntry(catalog, health.TypeActivity), activityStride)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	out := make([]activityRecord, len(minutes))
 	for i, minute := range minutes {
@@ -29,22 +30,51 @@ func activityRecords(raw []byte, catalog Catalog) ([]activityRecord, int, error)
 			off:   minute.off,
 			steps: raw[minute.off+2],
 			bpm:   raw[minute.off+3],
+			blank: blankActivityMinute(raw[minute.off : minute.off+activityStride]),
 		}
 	}
-	return out, trailing, nil
+	return out, nil
+}
+
+// blankActivityMinute reports an unwritten minute: every byte is 0xff.
+func blankActivityMinute(record []byte) bool {
+	for _, value := range record {
+		if value != 0xFF {
+			return false
+		}
+	}
+	return true
+}
+
+// cutAheadOfNow ends the payload at the first blank minute dated after the
+// parse clock. A blank minute ahead of the clock means nothing real follows it.
+func cutAheadOfNow(records []activityRecord, now time.Time) []activityRecord {
+	for i, record := range records {
+		if record.blank && record.at.After(now) {
+			return records[:i]
+		}
+	}
+	return records
 }
 
 func parseActivity(raw []byte, catalog Catalog, window Window) ([]health.HeartRateSample, []health.StepSample, TypeResult, error) {
-	records, trailing, err := activityRecords(raw, catalog)
+	records, err := activityRecords(raw, catalog)
 	if err != nil {
 		return nil, nil, TypeResult{}, err
 	}
-	heartRate, heartRateDropped := heartRateRows(records, window)
-	steps, stepsDropped := stepRows(records, window)
-	through := latest(heartRate, func(r health.HeartRateSample) time.Time { return r.At })
-	if stepsThrough := latest(steps, func(r health.StepSample) time.Time { return r.At }); stepsThrough != nil {
+	records = cutAheadOfNow(records, window.Now)
+	heartRate, heartRateDropped := heartRateRows(records)
+	steps, stepsDropped := stepRows(records)
+	hrEligible, hrFlagged, through := tally(heartRate,
+		func(r health.HeartRateSample) time.Time { return r.At },
+		func(r health.HeartRateSample) bool { return r.OutOfRange })
+	stepEligible, stepFlagged, stepsThrough := tally(steps,
+		func(r health.StepSample) time.Time { return r.At },
+		func(r health.StepSample) bool { return r.OutOfRange })
+	if stepsThrough != nil {
 		through = maxTime(through, *stepsThrough)
 	}
-	result := newResult(len(raw), trailing, len(heartRate)+len(steps), heartRateDropped+stepsDropped, through)
+	result := newResult(hrEligible+stepEligible, heartRateDropped+stepsDropped, through)
+	result.Flagged = hrFlagged + stepFlagged
 	return heartRate, steps, result, nil
 }

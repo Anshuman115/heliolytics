@@ -1,7 +1,6 @@
 package parse
 
 import (
-	"errors"
 	"reflect"
 	"testing"
 
@@ -49,7 +48,7 @@ func TestStepSeriesIsDeterministic(t *testing.T) {
 	}
 }
 
-func TestStepSeriesRetainsCompletePrefixOnTrailingFragment(t *testing.T) {
+func TestStepSeriesRejectsTruncatedFinalMinute(t *testing.T) {
 	catalog := loadFixtureCatalog(t)
 	window := loadFixtureWindow(t)
 	raw := fixtureBytes(t, health.TypeActivity)[:16892]
@@ -58,22 +57,13 @@ func TestStepSeriesRetainsCompletePrefixOnTrailingFragment(t *testing.T) {
 		t.Fatalf("parse truncated 0x01: %v", err)
 	}
 	result := batch.Types[health.TypeActivity]
-	if result.TrailingBytes != 4 || result.Status != StatusPartial {
-		t.Fatalf("result = %+v, want a four byte trailing fragment", result)
+	if result.Status != StatusRejected || len(result.Warnings) != 1 ||
+		result.Warnings[0].String() != "type_rejected key=0x01 reason=invalid_framing offset=16888" {
+		t.Fatalf("result = %+v, want the type rejected at the truncated minute", result)
 	}
-	if len(batch.Observations.Steps) != 2108 || len(batch.Observations.HeartRate) != 2108 {
-		t.Fatalf("rows = %d steps %d hr, want 2108 each", len(batch.Observations.Steps), len(batch.Observations.HeartRate))
-	}
-	last := batch.Observations.Steps[len(batch.Observations.Steps)-1].At
-	if got := formatFixtureTime(last); got != "2026-06-22T16:57:00Z" {
-		t.Fatalf("last step minute = %s, want 2026-06-22T16:57:00Z", got)
-	}
-	sum := 0
-	for _, row := range batch.Observations.Steps {
-		sum += row.Steps
-	}
-	if sum != 4564 {
-		t.Fatalf("step sum = %d, want 4564", sum)
+	if len(batch.Observations.Steps) != 0 || len(batch.Observations.HeartRate) != 0 {
+		t.Fatalf("rows = %d steps %d hr, want none from the complete prefix",
+			len(batch.Observations.Steps), len(batch.Observations.HeartRate))
 	}
 }
 
@@ -85,10 +75,16 @@ func TestStepSeriesRejectsInteriorBoundary(t *testing.T) {
 			{ByteOffset: 633, RoundStart: "2026-06-21T12:35:00"},
 		},
 	}}}
-	_, err := ParseBlobs(catalog,
+	batch, err := ParseBlobs(catalog,
 		map[string][]byte{health.TypeActivity: fixtureBytes(t, health.TypeActivity)}, loadFixtureWindow(t))
-	var parseErr *ParseError
-	if !errors.As(err, &parseErr) {
-		t.Fatalf("error = %v, want a structural *ParseError", err)
+	if err != nil {
+		t.Fatalf("parse blobs: %v, want the failure confined to the type", err)
+	}
+	result := batch.Types[health.TypeActivity]
+	if result.Status != StatusRejected {
+		t.Fatalf("status = %q, want rejected", result.Status)
+	}
+	if len(result.Warnings) != 1 || result.Warnings[0].Reason != ErrCodeInvalidFraming {
+		t.Fatalf("warnings = %v, want invalid_framing", result.Warnings)
 	}
 }

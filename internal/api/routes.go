@@ -18,8 +18,15 @@ type IngestFunc func(ctx context.Context, meta store.SessionMeta, catalog []byte
 type ProfileFunc func(ctx context.Context, profile *store.Profile) error
 
 const (
-	maxIngestBody  int64 = 16 << 20
-	maxProfileBody int64 = 64 << 10
+	// The signed multipart envelope counts toward the body cap. Only an upload of
+	// exactly session, catalog and one 0x07 part may exceed maxIngestBody, up to
+	// maxIngestLargeBody; ingestHandler.prepare enforces that. The route guard
+	// reads up to maxIngestLargeBody, so it is the only place the cap is wider.
+	maxIngestBody      int64 = 16 << 20
+	maxIngestPart      int64 = maxIngestBody
+	maxIngestLargeBody int64 = 32 << 20
+	maxIngestLargePart int64 = maxIngestLargeBody
+	maxProfileBody     int64 = 64 << 10
 )
 
 // Day limits are inclusive.
@@ -96,7 +103,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 			http.MethodPut: {protected: true, maxBody: maxProfileBody, prepare: profile.prepare, handler: http.HandlerFunc(profile.put)},
 		},
 		"/api/ingest": {
-			http.MethodPost: {protected: true, maxBody: maxIngestBody, prepare: upload.prepare, handler: http.HandlerFunc(upload.serve)},
+			http.MethodPost: {protected: true, maxBody: maxIngestLargeBody, prepare: upload.prepare, handler: http.HandlerFunc(upload.serve)},
 		},
 	}
 

@@ -9,6 +9,7 @@ LIMIT sqlc.arg(page_limit)::int;
 
 -- name: AnyApplicationRows :many
 SELECT EXISTS (SELECT 1 FROM sync_sessions) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM ingest_results) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM raw_blobs) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM heart_rate_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM step_samples) AS present
@@ -22,8 +23,10 @@ UNION ALL SELECT EXISTS (SELECT 1 FROM activities) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM sleep_observations) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM workout_observations) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM pai_scores) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM pai_records) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM daily_metrics) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM coverage) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM transfer_cursors) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM profile) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM auth_nonces) AS present;
 

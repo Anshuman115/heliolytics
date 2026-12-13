@@ -9,14 +9,11 @@ import (
 
 var fuzzCodes = []string{
 	health.TypeActivity, health.TypeWorkout, health.TypeWorkoutDetail, health.TypePAI, health.TypeStress, health.TypeSpO2,
-	health.TypeSpO2Sleep, health.TypeTemperature, health.TypeRespiration, health.TypeContinuousHR, health.TypeSleep, health.TypeHRV,
+	health.TypeSpO2Sleep, health.TypeTemperature, health.TypeRespiration, health.TypeRecoveryHR, health.TypeSleep, health.TypeHRV,
 }
 
 func fuzzWindow() Window {
-	return Window{
-		StartedAt: time.Date(2026, 6, 22, 17, 7, 40, 0, time.UTC),
-		EndedAt:   time.Date(2026, 6, 22, 17, 8, 11, 0, time.UTC),
-	}
+	return Window{Now: time.Date(2026, 6, 22, 17, 8, 11, 0, time.UTC)}
 }
 
 func fuzzBlobCatalog() Catalog {
@@ -48,8 +45,14 @@ func FuzzParseBlobs(f *testing.F) {
 			return
 		}
 		window := fuzzWindow()
+		kept := func(at time.Time) bool {
+			if code == health.TypeActivity {
+				return keepsMinute(at, false)
+			}
+			return window.contains(at)
+		}
 		for _, row := range batch.Observations.HeartRate {
-			if !window.contains(row.At) {
+			if !kept(row.At) {
 				t.Fatalf("%s HR row outside the window: %s", code, formatFixtureTime(row.At))
 			}
 			if row.BPM < health.MinBPM || row.BPM > health.MaxBPM {
@@ -57,7 +60,7 @@ func FuzzParseBlobs(f *testing.F) {
 			}
 		}
 		for _, row := range batch.Observations.Steps {
-			if !window.contains(row.At) {
+			if !kept(row.At) {
 				t.Fatalf("%s step row outside the window", code)
 			}
 			if row.Steps < 0 {
@@ -129,7 +132,7 @@ func FuzzParseWorkoutDetails(f *testing.F) {
 	f.Add(workoutDetailHeader)
 	f.Add(fixtureBytes(f, health.TypeWorkoutDetail))
 	f.Fuzz(func(t *testing.T, payload []byte) {
-		blocks, err := parseWorkoutDetailBlocks(payload)
+		blocks, err := workoutDetailPages(payload, nil)
 		if err != nil {
 			return
 		}

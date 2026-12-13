@@ -97,6 +97,53 @@ func testStore(t *testing.T) *store.Store {
 	return st
 }
 
+func testDB(t *testing.T, st *store.Store) *pgx.Conn {
+	t.Helper()
+	dsn, ok := testDSNs.Load(st)
+	if !ok {
+		t.Fatal("testDB: store was not opened by testStore")
+	}
+	conn, err := pgx.Connect(context.Background(), dsn.(string))
+	if err != nil {
+		t.Fatalf("testDB connect: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return conn
+}
+
+func rawBlobHashes(t *testing.T, st *store.Store, sessionID string) map[string]string {
+	t.Helper()
+	conn := testDB(t, st)
+	rows, err := conn.Query(context.Background(),
+		"SELECT type_code, encode(sha256, 'hex') FROM raw_blobs WHERE session_id = $1", sessionID)
+	if err != nil {
+		t.Fatalf("raw_blobs query: %v", err)
+	}
+	defer rows.Close()
+	out := make(map[string]string)
+	for rows.Next() {
+		var code, sum string
+		if err := rows.Scan(&code, &sum); err != nil {
+			t.Fatalf("raw_blobs scan: %v", err)
+		}
+		out[code] = sum
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("raw_blobs rows: %v", err)
+	}
+	return out
+}
+
+func tableCount(t *testing.T, st *store.Store, table string) int {
+	t.Helper()
+	conn := testDB(t, st)
+	var n int
+	if err := conn.QueryRow(context.Background(), "SELECT count(*) FROM "+table).Scan(&n); err != nil {
+		t.Fatalf("count %s: %v", table, err)
+	}
+	return n
+}
+
 func seed(t *testing.T, st *store.Store, statement string, args ...any) {
 	t.Helper()
 	dsn, ok := testDSNs.Load(st)

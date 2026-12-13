@@ -81,7 +81,9 @@ type HeartRateSample struct {
 	Bpm        int16              `json:"bpm"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
 	DayKey     pgtype.Date        `json:"day_key"`
+	FlagKey    string             `json:"flag_key"`
 }
 
 type HrvSample struct {
@@ -89,7 +91,38 @@ type HrvSample struct {
 	RmssdMs    float32            `json:"rmssd_ms"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
 	DayKey     pgtype.Date        `json:"day_key"`
+	FlagKey    string             `json:"flag_key"`
+}
+
+type IngestResult struct {
+	SessionID string `json:"session_id"`
+	Response  []byte `json:"response"`
+}
+
+type PaiRecord struct {
+	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
+	Version        int16              `json:"version"`
+	Timezone       int64              `json:"timezone"`
+	ActivityScores []float32          `json:"activity_scores"`
+	ZonePai        []float32          `json:"zone_pai"`
+	ZoneMinutes    []int32            `json:"zone_minutes"`
+	DailyPai       float32            `json:"daily_pai"`
+	TotalPai       float32            `json:"total_pai"`
+	RestingHr      int32              `json:"resting_hr"`
+	MaxHr          int32              `json:"max_hr"`
+	RecordIndex    int16              `json:"record_index"`
+	RecordType     int16              `json:"record_type"`
+	NextDayScores  []float32          `json:"next_day_scores"`
+	Gender         pgtype.Int2        `json:"gender"`
+	Age            pgtype.Int2        `json:"age"`
+	ZoneLimits     []int16            `json:"zone_limits"`
+	Sources        []string           `json:"sources"`
+	OutOfRange     bool               `json:"out_of_range"`
+	SessionID      string             `json:"session_id"`
+	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
+	FlagKey        string             `json:"flag_key"`
 }
 
 type PaiScore struct {
@@ -98,6 +131,7 @@ type PaiScore struct {
 	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
 	SessionID  string             `json:"session_id"`
+	Sources    []string           `json:"sources"`
 }
 
 type Profile struct {
@@ -122,7 +156,9 @@ type RespSample struct {
 	BrMin      float32            `json:"br_min"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
 	DayKey     pgtype.Date        `json:"day_key"`
+	FlagKey    string             `json:"flag_key"`
 }
 
 type SleepObservation struct {
@@ -166,7 +202,9 @@ type Spo2Sample struct {
 	Mode       string             `json:"mode"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
 	DayKey     pgtype.Date        `json:"day_key"`
+	FlagKey    string             `json:"flag_key"`
 }
 
 type StepSample struct {
@@ -174,7 +212,9 @@ type StepSample struct {
 	Steps      int16              `json:"steps"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
 	DayKey     pgtype.Date        `json:"day_key"`
+	FlagKey    string             `json:"flag_key"`
 }
 
 type StressSample struct {
@@ -182,7 +222,9 @@ type StressSample struct {
 	Stress     int16              `json:"stress"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
 	DayKey     pgtype.Date        `json:"day_key"`
+	FlagKey    string             `json:"flag_key"`
 }
 
 type SyncSession struct {
@@ -201,7 +243,15 @@ type TemperatureSample struct {
 	OnWrist    bool               `json:"on_wrist"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
 	DayKey     pgtype.Date        `json:"day_key"`
+	FlagKey    string             `json:"flag_key"`
+}
+
+type TransferCursor struct {
+	PartKey   string             `json:"part_key"`
+	NextStart pgtype.Timestamptz `json:"next_start"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
 type WorkoutObservation struct {
@@ -219,4 +269,14 @@ type WorkoutObservation struct {
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
 	SessionID  string             `json:"session_id"`
 	DayKey     pgtype.Date        `json:"day_key"`
+}
+
+type WorkoutRecoveryHr struct {
+	TrackID    pgtype.Timestamptz `json:"track_id"`
+	Count      int32              `json:"count"`
+	Bpm        []byte             `json:"bpm"`
+	SessionID  string             `json:"session_id"`
+	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
+	FlagKey    string             `json:"flag_key"`
 }

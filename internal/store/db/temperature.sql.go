@@ -15,6 +15,7 @@ const listTemperatureSamples = `-- name: ListTemperatureSamples :many
 SELECT sampled_at, (celsius * 100)::int AS centi_c, on_wrist, session_id, observed_at
 FROM temperature_samples
 WHERE sampled_at >= $1 AND sampled_at < $2
+  AND NOT out_of_range
 ORDER BY sampled_at ASC
 `
 
@@ -58,21 +59,28 @@ func (q *Queries) ListTemperatureSamples(ctx context.Context, arg ListTemperatur
 }
 
 const listTemperatureSamplesByKeys = `-- name: ListTemperatureSamplesByKeys :many
-SELECT sampled_at, (celsius * 100)::int AS centi_c, session_id, observed_at
+SELECT sampled_at, (celsius * 100)::int AS centi_c, session_id, observed_at, out_of_range
 FROM temperature_samples
 WHERE sampled_at = ANY($1::timestamptz[])
+  AND (NOT out_of_range OR session_id = $2::text)
 ORDER BY sampled_at ASC
 `
+
+type ListTemperatureSamplesByKeysParams struct {
+	Keys      []pgtype.Timestamptz `json:"keys"`
+	SessionID string               `json:"session_id"`
+}
 
 type ListTemperatureSamplesByKeysRow struct {
 	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
 	CentiC     int32              `json:"centi_c"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
 }
 
-func (q *Queries) ListTemperatureSamplesByKeys(ctx context.Context, keys []pgtype.Timestamptz) ([]ListTemperatureSamplesByKeysRow, error) {
-	rows, err := q.db.Query(ctx, listTemperatureSamplesByKeys, keys)
+func (q *Queries) ListTemperatureSamplesByKeys(ctx context.Context, arg ListTemperatureSamplesByKeysParams) ([]ListTemperatureSamplesByKeysRow, error) {
+	rows, err := q.db.Query(ctx, listTemperatureSamplesByKeys, arg.Keys, arg.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -85,6 +93,7 @@ func (q *Queries) ListTemperatureSamplesByKeys(ctx context.Context, keys []pgtyp
 			&i.CentiC,
 			&i.SessionID,
 			&i.ObservedAt,
+			&i.OutOfRange,
 		); err != nil {
 			return nil, err
 		}
@@ -98,7 +107,8 @@ func (q *Queries) ListTemperatureSamplesByKeys(ctx context.Context, keys []pgtyp
 
 const maxTemperatureSampleAt = `-- name: MaxTemperatureSampleAt :one
 SELECT sampled_at FROM temperature_samples
-WHERE ($1::text IS NULL OR session_id = $1::text)
+WHERE NOT out_of_range
+  AND ($1::text IS NULL OR session_id = $1::text)
 ORDER BY sampled_at DESC
 LIMIT 1
 `
@@ -118,13 +128,16 @@ FROM (
          (ts.celsius >= 30 AND ts.celsius <= 40 AND EXISTS (
             SELECT 1 FROM heart_rate_samples h
             WHERE h.source = '0x01'
+              AND NOT h.out_of_range
               AND h.sampled_at >= date_trunc('minute', ts.sampled_at)
               AND h.sampled_at < date_trunc('minute', ts.sampled_at) + INTERVAL '1 minute'
          )) AS valid
   FROM temperature_samples ts
-  WHERE ts.sampled_at >= $1 AND ts.sampled_at < $2
+  WHERE NOT ts.out_of_range
+    AND ts.sampled_at >= $1 AND ts.sampled_at < $2
 ) AS candidate
-WHERE t.sampled_at = candidate.sampled_at
+WHERE NOT t.out_of_range
+  AND t.sampled_at = candidate.sampled_at
   AND t.on_wrist IS DISTINCT FROM candidate.valid
 RETURNING t.sampled_at AS sampled_at, t.on_wrist AS on_wrist
 `
@@ -164,6 +177,7 @@ WITH filtered AS (
   SELECT day_key, sampled_at, celsius
   FROM temperature_samples
   WHERE on_wrist
+    AND NOT out_of_range
     AND sampled_at >= $1 AND sampled_at < $2
 ), computed AS (
   SELECT day_key, sampled_at, celsius::float8 AS value,
@@ -216,9 +230,9 @@ func (q *Queries) TemperatureCompact(ctx context.Context, arg TemperatureCompact
 }
 
 const temperatureDayBounds = `-- name: TemperatureDayBounds :many
-(SELECT day_key FROM temperature_samples ORDER BY sampled_at ASC LIMIT 1)
+(SELECT day_key FROM temperature_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
 UNION ALL
-(SELECT day_key FROM temperature_samples ORDER BY sampled_at DESC LIMIT 1)
+(SELECT day_key FROM temperature_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
 `
 
 func (q *Queries) TemperatureDayBounds(ctx context.Context) ([]pgtype.Date, error) {
@@ -242,19 +256,21 @@ func (q *Queries) TemperatureDayBounds(ctx context.Context) ([]pgtype.Date, erro
 }
 
 const upsertTemperatureSamples = `-- name: UpsertTemperatureSamples :exec
-INSERT INTO temperature_samples (sampled_at, celsius, on_wrist, session_id, observed_at)
-SELECT v.sampled_at, v.celsius, false, v.session_id, v.observed_at
+INSERT INTO temperature_samples (sampled_at, celsius, on_wrist, session_id, observed_at, out_of_range)
+SELECT v.sampled_at, v.celsius, false, v.session_id, v.observed_at, v.out_of_range
 FROM ROWS FROM (
   unnest($1::timestamptz[]),
   unnest($2::numeric[]),
   unnest($3::text[]),
-  unnest($4::timestamptz[])
-) AS v(sampled_at, celsius, session_id, observed_at)
-ON CONFLICT (sampled_at) DO UPDATE SET
+  unnest($4::timestamptz[]),
+  unnest($5::boolean[])
+) AS v(sampled_at, celsius, session_id, observed_at, out_of_range)
+ON CONFLICT (sampled_at, flag_key) DO UPDATE SET
   celsius = EXCLUDED.celsius,
   session_id = EXCLUDED.session_id,
   observed_at = EXCLUDED.observed_at
-WHERE (EXCLUDED.observed_at, EXCLUDED.session_id COLLATE "C")
+WHERE NOT temperature_samples.out_of_range
+  AND (EXCLUDED.observed_at, EXCLUDED.session_id COLLATE "C")
       >= (temperature_samples.observed_at, temperature_samples.session_id COLLATE "C")
 `
 
@@ -263,6 +279,7 @@ type UpsertTemperatureSamplesParams struct {
 	Celsius    []pgtype.Numeric     `json:"celsius"`
 	SessionID  []string             `json:"session_id"`
 	ObservedAt []pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange []bool               `json:"out_of_range"`
 }
 
 // on_wrist is written false for new keys and never changed here; the wear proxy
@@ -273,6 +290,7 @@ func (q *Queries) UpsertTemperatureSamples(ctx context.Context, arg UpsertTemper
 		arg.Celsius,
 		arg.SessionID,
 		arg.ObservedAt,
+		arg.OutOfRange,
 	)
 	return err
 }

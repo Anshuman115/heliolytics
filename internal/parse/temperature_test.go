@@ -54,16 +54,17 @@ func TestTemperatureSentinelsAndDomain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse 0x2E: %v", err)
 	}
-	if len(batch.Observations.Temperature) != len(accepted) {
-		t.Fatalf("rows = %d, want %d accepted samples", len(batch.Observations.Temperature), len(accepted))
+	rows := batch.Observations.Temperature
+	if len(rows) != len(accepted)+len(dropped) {
+		t.Fatalf("rows = %d, want every sample retained", len(rows))
 	}
-	for i, want := range accepted {
-		if batch.Observations.Temperature[i].CentiC != int(want) {
-			t.Errorf("row %d = %d hundredths, want %d", i, batch.Observations.Temperature[i].CentiC, want)
+	for i, want := range append(append([]int16{}, accepted...), dropped...) {
+		if rows[i].CentiC != int(want) || rows[i].OutOfRange != (i >= len(accepted)) {
+			t.Errorf("row %d = %+v, want %d hundredths flagged %v", i, rows[i], want, i >= len(accepted))
 		}
 	}
 	result := batch.Types[health.TypeTemperature]
-	if result.Dropped != len(dropped) {
-		t.Errorf("dropped = %d, want %d", result.Dropped, len(dropped))
+	if result.Rows != len(accepted) || result.Flagged != len(dropped) || result.Dropped != 0 {
+		t.Errorf("result = %+v, want %d eligible, %d flagged, none dropped", result, len(accepted), len(dropped))
 	}
 }

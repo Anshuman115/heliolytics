@@ -1,6 +1,9 @@
 package health
 
-import "time"
+import (
+	"regexp"
+	"time"
+)
 
 // Upload type codes. Heart-rate samples carry the code of the upload type
 // that produced them as their source.
@@ -9,26 +12,41 @@ const (
 	TypeWorkout       = "0x05"
 	TypeWorkoutDetail = "0x06"
 	TypePAI           = "0x0D"
+	TypePAIChannel    = "ch0022_0c"
 	TypeStress        = "0x13"
 	TypeSpO2          = "0x25"
 	TypeSpO2Sleep     = "0x26"
 	TypeTemperature   = "0x2E"
 	TypeRespiration   = "0x38"
-	TypeContinuousHR  = "0x46"
+	TypeRecoveryHR    = "0x46"
 	TypeSleep         = "0x48"
 	TypeHRV           = "0x49"
+	TypeProbe         = "probe"
 )
 
-// UploadTypes are accepted upload parts. MeasuredTypes have canonical rows and
-// coverage; 0x26 is retained raw only.
+// PartKeyPattern matches the key of a "<key>_raw.bin" upload part.
+var PartKeyPattern = regexp.MustCompile(`^(0x[0-9A-F]{2}|ch[0-9a-f]{4}_[0-9a-f]{2}|probe)$`)
+
+// ParsedTypes are the upload types that have a parser. Every key that matches
+// PartKeyPattern is accepted; a key outside this list is stored raw only.
+// MeasuredTypes have canonical rows and coverage; 0x26 is retained raw only.
 var (
-	UploadTypes = []string{
+	ParsedTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
-		TypeSpO2Sleep, TypeTemperature, TypeRespiration, TypeContinuousHR, TypeSleep, TypeHRV,
+		TypeSpO2Sleep, TypeTemperature, TypeRespiration, TypeRecoveryHR, TypeSleep, TypeHRV,
+		TypeProbe, TypePAIChannel,
 	}
 	MeasuredTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
-		TypeTemperature, TypeRespiration, TypeContinuousHR, TypeSleep, TypeHRV,
+		TypeTemperature, TypeRespiration, TypeRecoveryHR, TypeSleep, TypeHRV,
+	}
+	// KnownRawKeys are accepted keys with no parser. They are stored raw and
+	// reported raw_only without an unknown_part warning.
+	KnownRawKeys = []string{
+		"0x02", "0x07", "0x08", "0x0B", "0x11", "0x12", "0x1E", "0x2C", "0x30",
+		"0x39", "0x3F", "0x40", "0x42", "0x4C", "0x55", "0x57", "0x3A", "0x3D",
+		"0x3B", "0x4A", "0x4E", "0x27", "0x58",
+		"ch0049_08", "ch0049_0c", "ch0049_06",
 	}
 )
 
@@ -61,41 +79,48 @@ const (
 )
 
 type HeartRateSample struct {
-	At     time.Time
-	Source string
-	BPM    int
+	At         time.Time
+	Source     string
+	BPM        int
+	OutOfRange bool
 }
 
 type StepSample struct {
-	At    time.Time
-	Steps int
+	At         time.Time
+	Steps      int
+	OutOfRange bool
 }
 
 type TemperatureSample struct {
-	At     time.Time
-	CentiC int
+	At         time.Time
+	CentiC     int
+	OutOfRange bool
 }
 
 type HRVSample struct {
-	At      time.Time
-	RMSSDMS float64
+	At         time.Time
+	RMSSDMS    float64
+	OutOfRange bool
 }
 
 type StressSample struct {
-	At     time.Time
-	Stress int
+	At         time.Time
+	Stress     int
+	OutOfRange bool
 }
 
 type RespSample struct {
-	At    time.Time
-	BRMin float64
+	At         time.Time
+	BRMin      float64
+	OutOfRange bool
 }
 
 type SpO2Sample struct {
-	At     time.Time
-	Source string
-	Mode   string
-	Pct    int
+	At         time.Time
+	Source     string
+	Mode       string
+	Pct        int
+	OutOfRange bool
 }
 
 type SleepStagePoint struct {
@@ -133,10 +158,46 @@ type ActivityRow struct {
 	HasDetail bool
 }
 
+// RecoveryHRBlock is one 0x46 block of bpm bytes after a workout, keyed by the
+// workout track id. It has no per-sample time.
+type RecoveryHRBlock struct {
+	TrackID    time.Time
+	Count      int
+	BPM        []byte
+	OutOfRange bool
+}
+
+// PAIScore is the served score of one IST day. Sources are the part keys that
+// supplied the winning record, sorted.
 type PAIScore struct {
 	DayKey    time.Time
 	SampledAt time.Time
 	Score     int
+	Sources   []string
+}
+
+// PAIRecord is one decoded PAI record. A field a version does not carry is
+// nil. Index, Kind, Timezone, Gender, Age and ZoneLimits are stored as sent.
+// OutOfRange marks a non-finite or out-of-range TotalPAI or an implausible time.
+type PAIRecord struct {
+	SampledAt   time.Time
+	Version     int
+	Timezone    uint32
+	Activity    []float32
+	ZonePAI     []float32
+	ZoneMinutes []uint16
+	DailyPAI    float32
+	TotalPAI    float32
+	RestingHR   uint16
+	MaxHR       uint16
+	Index       uint8
+	Kind        uint8
+	NextDay     []float32
+	Gender      *uint8
+	Age         *uint8
+	ZoneLimits  []uint8
+	Sources     []string
+	OutOfRange  bool
 }
 
 // Observations are the canonical candidates decoded from one upload.
@@ -151,6 +212,9 @@ type Observations struct {
 	Sleep       []SleepRow
 	Workouts    []ActivityRow
 	PAI         []PAIScore
+	RecoveryHR  []RecoveryHRBlock
+
+	PAIRecords []PAIRecord
 }
 
 type InstantInterval struct {

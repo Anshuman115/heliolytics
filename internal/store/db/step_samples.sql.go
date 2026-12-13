@@ -15,6 +15,7 @@ const listStepSamples = `-- name: ListStepSamples :many
 SELECT sampled_at, steps, session_id, observed_at
 FROM step_samples
 WHERE sampled_at >= $1 AND sampled_at < $2
+  AND NOT out_of_range
 ORDER BY sampled_at ASC
 `
 
@@ -56,21 +57,28 @@ func (q *Queries) ListStepSamples(ctx context.Context, arg ListStepSamplesParams
 }
 
 const listStepSamplesByKeys = `-- name: ListStepSamplesByKeys :many
-SELECT sampled_at, steps, session_id, observed_at
+SELECT sampled_at, steps, session_id, observed_at, out_of_range
 FROM step_samples
 WHERE sampled_at = ANY($1::timestamptz[])
+  AND (NOT out_of_range OR session_id = $2::text)
 ORDER BY sampled_at ASC
 `
+
+type ListStepSamplesByKeysParams struct {
+	Keys      []pgtype.Timestamptz `json:"keys"`
+	SessionID string               `json:"session_id"`
+}
 
 type ListStepSamplesByKeysRow struct {
 	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
 	Steps      int16              `json:"steps"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
 }
 
-func (q *Queries) ListStepSamplesByKeys(ctx context.Context, keys []pgtype.Timestamptz) ([]ListStepSamplesByKeysRow, error) {
-	rows, err := q.db.Query(ctx, listStepSamplesByKeys, keys)
+func (q *Queries) ListStepSamplesByKeys(ctx context.Context, arg ListStepSamplesByKeysParams) ([]ListStepSamplesByKeysRow, error) {
+	rows, err := q.db.Query(ctx, listStepSamplesByKeys, arg.Keys, arg.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +91,7 @@ func (q *Queries) ListStepSamplesByKeys(ctx context.Context, keys []pgtype.Times
 			&i.Steps,
 			&i.SessionID,
 			&i.ObservedAt,
+			&i.OutOfRange,
 		); err != nil {
 			return nil, err
 		}
@@ -96,7 +105,8 @@ func (q *Queries) ListStepSamplesByKeys(ctx context.Context, keys []pgtype.Times
 
 const maxStepSampleAt = `-- name: MaxStepSampleAt :one
 SELECT sampled_at FROM step_samples
-WHERE ($1::text IS NULL OR session_id = $1::text)
+WHERE NOT out_of_range
+  AND ($1::text IS NULL OR session_id = $1::text)
 ORDER BY sampled_at DESC
 LIMIT 1
 `
@@ -109,9 +119,9 @@ func (q *Queries) MaxStepSampleAt(ctx context.Context, sessionID pgtype.Text) (p
 }
 
 const stepDayBounds = `-- name: StepDayBounds :many
-(SELECT day_key FROM step_samples ORDER BY sampled_at ASC LIMIT 1)
+(SELECT day_key FROM step_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
 UNION ALL
-(SELECT day_key FROM step_samples ORDER BY sampled_at DESC LIMIT 1)
+(SELECT day_key FROM step_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
 `
 
 func (q *Queries) StepDayBounds(ctx context.Context) ([]pgtype.Date, error) {
@@ -135,19 +145,21 @@ func (q *Queries) StepDayBounds(ctx context.Context) ([]pgtype.Date, error) {
 }
 
 const upsertStepSamples = `-- name: UpsertStepSamples :exec
-INSERT INTO step_samples (sampled_at, steps, session_id, observed_at)
-SELECT v.sampled_at, v.steps, v.session_id, v.observed_at
+INSERT INTO step_samples (sampled_at, steps, session_id, observed_at, out_of_range)
+SELECT v.sampled_at, v.steps, v.session_id, v.observed_at, v.out_of_range
 FROM ROWS FROM (
   unnest($1::timestamptz[]),
   unnest($2::smallint[]),
   unnest($3::text[]),
-  unnest($4::timestamptz[])
-) AS v(sampled_at, steps, session_id, observed_at)
-ON CONFLICT (sampled_at) DO UPDATE SET
+  unnest($4::timestamptz[]),
+  unnest($5::boolean[])
+) AS v(sampled_at, steps, session_id, observed_at, out_of_range)
+ON CONFLICT (sampled_at, flag_key) DO UPDATE SET
   steps = EXCLUDED.steps,
   session_id = EXCLUDED.session_id,
   observed_at = EXCLUDED.observed_at
-WHERE (EXCLUDED.observed_at, EXCLUDED.session_id COLLATE "C")
+WHERE NOT step_samples.out_of_range
+  AND (EXCLUDED.observed_at, EXCLUDED.session_id COLLATE "C")
       >= (step_samples.observed_at, step_samples.session_id COLLATE "C")
 `
 
@@ -156,6 +168,7 @@ type UpsertStepSamplesParams struct {
 	Steps      []int16              `json:"steps"`
 	SessionID  []string             `json:"session_id"`
 	ObservedAt []pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange []bool               `json:"out_of_range"`
 }
 
 func (q *Queries) UpsertStepSamples(ctx context.Context, arg UpsertStepSamplesParams) error {
@@ -164,6 +177,7 @@ func (q *Queries) UpsertStepSamples(ctx context.Context, arg UpsertStepSamplesPa
 		arg.Steps,
 		arg.SessionID,
 		arg.ObservedAt,
+		arg.OutOfRange,
 	)
 	return err
 }

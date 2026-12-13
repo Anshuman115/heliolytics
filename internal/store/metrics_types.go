@@ -18,6 +18,9 @@ type SessionMeta struct {
 	StartedAt  time.Time
 	EndedAt    time.Time
 	BatteryPct *int
+	// ReceivedAt is the server clock the upload was parsed with. Zero lets the
+	// database stamp the insert time; replay passes the stored value back.
+	ReceivedAt time.Time
 }
 
 // Normalized returns envelope instants at the precision used for observation
@@ -25,6 +28,7 @@ type SessionMeta struct {
 func (m SessionMeta) Normalized() SessionMeta {
 	m.StartedAt = normInstant(m.StartedAt)
 	m.EndedAt = normInstant(m.EndedAt)
+	m.ReceivedAt = normInstant(m.ReceivedAt)
 	return m
 }
 
@@ -51,6 +55,8 @@ type DataCoverage struct {
 	LastIngestAt *time.Time            `json:"lastIngestAt"`
 	DataThrough  *time.Time            `json:"dataThrough"`
 	Types        map[string]*time.Time `json:"types"`
+	// Cursors are confirmed transfer marks, independent of Types.
+	Cursors map[string]time.Time `json:"cursors"`
 }
 
 type mutationBuilder struct {
@@ -119,12 +125,19 @@ func mergeIntervals(spans []health.InstantInterval) []health.InstantInterval {
 func normInstant(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
 
 type sampleKey struct {
-	at     int64
-	source string
+	at      int64
+	source  string
+	flagged bool
 }
 
 func keyOf(at time.Time, source string) sampleKey {
 	return sampleKey{at: at.UTC().UnixNano(), source: source}
+}
+
+// keyOfFlag separates a flagged row from the eligible row for the same
+// instant; the two are stored side by side.
+func keyOfFlag(at time.Time, source string, flagged bool) sampleKey {
+	return sampleKey{at: at.UTC().UnixNano(), source: source, flagged: flagged}
 }
 
 // tupleGE compares observation tuples; equal tuples stay writable so an exact

@@ -99,7 +99,6 @@ func TestRunExcludesSnapshotHeartRateFromDailyMean(t *testing.T) {
 	seed(t, st, "s1", testDay.Add(time.Hour), health.Observations{HeartRate: []health.HeartRateSample{
 		{At: at(9, 0), Source: "0x01", BPM: 60},
 		{At: at(9, 1), Source: "0x01", BPM: 80},
-		{At: at(9, 0), Source: "0x46", BPM: 180},
 	}})
 	runRollup(t, st, RunInput{TouchedDays: []time.Time{testDay}})
 

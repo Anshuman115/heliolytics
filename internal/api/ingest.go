@@ -9,7 +9,6 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +20,15 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
+// maxIngestParts counts session and catalog.
 const maxIngestParts = 40
+
+// largePartName is the only part that may use the large caps, and only in an
+// upload of exactly session, catalog and this part.
+const (
+	largePartName  = "0x07_raw.bin"
+	largeShapeSize = 3
+)
 
 type ingestHandler struct {
 	run IngestFunc
@@ -48,6 +55,9 @@ func (h *ingestHandler) prepare(r *http.Request, body []byte) (any, error) {
 		return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
 	}
 	reader := multipart.NewReader(bytes.NewReader(body), params["boundary"])
+	// The body is already bounded by the route guard at the large cap. Above the
+	// normal cap it is accepted only when its shape is eligible.
+	large := int64(len(body)) > maxIngestBody
 
 	var (
 		sessionPart []byte
@@ -56,13 +66,17 @@ func (h *ingestHandler) prepare(r *http.Request, body []byte) (any, error) {
 		haveCatalog bool
 		parts       int
 	)
-	blobs := make(map[string][]byte, len(health.UploadTypes))
+	blobs := make(map[string][]byte, len(health.ParsedTypes))
 	for {
 		part, err := reader.NextRawPart()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
+			if large {
+				// Framing that cannot be walked cannot show the eligible shape.
+				return nil, middleware.Fail(http.StatusRequestEntityTooLarge, middleware.CodePayloadTooLarge)
+			}
 			return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
 		}
 		parts++
@@ -81,9 +95,21 @@ func (h *ingestHandler) prepare(r *http.Request, body []byte) (any, error) {
 		if name == "" {
 			return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
 		}
-		data, err := io.ReadAll(part)
+		limit := maxIngestPart
+		if large {
+			if parts > largeShapeSize || (name != "session" && name != "catalog" && name != largePartName) {
+				return nil, middleware.Fail(http.StatusRequestEntityTooLarge, middleware.CodePayloadTooLarge)
+			}
+			if name == largePartName {
+				limit = maxIngestLargePart
+			}
+		}
+		data, err := io.ReadAll(io.LimitReader(part, limit+1))
 		if err != nil {
 			return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
+		}
+		if int64(len(data)) > limit {
+			return nil, middleware.Fail(http.StatusRequestEntityTooLarge, middleware.CodePayloadTooLarge)
 		}
 		switch name {
 		case "session":
@@ -178,14 +204,12 @@ func (f sessionFields) meta() (store.SessionMeta, *middleware.Error) {
 	return meta, nil
 }
 
-// rawTypeCode maps a part name to an accepted band type code. Identity comes
-// from the part name, never from the filename.
+// rawTypeCode maps a part name to its key. Identity comes from the part name,
+// never from the filename. Every well-formed key is accepted; parsers decide
+// separately whether the bytes are decoded.
 func rawTypeCode(name string) (string, bool) {
 	code, ok := strings.CutSuffix(name, "_raw.bin")
-	if !ok || len(code) != 4 || !strings.HasPrefix(code, "0x") {
-		return "", false
-	}
-	if !slices.Contains(health.UploadTypes, code) {
+	if !ok || !health.PartKeyPattern.MatchString(code) {
 		return "", false
 	}
 	return code, true
@@ -251,7 +275,7 @@ func writeIngestError(w http.ResponseWriter, err error) {
 func parseFailure(parseErr *parse.ParseError) *middleware.Error {
 	code := middleware.CodeInvalidType
 	switch parseErr.Code {
-	case parse.ErrCodeInvalidCatalog, parse.ErrCodeMissingAnchor:
+	case parse.ErrCodeInvalidCatalog:
 		code = middleware.CodeInvalidCatalog
 	case parse.ErrCodeInvalidWindow:
 		code = middleware.CodeInvalidSession

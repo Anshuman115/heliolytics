@@ -28,12 +28,16 @@ var spO2SleepPlaceholder = []byte{
 // parseSpO2 decodes 0x25 optical samples. The low seven bits are the value and
 // bit seven records an automatic measurement.
 func parseSpO2(raw []byte, catalog Catalog, window Window) ([]health.SpO2Sample, TypeResult, error) {
-	records, trailing, err := headeredRecords(health.TypeSpO2, raw, findEntry(catalog, health.TypeSpO2), spo2Stride)
+	entry := findEntry(catalog, health.TypeSpO2)
+	pageSlices, err := pages(health.TypeSpO2, raw, entry)
 	if err != nil {
 		return nil, TypeResult{}, err
 	}
-	byTime := make(map[int64]health.SpO2Sample, len(records))
-	dropped := 0
+	records, err := headeredRecords(health.TypeSpO2, pageSlices, entry, spo2Stride)
+	if err != nil {
+		return nil, TypeResult{}, err
+	}
+	set := newObservationSet[health.SpO2Sample](len(records))
 	for _, record := range records {
 		epoch := int64(binary.LittleEndian.Uint32(raw[record.off:]))
 		at := epochUTC(epoch)
@@ -44,21 +48,26 @@ func parseSpO2(raw []byte, catalog Catalog, window Window) ([]health.SpO2Sample,
 			mode = health.SpO2ModeAuto
 		}
 		beyondRound := record.nextRound != nil && at.After(*record.nextRound)
-		if !window.contains(at) || beyondRound || pct < health.MinSpO2Pct || pct > health.MaxSpO2Pct {
-			dropped++
-			continue
-		}
-		byTime[at.Unix()] = health.SpO2Sample{At: at, Source: health.TypeSpO2, Mode: mode, Pct: pct}
+		flagged := !window.contains(at) || beyondRound || pct < health.MinSpO2Pct || pct > health.MaxSpO2Pct
+		set.put(at, flagged, health.SpO2Sample{
+			At: at, Source: health.TypeSpO2, Mode: mode, Pct: pct, OutOfRange: flagged,
+		})
 	}
-	out := sortedValues(byTime, func(a, b health.SpO2Sample) bool { return a.At.Before(b.At) })
-	through := latest(out, func(r health.SpO2Sample) time.Time { return r.At })
-	return out, newResult(len(raw), trailing, len(out), dropped, through), nil
+	out := set.sorted(func(r health.SpO2Sample) time.Time { return r.At })
+	return out, summarize(out, 0,
+		func(r health.SpO2Sample) time.Time { return r.At },
+		func(r health.SpO2Sample) bool { return r.OutOfRange }), nil
 }
 
 // parseSpO2Sleep classifies 0x26 records. Every record stays raw: placeholders
 // are firmware constants and unvalidated payloads have no confirmed meaning.
 func parseSpO2Sleep(raw []byte, catalog Catalog) (TypeResult, error) {
-	records, trailing, err := headeredRecords(health.TypeSpO2Sleep, raw, findEntry(catalog, health.TypeSpO2Sleep), spo2SleepStride)
+	entry := findEntry(catalog, health.TypeSpO2Sleep)
+	pageSlices, err := pages(health.TypeSpO2Sleep, raw, entry)
+	if err != nil {
+		return TypeResult{}, err
+	}
+	records, err := headeredRecords(health.TypeSpO2Sleep, pageSlices, entry, spo2SleepStride)
 	if err != nil {
 		return TypeResult{}, err
 	}
@@ -79,9 +88,8 @@ func parseSpO2Sleep(raw []byte, catalog Catalog) (TypeResult, error) {
 		}
 	}
 	result := TypeResult{
-		Status:        statusRawOnly,
-		Dropped:       placeholders + unvalidated,
-		TrailingBytes: trailing,
+		Status:  StatusRawOnly,
+		Dropped: placeholders + unvalidated,
 	}
 	if placeholders > 0 {
 		result.Warnings = append(result.Warnings, Warning{

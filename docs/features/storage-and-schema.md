@@ -15,6 +15,7 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | Table | Holds |
 |---|---|
 | `sync_sessions` | The upload envelope: device, start, end, battery, catalog JSON |
+| `ingest_results` | The original response for each committed upload, preserved across rebuilds |
 | `raw_blobs` | The exact bytes of each session and type, with SHA-256 |
 | `heart_rate_samples` | Heart rate from `0x01` or `0x46`, keyed by instant and source |
 | `step_samples` | Steps per minute, including a measured zero |
@@ -27,9 +28,11 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `activities` | Canonical workouts and auto activities, keyed by start and kind |
 | `sleep_observations` | Every sleep candidate that a session submitted |
 | `workout_observations` | Every workout candidate that a session submitted |
-| `pai_scores` | Device PAI score with its record time |
+| `pai_scores` | Device PAI score with its record time and the part keys that supplied it |
+| `pai_records` | Every decoded PAI record by time, with the supplying part keys; flagged copies stay beside valid ones |
 | `daily_metrics` | One row for each supported day, written by the rollup |
 | `coverage` | One watermark for each measured type |
+| `transfer_cursors` | One confirmed next START for each accepted part key |
 | `profile` | The single profile row |
 | `auth_nonces` | Consumed request nonces |
 
@@ -37,13 +40,13 @@ The seven sample tables are hypertables on `sampled_at` with 90-day chunks. A po
 
 ## Nullability and value limits
 
-NULL means missing, never zero. The measured value columns have CHECK constraints, and the writers send NULL when the sensor produced nothing. A measured zero is stored as zero. The `daily_metrics` counts are NOT NULL, because a missing count is zero. The averages, minimums and scores stay nullable.
+NULL means missing, never zero. The seven sample tables keep out-of-range readings separately from eligible values at the same instant. A flagged reading cannot replace a valid one, even if it arrives later. Measurements, coverage and `canonical_day_keys` exclude flagged samples. A measured zero stays zero. The `daily_metrics` counts are NOT NULL; averages, minimums and scores stay nullable.
 
 The store also checks values before it writes. For example, activity steps in `workout_observations` and auto `activities` must be from 0 to 2147483647 (`health.MaxSteps`, the INT column maximum). A value outside a limit returns an `InvalidRowError`.
 
 ## Session and raw envelopes
 
-The application role can only insert and select on `sync_sessions` and `raw_blobs`. A repeated upload with the same session ID is accepted only when the device, start, end, battery, catalog and every payload byte match. The catalog comparison ignores JSON formatting. A changed catalog, timestamp, battery, device, type set or payload returns `ErrSessionConflict`. The API answers that with 409 `session_conflict`, and the transaction writes nothing. The server parses the raw bytes again on every retry. The SHA-256 is integrity data, not a key to skip parsing.
+The application role can only insert and select on `sync_sessions`, `ingest_results` and `raw_blobs`. A repeated upload with the same session ID returns the recorded response only when the device, start, end, battery, catalog and every payload byte match. The catalog comparison ignores JSON formatting. A changed catalog, timestamp, battery, device, type set or payload returns `ErrSessionConflict`. The API answers that with 409 `session_conflict`, and the transaction writes nothing.
 
 The server keeps all raw data. No job deletes raw rows, sessions, samples or candidates.
 
@@ -76,7 +79,7 @@ The `ListCanonicalDayKeys` query checks each day with `sampled_at` bounds, so Ti
 
 ## Coverage
 
-`coverage` stores one row for each measured type. `Tx.WriteUpload` recomputes the exact canonical maximum of each submitted type inside the ingest transaction. It deletes a watermark when no rows are left. `Store.GetCoverage` reads only `coverage` and `sync_sessions`.
+`coverage` stores one row for each measured type. `Tx.WriteUpload` recomputes the exact canonical maximum of each submitted type inside the ingest transaction. It deletes a watermark when no rows are left. `transfer_cursors` is separate: a catalog entry's `cursor` (RFC3339 with a zone) requires a successful transfer and no partial or failed decoding. Rejected transfers never advance, even if bytes arrived. The `0x05` and `0x06` entries advance together only when both carry the same instant. An explicitly `empty` detail without a file counts as success when paired with a successful summary. A mark is raised by per-key maximum, never lowered, never keyed by device MAC and never derived from canonical rows. `Store.GetCoverage` reads `coverage`, `transfer_cursors` and `sync_sessions`; the response `types` keep exactly the measured keys and `cursors` maps part keys to marks.
 
 The measured types are `0x01 0x05 0x06 0x0D 0x13 0x25 0x2E 0x38 0x46 0x48 0x49`. The raw-only `0x26` never appears. These types have special rules:
 
@@ -103,6 +106,6 @@ Rebuild is test-only tooling. The production image does not contain it.
 
 ## Grants
 
-`schema.sql` grants the application role `SELECT, INSERT, UPDATE` on the sample tables, `sleep_sessions`, `activities`, `pai_scores`, `daily_metrics`, `coverage`, `profile` and `auth_nonces`. It grants `SELECT, INSERT` on `sync_sessions`, `raw_blobs`, `sleep_observations` and `workout_observations`. It grants `DELETE` only on `auth_nonces`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The role can only select from `canonical_day_keys`, and it cannot call the identity function.
+`schema.sql` grants the application role `SELECT, INSERT, UPDATE` on the sample tables, `sleep_sessions`, `activities`, `pai_scores`, `pai_records`, `daily_metrics`, `coverage`, `transfer_cursors`, `profile` and `auth_nonces`. It grants `SELECT, INSERT` on `sync_sessions`, `ingest_results`, `raw_blobs`, `sleep_observations` and `workout_observations`. It grants `DELETE` only on `auth_nonces`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The role can only select from `canonical_day_keys`, and it cannot call the identity function.
 
 The grants run only when the `heliolytics_app` role exists, so a test database without that role still initializes. The deployment role script creates the role and its password.

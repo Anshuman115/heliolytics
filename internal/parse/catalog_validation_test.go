@@ -10,10 +10,7 @@ import (
 )
 
 func catalogWindow() Window {
-	return Window{
-		StartedAt: time.Date(2026, 7, 26, 0, 0, 0, 0, time.UTC),
-		EndedAt:   time.Date(2026, 7, 26, 1, 0, 0, 0, time.UTC),
-	}
+	return Window{Now: time.Date(2026, 7, 26, 1, 0, 0, 0, time.UTC)}
 }
 
 func TestParseBlobsClassifiesRoundMetadataErrors(t *testing.T) {
@@ -41,18 +38,17 @@ func TestParseBlobsClassifiesRoundMetadataErrors(t *testing.T) {
 		{name: "negative offset", code: health.TypeActivity, rawLen: 16,
 			segments: `[{"byteOffset":-8,"roundStart":"` + validTime + `"}]`, wantText: "round offset is negative"},
 		{name: "offset at payload end", code: health.TypeActivity, rawLen: 16,
-			segments: `[{"byteOffset":16,"roundStart":"` + validTime + `"}]`, wantText: "outside the 16-byte payload",
-			wantCode: ErrCodeInvalidFraming},
+			segments: `[{"byteOffset":16,"roundStart":"` + validTime + `"}]`, wantText: "outside the 16-byte payload"},
 		{name: "SpO2 offset outside payload", code: health.TypeSpO2, rawLen: 132,
 			segments: `[{"byteOffset":0,"roundStart":"` + validTime + `"},{"byteOffset":132,"roundStart":"` + validTime + `"}]`,
-			wantText: "outside the 132-byte payload", wantCode: ErrCodeInvalidFraming},
+			wantText: "outside the 132-byte payload"},
 		{name: "first offset not zero", code: health.TypeActivity, rawLen: 16,
 			segments: `[{"byteOffset":8,"roundStart":"` + validTime + `"}]`, wantText: "first round offset must be 0"},
 		{name: "activity offset not aligned", code: health.TypeActivity, rawLen: 16,
-			segments: `[{"byteOffset":4,"roundStart":"` + validTime + `"}]`, wantText: "aligned to stride 8",
+			segments: `[{"byteOffset":0,"roundStart":"` + validTime + `"},{"byteOffset":4,"roundStart":"` + validTime + `"}]`, wantText: "aligned to stride 8",
 			wantCode: ErrCodeInvalidFraming},
 		{name: "temperature offset not aligned", code: health.TypeTemperature, rawLen: 16,
-			segments: `[{"byteOffset":4,"roundStart":"` + validTime + `"}]`, wantText: "aligned to stride 8",
+			segments: `[{"byteOffset":0,"roundStart":"` + validTime + `"},{"byteOffset":4,"roundStart":"` + validTime + `"}]`, wantText: "aligned to stride 8",
 			wantCode: ErrCodeInvalidFraming},
 		{name: "descending offsets", code: health.TypeActivity, rawLen: 24,
 			segments: `[{"byteOffset":0,"roundStart":"` + validTime + `"},{"byteOffset":16,"roundStart":"` + validTime + `"},{"byteOffset":8,"roundStart":"` + validTime + `"}]`,
@@ -68,10 +64,23 @@ func TestParseBlobsClassifiesRoundMetadataErrors(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parse catalog: %v", err)
 			}
-			_, err = ParseBlobs(catalog, map[string][]byte{test.code: make([]byte, test.rawLen)}, catalogWindow())
+			batch, err := ParseBlobs(catalog, map[string][]byte{test.code: make([]byte, test.rawLen)}, catalogWindow())
 			wantCode := test.wantCode
 			if wantCode == "" {
 				wantCode = ErrCodeInvalidCatalog
+			}
+			if wantCode == ErrCodeInvalidFraming || wantCode == ErrCodeUnsupportedVersion {
+				if err != nil {
+					t.Fatalf("error = %v, want the failure confined to the type", err)
+				}
+				result := batch.Types[test.code]
+				if result.Status != StatusRejected {
+					t.Fatalf("%s status = %q, want rejected", test.code, result.Status)
+				}
+				if len(result.Warnings) != 1 || result.Warnings[0].Reason != wantCode {
+					t.Fatalf("warnings = %v, want %s", result.Warnings, wantCode)
+				}
+				return
 			}
 			var parseErr *ParseError
 			if !errors.As(err, &parseErr) || parseErr.Code != wantCode {
@@ -84,13 +93,19 @@ func TestParseBlobsClassifiesRoundMetadataErrors(t *testing.T) {
 	}
 }
 
-func TestParseBlobsRejectsMissingRequiredRoundEntry(t *testing.T) {
+func TestParseBlobsRejectsATypeWithoutRoundEntry(t *testing.T) {
 	for _, code := range []string{health.TypeActivity, health.TypeStress, health.TypeTemperature} {
 		t.Run(code, func(t *testing.T) {
-			_, err := ParseBlobs(Catalog{}, map[string][]byte{code: make([]byte, 8)}, catalogWindow())
-			var parseErr *ParseError
-			if !errors.As(err, &parseErr) || parseErr.Code != ErrCodeMissingAnchor {
-				t.Fatalf("error = %v, want missing_anchor", err)
+			batch, err := ParseBlobs(Catalog{}, map[string][]byte{code: make([]byte, 8)}, catalogWindow())
+			if err != nil {
+				t.Fatalf("parse blobs: %v, want the failure confined to the type", err)
+			}
+			result := batch.Types[code]
+			if result.Status != StatusRejected {
+				t.Fatalf("%s status = %q, want rejected", code, result.Status)
+			}
+			if len(result.Warnings) != 1 || result.Warnings[0].Reason != ErrCodeMissingAnchor {
+				t.Fatalf("%s warnings = %v, want missing_anchor", code, result.Warnings)
 			}
 		})
 	}
@@ -147,27 +162,6 @@ func TestParseBlobsRejectsInvalidAnchorWithoutRows(t *testing.T) {
 	}
 }
 
-func TestParseBlobsRejectsInvalidWindow(t *testing.T) {
-	moment := time.Date(2026, 7, 26, 0, 0, 0, 0, time.UTC)
-	tests := []struct {
-		name   string
-		window Window
-	}{
-		{name: "zero start", window: Window{EndedAt: moment}},
-		{name: "zero end", window: Window{StartedAt: moment}},
-		{name: "end before start", window: Window{StartedAt: moment.Add(time.Hour), EndedAt: moment}},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			_, err := ParseBlobs(Catalog{}, map[string][]byte{}, test.window)
-			var parseErr *ParseError
-			if !errors.As(err, &parseErr) || parseErr.Code != ErrCodeInvalidWindow {
-				t.Fatalf("error = %v, want invalid_window", err)
-			}
-		})
-	}
-}
-
 func TestSameBytesWithAnotherCatalogDecodeToOtherTimes(t *testing.T) {
 	raw := make([]byte, 8)
 	raw[2], raw[3] = 4, 70
@@ -204,10 +198,16 @@ func TestMinuteTypeRejectsInteriorTrailingBytes(t *testing.T) {
 			{ByteOffset: 20, RoundStart: "2026-07-26T01:00:00"},
 		},
 	}}}
-	_, err := ParseBlobs(catalog, map[string][]byte{health.TypeActivity: raw}, catalogWindow())
-	var parseErr *ParseError
-	if !errors.As(err, &parseErr) || parseErr.Code != ErrCodeInvalidFraming {
-		t.Fatalf("error = %v, want invalid_framing", err)
+	batch, err := ParseBlobs(catalog, map[string][]byte{health.TypeActivity: raw}, catalogWindow())
+	if err != nil {
+		t.Fatalf("parse blobs: %v, want the failure confined to the type", err)
+	}
+	result := batch.Types[health.TypeActivity]
+	if result.Status != StatusRejected {
+		t.Fatalf("status = %q, want rejected", result.Status)
+	}
+	if len(result.Warnings) != 1 || result.Warnings[0].Reason != ErrCodeInvalidFraming {
+		t.Fatalf("warnings = %v, want invalid_framing", result.Warnings)
 	}
 }
 
@@ -222,7 +222,75 @@ func TestMinuteTypeRetainsCompleteFinalPrefix(t *testing.T) {
 		t.Fatalf("parse stress: %v", err)
 	}
 	result := batch.Types[health.TypeStress]
-	if len(batch.Observations.Stress) != 5 || result.TrailingBytes != 0 || result.Status != statusAccepted {
+	if len(batch.Observations.Stress) != 5 || result.Status != statusAccepted {
 		t.Fatalf("stress rows=%d result=%+v", len(batch.Observations.Stress), result)
+	}
+}
+
+func TestPagesSplitVersionPrefixedPages(t *testing.T) {
+	first := []byte{0x01, 10, 11, 12, 13, 14}
+	second := []byte{0x02, 20, 21, 22}
+	raw := append(append([]byte{}, first...), second...)
+	entry := &catalogEntry{Code: "0x27", RoundSegments: []roundSegment{
+		{ByteOffset: 0},
+		{ByteOffset: len(first)},
+	}}
+	slices, err := pages("0x27", raw, entry)
+	if err != nil {
+		t.Fatalf("pages: %v", err)
+	}
+	if len(slices) != 2 || len(slices[0]) != len(first) || len(slices[1]) != len(second) {
+		t.Fatalf("page lengths = %v, want %d/%d", pageLengths(slices), len(first), len(second))
+	}
+	if slices[0][0] != 0x01 || slices[1][0] != 0x02 {
+		t.Fatalf("page version bytes = %d/%d", slices[0][0], slices[1][0])
+	}
+
+	whole, err := pages("0x27", raw, &catalogEntry{Code: "0x27"})
+	if err != nil {
+		t.Fatalf("pages without anchors: %v", err)
+	}
+	if len(whole) != 1 || len(whole[0]) != len(raw) {
+		t.Fatalf("un-anchored payload split into %v", pageLengths(whole))
+	}
+}
+
+func pageLengths(pages [][]byte) []int {
+	out := make([]int, 0, len(pages))
+	for _, page := range pages {
+		out = append(out, len(page))
+	}
+	return out
+}
+
+func TestMinuteTypeUsesHeaderTimeWithoutRoundStart(t *testing.T) {
+	raw := make([]byte, 16)
+	raw[2], raw[3] = 5, 70
+	raw[10], raw[11] = 6, 71
+	catalog := Catalog{Chunked: []catalogEntry{{
+		Code: health.TypeActivity,
+		RoundSegments: []roundSegment{{
+			ByteOffset: 0,
+			HeaderTime: "2026-07-25T23:59:00+05:30",
+		}},
+	}}}
+	batch, err := ParseBlobs(catalog, map[string][]byte{health.TypeActivity: raw}, catalogWindow())
+	if err != nil {
+		t.Fatalf("parse blobs: %v", err)
+	}
+	wantTimes := []time.Time{
+		time.Date(2026, 7, 25, 18, 29, 0, 0, time.UTC),
+		time.Date(2026, 7, 25, 18, 30, 0, 0, time.UTC),
+	}
+	if len(batch.Observations.Steps) != 2 {
+		t.Fatalf("steps = %d, want 2", len(batch.Observations.Steps))
+	}
+	for i, want := range wantTimes {
+		if !batch.Observations.Steps[i].At.Equal(want) {
+			t.Errorf("step %d at %s, want %s", i, batch.Observations.Steps[i].At, want)
+		}
+		if !batch.Observations.HeartRate[i].At.Equal(want) {
+			t.Errorf("hr %d at %s, want %s", i, batch.Observations.HeartRate[i].At, want)
+		}
 	}
 }

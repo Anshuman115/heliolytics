@@ -2,7 +2,6 @@ package parse
 
 import (
 	"encoding/binary"
-	"errors"
 	"testing"
 	"time"
 
@@ -10,10 +9,7 @@ import (
 )
 
 func spo2Window() Window {
-	return Window{
-		StartedAt: time.Date(2026, 6, 22, 10, 0, 0, 0, time.UTC),
-		EndedAt:   time.Date(2026, 6, 22, 11, 0, 0, 0, time.UTC),
-	}
+	return Window{Now: time.Date(2026, 6, 22, 11, 0, 0, 0, time.UTC)}
 }
 
 func parseSpO2Fixture(t *testing.T, payload []byte, offsets []int) ([]health.SpO2Sample, TypeResult, error) {
@@ -33,7 +29,7 @@ func TestSpO2TwoRoundsUseCatalogOffsets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse 0x25: %v", err)
 	}
-	if len(rows) != 2 || result.Rows != 2 || result.Dropped != 0 || result.TrailingBytes != 0 {
+	if len(rows) != 2 || result.Rows != 2 || result.Dropped != 0 {
 		t.Fatalf("rows=%v result=%+v, want two accepted rounds", rows, result)
 	}
 	wantTimes := []time.Time{
@@ -59,7 +55,7 @@ func TestSpO2SleepTwoRoundsStayRawOnly(t *testing.T) {
 		t.Fatalf("parse 0x26: %v", err)
 	}
 	result := batch.Types[health.TypeSpO2Sleep]
-	if result.Status != statusRawOnly || result.Rows != 0 || result.Dropped != 2 || result.ProcessedThrough != nil {
+	if result.Status != StatusRawOnly || result.Rows != 0 || result.Dropped != 2 || result.ProcessedThrough != nil {
 		t.Fatalf("result = %+v, want raw_only with two placeholders", result)
 	}
 	if len(result.Warnings) != 1 || result.Warnings[0].String() != "spo2_sleep_placeholder offset=1 count=2" {
@@ -70,27 +66,32 @@ func TestSpO2SleepTwoRoundsStayRawOnly(t *testing.T) {
 	}
 }
 
-func TestSpO2WrongVersionIsRejected(t *testing.T) {
+func TestSpO2WrongVersionStaysRawOnly(t *testing.T) {
 	boundaries := loadSpo2Boundaries(t)
-	_, _, err := parseSpO2Fixture(t, boundaries.file(t, "wrong-version.bin"),
+	rows, result, err := parseSpO2Fixture(t, boundaries.file(t, "wrong-version.bin"),
 		boundaries.offsets(t, "wrong-version.bin"))
-	var parseErr *ParseError
-	if !errors.As(err, &parseErr) || parseErr.Code != ErrCodeUnsupportedVersion {
-		t.Fatalf("error = %v, want unsupported_version", err)
+	if err != nil {
+		t.Fatalf("parse 0x25: %v", err)
+	}
+	if len(rows) != 0 || result.Status != StatusRawOnly {
+		t.Fatalf("rows=%d result=%+v, want an unsupported layout kept raw", len(rows), result)
+	}
+	if len(result.Warnings) != 1 || result.Warnings[0].Code != ErrCodeUnsupportedVersion {
+		t.Fatalf("warnings = %v, want unsupported_version", result.Warnings)
 	}
 }
 
-func TestSpO2TrailingFragmentKeepsCompleteRounds(t *testing.T) {
+func TestSpO2TrailingFragmentRejectsTheType(t *testing.T) {
 	boundaries := loadSpo2Boundaries(t)
 	payload := boundaries.file(t, "normal-trailing-fragment.bin")
 	rows, result, err := parseSpO2Fixture(t, payload, boundaries.offsets(t, "normal-trailing-fragment.bin"))
 	if err != nil {
 		t.Fatalf("parse 0x25: %v", err)
 	}
-	if len(rows) != 2 || result.TrailingBytes != 3 || result.Status != StatusPartial {
-		t.Fatalf("rows=%d result=%+v, want two rows and a three byte fragment", len(rows), result)
+	if len(rows) != 0 || result.Status != StatusRejected {
+		t.Fatalf("rows=%d result=%+v, want no rows from the two complete rounds", len(rows), result)
 	}
-	if len(result.Warnings) != 1 || result.Warnings[0].String() != "trailing_fragment offset=132 count=3" {
+	if len(result.Warnings) != 1 || result.Warnings[0].String() != "type_rejected key=0x25 reason=invalid_framing offset=132" {
 		t.Fatalf("warnings = %v", result.Warnings)
 	}
 }
@@ -127,8 +128,9 @@ func TestSpO2ValueAndModeBoundaries(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parse case: %v", err)
 			}
-			if len(rows) != 0 || result.Dropped != 1 {
-				t.Fatalf("rows=%v result=%+v, want the sample dropped", rows, result)
+			if len(rows) != 1 || !rows[0].OutOfRange || result.Rows != 0 || result.Flagged != 1 ||
+				result.Dropped != 0 || result.ProcessedThrough != nil {
+				t.Fatalf("rows=%v result=%+v, want one flagged sample and no progress", rows, result)
 			}
 		})
 	}
@@ -140,7 +142,7 @@ func TestSpO2RepeatedVersionBytesInsideTailAreNotFraming(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse case: %v", err)
 	}
-	if len(rows) != 1 || rows[0].Pct != 98 || result.TrailingBytes != 0 {
+	if len(rows) != 1 || rows[0].Pct != 98 || result.Status != statusAccepted {
 		t.Fatalf("rows=%v result=%+v, want one 98 percent sample", rows, result)
 	}
 }
@@ -148,49 +150,59 @@ func TestSpO2RepeatedVersionBytesInsideTailAreNotFraming(t *testing.T) {
 func TestSpO2RejectsHeaderlessAndIncompleteRounds(t *testing.T) {
 	boundaries := loadSpo2Boundaries(t)
 	tests := []struct {
-		name string
-		code string
+		name   string
+		status string
+		want   string
 	}{
-		{name: "headerless-65", code: ErrCodeUnsupportedVersion},
-		{name: "incomplete-first-record", code: ErrCodeInvalidFraming},
+		{name: "headerless-65", status: StatusRawOnly, want: "unsupported_version offset=0 count=0"},
+		{name: "incomplete-first-record", status: StatusRejected,
+			want: "type_rejected key=0x25 reason=invalid_framing offset=1"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			_, _, err := parseSpO2Fixture(t, boundaries.hexCase(t, test.name), nil)
-			var parseErr *ParseError
-			if !errors.As(err, &parseErr) || parseErr.Code != test.code {
-				t.Fatalf("error = %v, want %s", err, test.code)
+			rows, result, err := parseSpO2Fixture(t, boundaries.hexCase(t, test.name), nil)
+			if err != nil {
+				t.Fatalf("parse case: %v", err)
+			}
+			if len(rows) != 0 || result.Status != test.status {
+				t.Fatalf("rows=%d result=%+v, want status %s", len(rows), result, test.status)
+			}
+			if len(result.Warnings) != 1 || result.Warnings[0].String() != test.want {
+				t.Fatalf("warnings = %v, want %s", result.Warnings, test.want)
 			}
 		})
 	}
 }
 
-func TestSpO2TruncatedFinalRoundKeepsEarlierRecords(t *testing.T) {
+func TestSpO2TruncatedFinalRoundRejectsEarlierRecords(t *testing.T) {
 	boundaries := loadSpo2Boundaries(t)
 	payload := boundaries.hexCase(t, "truncated-final-round")
 	rows, result, err := parseSpO2Fixture(t, payload, boundaries.offsets(t, "truncated-final-round"))
 	if err != nil {
 		t.Fatalf("parse case: %v", err)
 	}
-	if len(rows) != 1 || result.TrailingBytes != 30 || result.Status != StatusPartial {
-		t.Fatalf("rows=%d result=%+v, want one record and a 30 byte fragment", len(rows), result)
+	if len(rows) != 0 || result.Status != StatusRejected {
+		t.Fatalf("rows=%d result=%+v, want no rows from the complete first round", len(rows), result)
 	}
-	if len(result.Warnings) != 1 || result.Warnings[0].String() != "trailing_fragment offset=67 count=30" {
+	if len(result.Warnings) != 1 || result.Warnings[0].String() != "type_rejected key=0x25 reason=invalid_framing offset=67" {
 		t.Fatalf("warnings = %v", result.Warnings)
 	}
 }
 
-func TestSpO2SleepRejectsWrongVersion(t *testing.T) {
+func TestSpO2SleepWrongVersionStaysRawOnly(t *testing.T) {
 	boundaries := loadSpo2Boundaries(t)
 	batch, err := ParseBlobs(Catalog{}, map[string][]byte{
 		health.TypeSpO2Sleep: boundaries.hexCase(t, "sleep-wrong-version"),
 	}, spo2Window())
-	var parseErr *ParseError
-	if !errors.As(err, &parseErr) || parseErr.Code != ErrCodeUnsupportedVersion {
-		t.Fatalf("error = %v, want unsupported_version", err)
+	if err != nil {
+		t.Fatalf("parse 0x26: %v", err)
 	}
-	if len(batch.Types) != 0 {
-		t.Fatalf("failed type returned results: %v", batch.Types)
+	result := batch.Types[health.TypeSpO2Sleep]
+	if result.Status != StatusRawOnly {
+		t.Fatalf("0x26 = %+v, want raw_only", result)
+	}
+	if len(result.Warnings) != 1 || result.Warnings[0].Code != ErrCodeUnsupportedVersion {
+		t.Fatalf("warnings = %v, want unsupported_version", result.Warnings)
 	}
 }
 
@@ -203,7 +215,7 @@ func TestSpO2SleepNonPlaceholderStaysRaw(t *testing.T) {
 		t.Fatalf("parse 0x26: %v", err)
 	}
 	result := batch.Types[health.TypeSpO2Sleep]
-	if result.Rows != 0 || result.Dropped != 1 || result.Status != statusRawOnly {
+	if result.Rows != 0 || result.Dropped != 1 || result.Status != StatusRawOnly {
 		t.Fatalf("result = %+v, want an unvalidated raw record", result)
 	}
 	if len(result.Warnings) != 1 || result.Warnings[0].String() != "spo2_sleep_unvalidated offset=1 count=1" {
@@ -231,9 +243,9 @@ func TestSpO2RejectsSamplesBeyondTheNextRoundCursor(t *testing.T) {
 		t.Fatalf("parse 0x25: %v", err)
 	}
 	result := batch.Types[health.TypeSpO2]
-	if len(batch.Observations.SpO2) != 1 || result.Dropped != 1 {
-		t.Fatalf("rows=%d result=%+v, want the first round dropped by the cursor bound",
-			len(batch.Observations.SpO2), result)
+	rows := batch.Observations.SpO2
+	if len(rows) != 2 || rows[0].OutOfRange || !rows[1].OutOfRange || result.Rows != 1 || result.Flagged != 1 || result.Dropped != 0 {
+		t.Fatalf("rows=%+v result=%+v, want the first round flagged by the cursor bound beside the eligible one at the same instant", rows, result)
 	}
 }
 

@@ -16,7 +16,6 @@ func TestMinutesOfJoinsActivityHeartRateByInstant(t *testing.T) {
 	}
 	hr := []health.HeartRateSample{
 		{At: start.In(health.IST), Source: health.TypeActivity, BPM: 90},
-		{At: start.Add(time.Minute), Source: health.TypeContinuousHR, BPM: 70},
 		{At: start.Add(2*time.Minute + time.Second), Source: health.TypeActivity, BPM: 80},
 	}
 

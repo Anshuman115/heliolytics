@@ -1,20 +1,29 @@
 package parse
 
-import "github.com/Anshuman115/heliolytics/internal/health"
+import (
+	"time"
 
-// heartRateRows emits one row per 0x01 minute that carries a BPM in the health
-// domain. The wire values 0 and 0xff are missing readings and fall outside it.
-func heartRateRows(records []activityRecord, window Window) ([]health.HeartRateSample, int) {
-	byMinute := make(map[int64]health.HeartRateSample, len(records))
+	"github.com/Anshuman115/heliolytics/internal/health"
+)
+
+const hrMissing = 0xFF
+
+// heartRateRows emits one row per 0x01 minute that carries a BPM reading. A
+// blank minute and the wire values 0 and 0xff are missing readings and are
+// dropped. A reading outside the health domain, or dated before the kept floor,
+// is retained flagged.
+func heartRateRows(records []activityRecord) ([]health.HeartRateSample, int) {
+	set := newObservationSet[health.HeartRateSample](len(records))
 	dropped := 0
 	for _, record := range records {
-		if !window.contains(record.at) || record.bpm < health.MinBPM || record.bpm > health.MaxBPM {
+		if record.blank || record.bpm == 0 || record.bpm == hrMissing {
 			dropped++
 			continue
 		}
-		byMinute[record.at.Unix()] = health.HeartRateSample{
-			At: record.at, Source: health.TypeActivity, BPM: int(record.bpm),
-		}
+		flagged := !keepsMinute(record.at, false) || record.bpm < health.MinBPM || record.bpm > health.MaxBPM
+		set.put(record.at, flagged, health.HeartRateSample{
+			At: record.at, Source: health.TypeActivity, BPM: int(record.bpm), OutOfRange: flagged,
+		})
 	}
-	return sortedValues(byMinute, func(a, b health.HeartRateSample) bool { return a.At.Before(b.At) }), dropped
+	return set.sorted(func(r health.HeartRateSample) time.Time { return r.At }), dropped
 }

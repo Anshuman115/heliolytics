@@ -8,9 +8,9 @@ The phone uploads raw band bytes. The server decodes them into typed rows and st
 
 - `session` is one JSON object. It has exactly `sessionId`, `startedAt`, `endedAt` and `deviceMac`, and an optional `batteryPercent`.
 - `catalog` is the catalog JSON. Each `chunked[]` entry carries `code`, `roundStart` and an optional `roundSegments[]`. The parser ignores keys that it does not read.
-- `0xNN_raw.bin` is one part for each submitted type. The type comes from the part name, never from a filename.
+- `<key>_raw.bin` is one part for each submitted type or channel job. The key comes from the part name, never from a filename, and must match `^(0x[0-9A-F]{2}|ch[0-9a-f]{4}_[0-9a-f]{2}|probe)$`. Every well-formed key is accepted. A key with a parser is decoded; a key without one is stored raw only.
 
-`ingestHandler.prepare` in `internal/api/ingest.go` reads the parts with `NextRawPart` from a body that is already in memory. The guard caps the body at 16 MiB, and `prepare` caps it at 40 parts. These envelope errors get 400:
+`ingestHandler.prepare` in `internal/api/ingest.go` reads the parts with `NextRawPart` from a body that is already in memory. The signed body, multipart envelope included, is capped at 16 MiB (16777216 bytes), and each part at the same 16 MiB. The one exception is an upload of exactly `session`, `catalog` and one `0x07_raw.bin`: its body and its `0x07` part may use 32 MiB (33554432 bytes). The route guard reads up to 32 MiB because it reads the body before `prepare` can see the part names; `prepare` then returns 413 for any body over 16 MiB that has another part, a repeated part or a name other than those three. `prepare` also caps the upload at 40 parts, `session` and `catalog` included; a 41st part gets 400 `invalid_body`. An oversized body or part gets 413 `payload_too_large`; nothing from that upload is stored, and the nonce is not consumed. A part cap equals the body cap, so the envelope and the other required parts reduce the usable size of a part. The phone splits large types on page boundaries. These envelope errors get 400:
 
 | Error | Code |
 |---|---|
@@ -18,7 +18,7 @@ The phone uploads raw band bytes. The server decodes them into typed rows and st
 | A second `session`, `catalog` or type part | `invalid_body` |
 | A missing `session` or `catalog` part | `invalid_body` |
 | A session object with a missing, extra or wrong-type key | `invalid_body` |
-| A part name that is not an accepted type | `unknown_part` |
+| A part name whose key does not match the grammar above | `unknown_part` |
 | No non-empty type part | `empty_upload` |
 
 The session values then get 422 `invalid_session` when they break a rule. `startedAt` and `endedAt` must be RFC3339 with a zone, and `endedAt` must not be before `startedAt`. `sessionId` is 1 to 64 printable ASCII characters. `deviceMac` is six uppercase hex pairs that colons separate. `batteryPercent` is null or a whole number from 0 to 100.
@@ -28,6 +28,7 @@ The handler does not read the catalog. `parse.ParseCatalog` checks it inside the
 - An empty catalog, a `null` catalog or JSON that does not decode. A `sessionId` that is not a string fails to decode.
 - A `sessionId` that is not empty and differs from the session part.
 - A `chunked[]` code that appears twice.
+- An explicit `null` in a recognized catalog or page field. Omit optional fields instead.
 
 ## Transaction
 
@@ -39,11 +40,11 @@ The handler does not read the catalog. `parse.ParseCatalog` checks it inside the
 4. Write the typed rows. Sleep and workout candidates go into their observation tables. The canonical winners are reconciled from the full candidate history.
 5. Refresh the coverage watermarks of the submitted types from the canonical rows.
 6. If a canonical value changed, run the rollups. They refresh the temperature wear proxy, replace the auto activities in the changed intervals, and write the daily, load and readiness values.
-7. Read the per-type `dataThrough`, commit, and send the result.
+7. Read the per-type `dataThrough`, store the response in `ingest_results`, commit, and send the result.
 
-Any error rolls the transaction back. A rejected upload leaves no session, no raw bytes, no samples, no coverage and no daily row. The consumed authentication nonce stays, because the guard consumed it before the handler ran.
+Any error rolls the transaction back. A bad catalog or a missing parse clock refuses the whole upload: it leaves no session, no raw bytes, no samples, no coverage and no daily row. A structural failure inside one type (`invalid_framing`, `count_overflow`, `malformed_protobuf`, `missing_anchor`) fails only that type. The type leaves no decoded rows, even when a complete prefix came before the failure, and its coverage does not advance. The upload still stores every other type, and the failed type's bytes stay in `raw_blobs`. A record that stops short of its length is a structural failure: no type documents a padding byte, so no tail is ignored. A version byte or marker that the parser does not know is not a failure. That type stays raw, with status `raw_only`. The consumed authentication nonce stays in both cases, because the guard consumed it before the handler ran.
 
-An exact retry of a stored session is legal, and the server processes it again. The same `sessionId` with different bytes, catalog, timestamps, battery, device or type set gets 409 `session_conflict`, and the stored state does not change. The phone does not refetch the types after a 409. It reports the failure, and the next user sync fetches a new session.
+An exact retry returns the original response without reprocessing the upload, even after newer data replaces its readings. The same `sessionId` with different bytes, catalog, timestamps, battery, device or type set gets 409 `session_conflict`, and the stored state does not change. The phone does not refetch the types after a 409. It reports the failure, and the next user sync fetches a new session.
 
 The server truncates the session timestamps to UTC microseconds before it stores or compares them. It does not rewrite the raw payloads or the catalog timestamps.
 
@@ -56,7 +57,8 @@ Auto activity detection grows its context around every changed interval and ever
 | `0x01` | Activity minute: heart rate and steps | `activity.go`, `activity_hr.go`, `steps_series.go` |
 | `0x05` | Workout summary protobuf | `workout.go`, `workout_proto.go` |
 | `0x06` | Workout detail blocks | `workout_detail.go`, `workout_detail_timestamps.go` |
-| `0x0D` | PAI records | `pai.go` |
+| `0x0D` | PAI records, versions 1 to 5 | `pai.go` |
+| `ch0022_0c` | PAI channel reply (`0D status count`, then records) | `pai_channel.go` |
 | `0x13` | Stress minutes | `series.go` |
 | `0x25` | Spot SpO2 | `spo2.go` |
 | `0x26` | Sleep SpO2, kept raw only | `spo2.go` |
@@ -70,24 +72,53 @@ A `0x01` step byte of `0xff` means that the strap recorded nothing. A zero is a 
 
 A summary-only workout can displace a detailed winner. A `0x05` upload therefore also refreshes the `0x06` watermark, and removes it when no detailed winner remains. The response still lists only the submitted types.
 
+A known key without a parser is stored in `raw_blobs`, is never deleted, and gets the status `raw_only`. It writes no canonical row, so its `dataThrough` is null. It gets no warning. The known keys are listed in `health.KnownRawKeys`:
+
+- Types whose layout is not established: `0x07`, `0x2C`, `0x30`, `0x3F`, `0x40`, `0x08`, `0x0B`, `0x11`, `0x1E`.
+- Types whose decoding lands in later work: `0x02`, `0x12`, `0x39`, `0x42`, `0x4C`, `0x55`, `0x57`, `0x3A`, `0x3D`, `0x3B`, `0x4A`, `0x4E`, `0x27`, `0x58`.
+- Channel jobs: `ch0049_08`, `ch0049_0c` and `ch0049_06` (readiness) are raw only. `ch0022_0c` (PAI channel) is parsed with the `0x0D` record decoder.
+
+`probe_raw.bin` is a UTF-8 JSON array in receipt order. Entries carry `kind`, an RFC3339 `receivedAt`, lowercase `hex` bytes and an optional integer `endpoint`. Empty replies and unknown kinds keep their positions. A malformed entry rejects only the probe part, not the other recordings. The original array remains in `raw_blobs`; no probe reading changes measured coverage.
+
+A well-formed key outside that list, such as a new firmware key `0x5A`, is also stored, reported `raw_only`, and its `dataThrough` is null. It is additionally named in the top-level `warnings` with `unknown_part <key>`, so an operator can see that no parser read it. A part name outside the grammar is rejected with 400 `unknown_part`.
+
 ## Anchors and timestamps
 
-Minute types use the catalog `roundSegments` pairs of `byteOffset` and `roundStart`. An entry without segments uses its `roundStart` at offset 0. These rules apply:
+The phone sends inflated page bytes. Each `roundSegments` entry can carry START metadata (`status`, `size`, `headerTime`, `tzQuarterHours`, `expansionHex`, `compressed`, `wireSize`). Only `0x06` pages can carry `workoutTrackId`, the unsigned 32-bit start epoch from an unambiguous workout summary. Missing IDs are not inferred by position. Versioned oxygen pages are decoded separately.
+
+Minute pages use `headerTime` (RFC3339) first, falling back to `roundStart` (offsetless IST). Without segments, the entry's `roundStart` applies at offset 0. The selected time must be a whole minute.
 
 - The first offset is 0.
 - Each later offset is larger than the one before it.
 - Each offset is inside the payload and aligned to the record size of the type.
-- Each `roundStart` is a whole minute, written as an IST wall clock without an offset.
+- A page's signed `tzQuarterHours` is metadata, not an adjustment to its timestamp.
 
-A minute type without an anchor fails with `missing_anchor`, which the API returns as 422 `invalid_catalog`. The parser has no fallback anchor.
+A minute type without an anchor fails with `missing_anchor`, and the other types in the upload still parse. The parser has no fallback anchor.
 
 A record timestamp is an absolute epoch inside the record, or a count of minutes after the anchor. Day keys use IST. A sleep row carries the IST day of the sleep midnight field in the device record.
 
+The `0x38` and `0x49` parsers read a signed quarter-hour timezone byte, and `0x0D` carries a u32 at offsets 5 to 8. Neither value is added to the record time or used to refuse a record. The `0x0D` value is stored as sent in `pai_records`.
+
+PAI records have a version byte at offset 0 and a length of 69, 97, 97, 99 or 102 bytes for versions 1 to 5. A version the parser does not know keeps the records before it, reports `unknown_pai_version` at its offset and leaves the type partial; nothing after it is read. A truncated record of a known version rejects the part. A total outside 0 to 1000, a non-finite total or a time outside the window keeps the record flagged. `pai_scores` takes the latest eligible record of each IST day from both parts, and the `0x0D` copy wins a tie. The coverage of `0x0D` counts only score winners that the `0x0D` part supplied.
+
+## Plausibility
+
+The server stores its parse time as `sync_sessions.received_at`. Rebuild uses that original time to decide which readings can contribute to measurements:
+
+- `0x01` minutes are eligible from 2024-01-01T00:00:00Z with no upper bound. Eight `0xff` bytes indicate a blank minute. No sample is created for a blank minute, and the first future blank ends the activity stream.
+- Other decoded measurements must fall between 2024-01-01T00:00:00Z and the parse clock plus 120 seconds, inclusive.
+
+The seven sample tables retain readings outside their time or value limits as `out_of_range`. These readings never contribute to charts, daily values or measured coverage. `flagged` counts retained ineligible readings separately from `dropped`, which counts discarded observations.
+
 ## Results
 
-The response has `sessionId`, `complete`, `types` and `warnings`. Each entry in `types` has `status`, `rows`, `dropped`, `trailingBytes`, `warnings` and `dataThrough`. `status` is `accepted`, `partial` or `raw_only`. `complete` is false only when a type reports `partial`.
+The response has `sessionId`, `complete`, `types` and `warnings`. Each entry in `types` has `status`, `rows`, `dropped`, `flagged`, `trailingBytes`, `warnings` and `dataThrough`. `status` is `accepted`, `partial` or `raw_only`.
 
-`dataThrough` is the latest canonical row of that type that this session owns after the writes. It is null for `0x26` and for a type whose rows this session does not own. It is never the parser's own `ProcessedThrough` value.
+A type that failed structurally answers `partial` with `rows` 0 and `dropped` 0, and `complete` is false. It carries one warning, `type_rejected key=<code> reason=<failure code> offset=<byte offset>`, for example `type_rejected key=0x49 reason=invalid_framing offset=9`. The top-level `warnings` list repeats each of these warnings, sorted. The offset is the start of the first record that failed. A session with a failed type still answers 200, and an identical retry returns the same result. A catalog that does not validate still fails the whole request with 422 `invalid_catalog`.
+
+Every submitted key appears in `types`. Unknown well-formed keys also produce `unknown_part <key>` in the top-level warnings. Known raw-only keys do not.
+
+`dataThrough` is the latest canonical row of that type that this session owns after the writes. It is null for `0x26`, for a `raw_only` key with no canonical row, and for a type whose rows this session does not own. It is never the parser's own `ProcessedThrough` value.
 
 ## Daily domain
 

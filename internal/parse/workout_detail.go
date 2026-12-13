@@ -37,7 +37,7 @@ func attachWorkoutDetails(workouts []health.ActivityRow, blocks []detailBlock) T
 			through = maxTime(through, workouts[i].EndedAt)
 		}
 	}
-	result := newResult(0, 0, 0, unmatched, through)
+	result := newResult(0, unmatched, through)
 	if unmatched > 0 {
 		result.Warnings = append(result.Warnings, Warning{
 			Code: "unmatched_workout_detail", ByteOffset: firstUnmatched, Count: unmatched,

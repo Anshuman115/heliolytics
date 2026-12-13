@@ -7,19 +7,19 @@ ORDER BY day_key ASC;
 WITH unioned AS (
   SELECT 'hrv'::text AS metric, h.day_key, h.sampled_at, h.rmssd_ms::float8 AS value
   FROM hrv_samples h
-  WHERE h.sampled_at >= sqlc.arg(from_at) AND h.sampled_at < sqlc.arg(to_at)
+  WHERE NOT h.out_of_range AND h.sampled_at >= sqlc.arg(from_at) AND h.sampled_at < sqlc.arg(to_at)
   UNION ALL
   SELECT 'stress'::text, s.day_key, s.sampled_at, s.stress::float8
   FROM stress_samples s
-  WHERE s.sampled_at >= sqlc.arg(from_at) AND s.sampled_at < sqlc.arg(to_at)
+  WHERE NOT s.out_of_range AND s.sampled_at >= sqlc.arg(from_at) AND s.sampled_at < sqlc.arg(to_at)
   UNION ALL
   SELECT 'resp'::text, r.day_key, r.sampled_at, r.br_min::float8
   FROM resp_samples r
-  WHERE r.sampled_at >= sqlc.arg(from_at) AND r.sampled_at < sqlc.arg(to_at)
+  WHERE NOT r.out_of_range AND r.sampled_at >= sqlc.arg(from_at) AND r.sampled_at < sqlc.arg(to_at)
   UNION ALL
   SELECT 'spo2'::text, sp.day_key, sp.sampled_at, sp.pct::float8
   FROM spo2_samples sp
-  WHERE sp.sampled_at >= sqlc.arg(from_at) AND sp.sampled_at < sqlc.arg(to_at)
+  WHERE NOT sp.out_of_range AND sp.sampled_at >= sqlc.arg(from_at) AND sp.sampled_at < sqlc.arg(to_at)
 ), computed AS (
   SELECT metric, day_key, sampled_at, value,
          MIN(sampled_at) OVER (PARTITION BY metric, day_key) AS day_start
