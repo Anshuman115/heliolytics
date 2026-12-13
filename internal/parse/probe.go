@@ -20,6 +20,7 @@ type probeEntry struct {
 	ReceivedAt time.Time
 	Bytes      []byte
 	Endpoint   *int
+	offset     int
 }
 
 type probeWireEntry struct {
@@ -73,6 +74,7 @@ func parseProbe(raw []byte) ([]probeEntry, TypeResult, error) {
 			ReceivedAt: receivedAt,
 			Bytes:      payload,
 			Endpoint:   item.Endpoint,
+			offset:     offset,
 		})
 	}
 	if _, err := decoder.Token(); err != nil {

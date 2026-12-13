@@ -91,9 +91,10 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/health":  {http.MethodGet: {handler: http.HandlerFunc(serveHealth)}},
 		"/version": {http.MethodGet: {handler: http.HandlerFunc(version.serve)}},
 
-		"/api/daily-metrics": {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.days)}},
-		"/api/sleep":         {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.sleep)}},
-		"/api/activities":    {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.activities)}},
+		"/api/daily-metrics":   {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.days)}},
+		"/api/sleep":           {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.sleep)}},
+		"/api/activities":      {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.activities)}},
+		"/api/battery-history": {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.batteryHistory)}},
 
 		"/api/metrics/hr":          {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.hr)}},
 		"/api/metrics/temperature": {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.temperature)}},

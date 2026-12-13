@@ -19,6 +19,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/metrics/coverage` | signed | no parameters | `hasData`, `lastIngestAt`, `dataThrough`, `types`, `cursors` |
 | `GET /api/profile` | signed | none | Profile, preferences, extras and sleep need |
 | `GET /api/hr-zones` | signed | none | `maxHr` and `source` (`profile`, `age` or null) |
+| `GET /api/battery-history` | signed | 366 days | `points`, `drainPerDayPct`, `charges14`, `lastFullChargeAt` |
 | `PUT /api/profile` | `phone` only | none | 204 with an empty body |
 | `GET /api/goals` | signed | none | Saved targets, `limits` and `suggested` |
 | `PUT /api/goals` | `phone` only | none | 204 with an empty body |
@@ -65,6 +66,12 @@ A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A 
 | `activeKcal` | 100 | 2000 | 50 |
 
 `suggested` is separate from saved targets and uses the previous 30 completed IST days. Steps and sleep are averages over days with a recorded value for that metric, including recorded zeros. Workouts are the recorded workout count multiplied by 7/30, excluding auto activities. A result within its control's bounds rounds to the nearest step, with ties rounded up. Without a result within bounds the suggestion is null; active hours and active kcal are also null because their daily values are not stored. `suggested` itself is null if none are available. Reading suggestions never saves them as targets.
+
+## Battery history
+
+`GET /api/battery-history?from=YYYY-MM-DD&to=YYYY-MM-DD` reads the strap battery module history, not `sync_sessions.battery_pct`. The range is inclusive IST dates with the same 30-day default and 366-day cap as `/api/activities`. `points` is oldest first, ties broken by session ID then entry index, each with `at` (RFC3339 UTC), `level`, `chargeState`, `batteryLifeMin` and `chargeTimeMin`; absent optionals are null. Flagged readings are excluded.
+
+`drainPerDayPct` is the total level fall over the total elapsed days across adjacent served pairs that have charge state 0 at both ends, non-increasing levels and positive elapsed time. It is null without such a pair. `charges14` counts transitions from 0 to 1 or 2 in the 14 IST dates ending on `to`, using the reading just before the first transition; a missing or flagged state cannot form one. `lastFullChargeAt` is the newest stored last-full-charge time among served points. With no served points the response is `{"points":[],"drainPerDayPct":null,"charges14":null,"lastFullChargeAt":null}`.
 
 ## Writes
 

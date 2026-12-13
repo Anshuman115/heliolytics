@@ -44,6 +44,35 @@ type AuthNonce struct {
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
 }
 
+type BatteryModuleInfo struct {
+	SessionID     string             `json:"session_id"`
+	EntryIndex    int32              `json:"entry_index"`
+	ReceivedAt    pgtype.Timestamptz `json:"received_at"`
+	Version       int16              `json:"version"`
+	TrickleCharge pgtype.Bool        `json:"trickle_charge"`
+	SolarCharge   pgtype.Bool        `json:"solar_charge"`
+	Raw           []byte             `json:"raw"`
+	ObservedAt    pgtype.Timestamptz `json:"observed_at"`
+}
+
+type BatteryReading struct {
+	SessionID        string             `json:"session_id"`
+	EntryIndex       int32              `json:"entry_index"`
+	ReceivedAt       pgtype.Timestamptz `json:"received_at"`
+	Source           string             `json:"source"`
+	Flags            int16              `json:"flags"`
+	Level            int16              `json:"level"`
+	ChargeState      pgtype.Int2        `json:"charge_state"`
+	LastFullChargeAt pgtype.Timestamptz `json:"last_full_charge_at"`
+	LastChargeAt     pgtype.Timestamptz `json:"last_charge_at"`
+	LastChargeLevel  pgtype.Int2        `json:"last_charge_level"`
+	BatteryLifeMin   pgtype.Int8        `json:"battery_life_min"`
+	ChargeTimeMin    pgtype.Int4        `json:"charge_time_min"`
+	Raw              []byte             `json:"raw"`
+	ObservedAt       pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange       bool               `json:"out_of_range"`
+}
+
 type CanonicalDayKey struct {
 	DayKey pgtype.Date `json:"day_key"`
 }

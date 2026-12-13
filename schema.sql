@@ -29,6 +29,38 @@ CREATE TABLE raw_blobs (
 );
 CREATE INDEX raw_blobs_type_sha ON raw_blobs (type_code, sha256);
 
+CREATE TABLE battery_readings (
+  session_id          TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  entry_index         INT NOT NULL CHECK (entry_index >= 0),
+  received_at         TIMESTAMPTZ NOT NULL,
+  source              TEXT NOT NULL CHECK (source IN ('reply', 'push')),
+  flags               SMALLINT NOT NULL CHECK (flags BETWEEN 0 AND 63),
+  level               SMALLINT NOT NULL CHECK (level BETWEEN 0 AND 255),
+  charge_state        SMALLINT CHECK (charge_state BETWEEN 0 AND 255),
+  last_full_charge_at TIMESTAMPTZ,
+  last_charge_at      TIMESTAMPTZ,
+  last_charge_level   SMALLINT CHECK (last_charge_level BETWEEN 0 AND 255),
+  battery_life_min    BIGINT CHECK (battery_life_min BETWEEN 0 AND 4294967295),
+  charge_time_min     INT CHECK (charge_time_min BETWEEN 0 AND 65535),
+  raw                 BYTEA NOT NULL,
+  observed_at         TIMESTAMPTZ NOT NULL,
+  out_of_range        BOOLEAN GENERATED ALWAYS AS (level > 100 OR COALESCE(charge_state > 2, false)) STORED NOT NULL,
+  PRIMARY KEY (session_id, entry_index)
+);
+CREATE INDEX battery_readings_history ON battery_readings (received_at, session_id, entry_index);
+
+CREATE TABLE battery_module_info (
+  session_id     TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  entry_index    INT NOT NULL CHECK (entry_index >= 0),
+  received_at    TIMESTAMPTZ NOT NULL,
+  version        SMALLINT NOT NULL CHECK (version BETWEEN 0 AND 255),
+  trickle_charge BOOLEAN,
+  solar_charge   BOOLEAN,
+  raw            BYTEA NOT NULL,
+  observed_at    TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (session_id, entry_index)
+);
+
 
 CREATE TABLE heart_rate_samples (
   sampled_at    TIMESTAMPTZ NOT NULL,
@@ -432,7 +464,8 @@ BEGIN
     TO heliolytics_app;
 
   GRANT SELECT, INSERT ON
-    sync_sessions, ingest_results, raw_blobs, sleep_observations, workout_observations
+    sync_sessions, ingest_results, raw_blobs, sleep_observations, workout_observations,
+    battery_readings, battery_module_info
     TO heliolytics_app;
 
   GRANT DELETE ON

@@ -30,6 +30,7 @@ type ParseError struct {
 	TypeCode   string
 	ByteOffset int
 	Reason     string
+	entryIndex *int
 }
 
 func (e *ParseError) Error() string {
@@ -61,11 +62,16 @@ type Warning struct {
 	Count      int
 	Key        string
 	Reason     string
+	entryIndex *int
 }
 
 func (w Warning) String() string {
 	if w.Code == warningTypeRejected {
-		return fmt.Sprintf("%s key=%s reason=%s offset=%d", w.Code, w.Key, w.Reason, w.ByteOffset)
+		msg := fmt.Sprintf("%s key=%s reason=%s offset=%d", w.Code, w.Key, w.Reason, w.ByteOffset)
+		if w.entryIndex != nil {
+			msg += fmt.Sprintf(" entry_index=%d", *w.entryIndex)
+		}
+		return msg
 	}
 	return fmt.Sprintf("%s offset=%d count=%d", w.Code, w.ByteOffset, w.Count)
 }
@@ -83,9 +89,11 @@ type TypeResult struct {
 }
 
 type ParsedBatch struct {
-	Observations health.Observations
-	Probe        []probeEntry
-	Types        map[string]TypeResult
+	Observations    health.Observations
+	Probe           []probeEntry
+	BatteryReadings []health.BatteryReading
+	BatteryModules  []health.BatteryModuleInfo
+	Types           map[string]TypeResult
 }
 
 func (w Window) validate() error {
@@ -239,6 +247,16 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 			if err != nil {
 				return err
 			}
+			readings, modules, err := parseBattery(entries)
+			if err != nil {
+				return err
+			}
+			for _, row := range readings {
+				if row.OutOfRange {
+					result.Flagged++
+				}
+			}
+			out.BatteryReadings, out.BatteryModules = readings, modules
 			out.Probe = entries
 			out.Types[health.TypeProbe] = result
 			return nil
@@ -309,11 +327,12 @@ func typeFailure(code string, err error) (TypeResult, error) {
 		return TypeResult{}, err
 	}
 	switch parseErr.Code {
-	case ErrCodeInvalidFraming, ErrCodeCountOverflow, ErrCodeMalformedProtobuf, ErrCodeMissingAnchor, ErrCodeMalformedProbe:
+	case ErrCodeInvalidFraming, ErrCodeCountOverflow, ErrCodeMalformedProtobuf, ErrCodeMissingAnchor, ErrCodeMalformedProbe, errCodeBatteryEntryMalformed:
 		return TypeResult{
 			Status: StatusRejected,
 			Warnings: []Warning{{
 				Code: warningTypeRejected, Key: code, Reason: parseErr.Code, ByteOffset: parseErr.ByteOffset,
+				entryIndex: parseErr.entryIndex,
 			}},
 		}, nil
 	case ErrCodeUnsupportedVersion:
