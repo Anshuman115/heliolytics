@@ -33,6 +33,7 @@ UNION ALL SELECT EXISTS (SELECT 1 FROM coverage) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM transfer_cursors) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM profile) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM auth_nonces) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM goals) AS present
 `
 
 func (q *Queries) AnyApplicationRows(ctx context.Context) ([]bool, error) {

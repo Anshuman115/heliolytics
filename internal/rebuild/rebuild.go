@@ -66,6 +66,10 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 		if err != nil {
 			return err
 		}
+		goals, err := src.GetGoals(ctx)
+		if err != nil {
+			return err
+		}
 		return target.WithTx(ctx, func(dst *store.Tx) error {
 			fresh, err := dst.IsFreshTarget(ctx)
 			if err != nil {
@@ -76,6 +80,11 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 			}
 			if err := dst.PutProfile(ctx, profile); err != nil {
 				return err
+			}
+			if goals != nil {
+				if err := dst.PutGoals(ctx, *goals); err != nil {
+					return err
+				}
 			}
 			return replay(ctx, src, dst, log)
 		})

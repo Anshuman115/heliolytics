@@ -84,6 +84,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	metrics := &metricsHandler{st: st, now: now}
 	upload := &ingestHandler{run: ingestFn}
 	profile := &profileHandler{st: st, update: profileFn, now: now}
+	goals := &goalsHandler{st: st, now: now}
 	version := &versionHandler{commit: optionalString(cfg.Commit), builtAt: optionalString(cfg.BuiltAt)}
 
 	routes := map[string]map[string]routeEntry{
@@ -105,6 +106,10 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		},
 		"/api/hr-zones": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(profile.hrZones)},
+		},
+		"/api/goals": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(goals.get)},
+			http.MethodPut: {protected: true, maxBody: maxGoalsBody, prepare: prepareGoals, handler: http.HandlerFunc(goals.put)},
 		},
 		"/api/ingest": {
 			http.MethodPost: {protected: true, maxBody: maxIngestLargeBody, prepare: upload.prepare, handler: http.HandlerFunc(upload.serve)},

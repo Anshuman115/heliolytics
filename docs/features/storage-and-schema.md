@@ -34,6 +34,7 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `coverage` | One watermark for each measured type |
 | `transfer_cursors` | One confirmed next START for each accepted part key |
 | `profile` | The single profile row: core fields, display preferences, extras, sleep need and max HR override |
+| `goals` | The five saved targets in one row, absent until the first save |
 | `auth_nonces` | Consumed request nonces |
 
 The seven sample tables are hypertables on `sampled_at` with 90-day chunks. A policy compresses chunks older than 30 days. Compression is segmented by `source` for heart rate and SpO2 only. The other tables are not hypertables and are not compressed.
@@ -104,10 +105,10 @@ A watermark helps the phone plan what to fetch. It does not prove that every ear
 - The live identity of a store differs from the identity in the scope.
 - The target is not empty or does not have the current schema.
 
-Rebuild is test-only tooling. The production image does not contain it.
+Rebuild copies the saved profile and goals before replaying uploads. It is test-only tooling. The production image does not contain it.
 
 ## Grants
 
-`schema.sql` grants the application role `SELECT, INSERT, UPDATE` on the sample tables, `sleep_sessions`, `activities`, `pai_scores`, `pai_records`, `daily_metrics`, `coverage`, `transfer_cursors`, `profile` and `auth_nonces`. It grants `SELECT, INSERT` on `sync_sessions`, `ingest_results`, `raw_blobs`, `sleep_observations` and `workout_observations`. It grants `DELETE` only on `auth_nonces`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The role can only select from `canonical_day_keys` and `heart_rate_minute_mean`, and it cannot call the identity function.
+`schema.sql` grants the application role `SELECT, INSERT, UPDATE` on the sample tables, `sleep_sessions`, `activities`, `pai_scores`, `pai_records`, `daily_metrics`, `coverage`, `transfer_cursors`, `profile`, `goals` and `auth_nonces`. It grants `SELECT, INSERT` on `sync_sessions`, `ingest_results`, `raw_blobs`, `sleep_observations` and `workout_observations`. It grants `DELETE` only on `auth_nonces`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The role can only select from `canonical_day_keys` and `heart_rate_minute_mean`, and it cannot call the identity function.
 
 The grants run only when the `heliolytics_app` role exists, so a test database without that role still initializes. The deployment role script creates the role and its password.

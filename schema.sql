@@ -294,6 +294,15 @@ CREATE TABLE profile (
   updated_at       TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 
+CREATE TABLE goals (
+  singleton         BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
+  steps             INT NOT NULL CHECK (steps BETWEEN 1000 AND 50000 AND (steps - 1000) % 500 = 0),
+  sleep_min         INT NOT NULL CHECK (sleep_min BETWEEN 300 AND 720 AND (sleep_min - 300) % 15 = 0),
+  active_hours      INT NOT NULL CHECK (active_hours BETWEEN 1 AND 24),
+  workouts_per_week INT NOT NULL CHECK (workouts_per_week BETWEEN 1 AND 14),
+  active_kcal       INT NOT NULL CHECK (active_kcal BETWEEN 100 AND 2000 AND (active_kcal - 100) % 50 = 0)
+);
+
 CREATE TABLE auth_nonces (
   kid         TEXT NOT NULL,
   nonce       TEXT NOT NULL CHECK (nonce ~ '^[0-9a-f]{32}$'),
@@ -397,7 +406,8 @@ BEGIN
   GRANT SELECT, INSERT, UPDATE ON
     heart_rate_samples, step_samples, temperature_samples, hrv_samples,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
-    pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces
+    pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces,
+    goals
     TO heliolytics_app;
 
   GRANT SELECT, INSERT ON

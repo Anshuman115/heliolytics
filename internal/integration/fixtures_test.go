@@ -56,6 +56,7 @@ var appTables = []string{
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
 	"pai_scores", "pai_records", "workout_recovery_hr", "coverage", "transfer_cursors", "daily_metrics", "profile", "auth_nonces",
+	"goals",
 }
 
 func testKeys() auth.KeySet {

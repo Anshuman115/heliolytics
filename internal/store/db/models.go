@@ -75,6 +75,15 @@ type DailyMetric struct {
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 }
 
+type Goal struct {
+	Singleton       bool  `json:"singleton"`
+	Steps           int32 `json:"steps"`
+	SleepMin        int32 `json:"sleep_min"`
+	ActiveHours     int32 `json:"active_hours"`
+	WorkoutsPerWeek int32 `json:"workouts_per_week"`
+	ActiveKcal      int32 `json:"active_kcal"`
+}
+
 type HeartRateMinuteMean struct {
 	MinuteAt pgtype.Interval `json:"minute_at"`
 	Source   string          `json:"source"`

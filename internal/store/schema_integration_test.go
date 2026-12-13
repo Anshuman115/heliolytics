@@ -75,6 +75,7 @@ var applicationTables = []string{
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
 	"pai_scores", "pai_records", "workout_recovery_hr", "daily_metrics", "coverage", "transfer_cursors", "profile", "auth_nonces",
+	"goals",
 }
 
 var absentTables = []string{
@@ -183,6 +184,10 @@ func TestFreshSchemaAppRolePrivileges(t *testing.T) {
 		{`SELECT has_table_privilege('heliolytics_app', 'daily_metrics', 'DELETE')`, true, "derived daily delete"},
 		{`SELECT has_table_privilege('heliolytics_app', 'transfer_cursors', 'UPDATE')`, true, "cursor advance"},
 		{`SELECT has_table_privilege('heliolytics_app', 'transfer_cursors', 'DELETE')`, false, "cursor delete forbidden"},
+		{`SELECT has_table_privilege('heliolytics_app', 'goals', 'SELECT')`, true, "goals read"},
+		{`SELECT has_table_privilege('heliolytics_app', 'goals', 'INSERT')`, true, "goals creation"},
+		{`SELECT has_table_privilege('heliolytics_app', 'goals', 'UPDATE')`, true, "goals replacement"},
+		{`SELECT has_table_privilege('heliolytics_app', 'goals', 'DELETE')`, false, "goals delete forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'sleep_observations', 'INSERT')`, true, "candidate insert"},
 		{`SELECT has_table_privilege('heliolytics_app', 'sleep_observations', 'UPDATE')`, false, "candidate update forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'sync_sessions', 'UPDATE')`, false, "immutable envelope update forbidden"},
