@@ -41,6 +41,8 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `battery_readings` | Decoded strap battery replies and pushes, one row per probe entry |
 | `battery_module_info` | Decoded strap battery module version replies |
 | `live_activity_snapshots` | Decoded live-activity replies and pushes, one row per probe entry, keyed by session and entry index |
+| `strap_auth_info` | Decoded auth-info replies: status, fixed fields, an optional bound-app list and tail flags |
+| `strap_connection_size` | Decoded connection-size replies |
 | `auth_nonces` | Consumed request nonces |
 
 The seven sample tables are hypertables on `sampled_at` with 90-day chunks. A policy compresses chunks older than 30 days. Compression is segmented by `source` for heart rate and SpO2 only. The other tables are not hypertables and are not compressed.

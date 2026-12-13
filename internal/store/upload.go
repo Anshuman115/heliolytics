@@ -10,14 +10,16 @@ import (
 // Upload is one immutable session envelope with its raw parts, the
 // observations decoded from them and the submitted type codes.
 type Upload struct {
-	Meta            SessionMeta
-	Catalog         []byte
-	Blobs           []RawBlob
-	Observations    health.Observations
-	BatteryReadings []health.BatteryReading
-	BatteryModules  []health.BatteryModuleInfo
-	LiveActivity    []health.LiveActivitySnapshot
-	TypeCodes       []string
+	Meta                SessionMeta
+	Catalog             []byte
+	Blobs               []RawBlob
+	Observations        health.Observations
+	BatteryReadings     []health.BatteryReading
+	BatteryModules      []health.BatteryModuleInfo
+	LiveActivity        []health.LiveActivitySnapshot
+	StrapAuthInfo       []health.StrapAuthInfo
+	StrapConnectionSize []health.StrapConnectionSize
+	TypeCodes           []string
 	// Cursors are verified next START marks by part key; the caller has
 	// already applied the complete-transfer rules.
 	Cursors map[string]time.Time
@@ -41,6 +43,9 @@ func (t *Tx) WriteUpload(ctx context.Context, u Upload) (Mutation, error) {
 			return Mutation{}, err
 		}
 		if err := t.writeLiveActivity(ctx, meta, u.LiveActivity); err != nil {
+			return Mutation{}, err
+		}
+		if err := t.writeDeviceInfo(ctx, meta, u.StrapAuthInfo, u.StrapConnectionSize); err != nil {
 			return Mutation{}, err
 		}
 	}

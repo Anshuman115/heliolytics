@@ -35,6 +35,8 @@ UNION ALL SELECT EXISTS (SELECT 1 FROM transfer_cursors) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM profile) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM auth_nonces) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM goals) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM strap_auth_info) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM strap_connection_size) AS present
 `
 
 func (q *Queries) AnyApplicationRows(ctx context.Context) ([]bool, error) {

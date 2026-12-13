@@ -89,12 +89,14 @@ type TypeResult struct {
 }
 
 type ParsedBatch struct {
-	Observations    health.Observations
-	Probe           []probeEntry
-	BatteryReadings []health.BatteryReading
-	BatteryModules  []health.BatteryModuleInfo
-	LiveActivity    []health.LiveActivitySnapshot
-	Types           map[string]TypeResult
+	Observations        health.Observations
+	Probe               []probeEntry
+	BatteryReadings     []health.BatteryReading
+	BatteryModules      []health.BatteryModuleInfo
+	LiveActivity        []health.LiveActivitySnapshot
+	StrapAuthInfo       []health.StrapAuthInfo
+	StrapConnectionSize []health.StrapConnectionSize
+	Types               map[string]TypeResult
 }
 
 func (w Window) validate() error {
@@ -273,6 +275,12 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 			if err != nil {
 				return err
 			}
+			authInfo, connectionSizes, deviceWarnings, err := parseDeviceInfo(entries)
+			if err != nil {
+				return err
+			}
+			result.Warnings = append(result.Warnings, deviceWarnings...)
+			out.StrapAuthInfo, out.StrapConnectionSize = authInfo, connectionSizes
 			for _, row := range readings {
 				if row.OutOfRange {
 					result.Flagged++
@@ -375,7 +383,7 @@ func typeFailure(code string, err error) (TypeResult, error) {
 		return TypeResult{}, err
 	}
 	switch parseErr.Code {
-	case ErrCodeInvalidFraming, ErrCodeCountOverflow, ErrCodeMalformedProtobuf, ErrCodeMissingAnchor, ErrCodeMalformedProbe, errCodeBatteryEntryMalformed, errCodeLiveActivityMalformed:
+	case ErrCodeInvalidFraming, ErrCodeCountOverflow, ErrCodeMalformedProtobuf, ErrCodeMissingAnchor, ErrCodeMalformedProbe, errCodeBatteryEntryMalformed, errCodeLiveActivityMalformed, errCodeDeviceInfoMalformed:
 		return TypeResult{
 			Status: StatusRejected,
 			Warnings: []Warning{{

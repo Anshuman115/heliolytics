@@ -61,6 +61,36 @@ CREATE TABLE battery_module_info (
   PRIMARY KEY (session_id, entry_index)
 );
 
+CREATE TABLE strap_auth_info (
+  session_id                TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  entry_index               INT NOT NULL CHECK (entry_index >= 0),
+  received_at               TIMESTAMPTZ NOT NULL,
+  status                    SMALLINT NOT NULL CHECK (status BETWEEN 0 AND 255),
+  version                   SMALLINT CHECK (version BETWEEN 0 AND 255),
+  api_level                 INT CHECK (api_level BETWEEN 0 AND 65535),
+  allow_local_binding       SMALLINT CHECK (allow_local_binding BETWEEN 0 AND 255),
+  supports_prepare_bind     SMALLINT CHECK (supports_prepare_bind BETWEEN 0 AND 255),
+  bound_app_ids             SMALLINT[],
+  supports_device_ready     SMALLINT CHECK (supports_device_ready BETWEEN 0 AND 255),
+  new_binding_procedure     SMALLINT CHECK (new_binding_procedure BETWEEN 0 AND 255),
+  unbind_to_system_clean_page SMALLINT CHECK (unbind_to_system_clean_page BETWEEN 0 AND 255),
+  raw                       BYTEA NOT NULL,
+  observed_at               TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (session_id, entry_index)
+);
+CREATE INDEX strap_auth_info_history ON strap_auth_info (received_at, session_id, entry_index);
+
+CREATE TABLE strap_connection_size (
+  session_id  TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  entry_index INT NOT NULL CHECK (entry_index >= 0),
+  received_at TIMESTAMPTZ NOT NULL,
+  n           INT NOT NULL CHECK (n BETWEEN 0 AND 65535),
+  raw         BYTEA NOT NULL,
+  observed_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (session_id, entry_index)
+);
+CREATE INDEX strap_connection_size_history ON strap_connection_size (received_at, session_id, entry_index);
+
 
 CREATE TABLE live_activity_snapshots (
   session_id    TEXT NOT NULL REFERENCES sync_sessions(session_id),
@@ -522,7 +552,8 @@ BEGIN
 
   GRANT SELECT, INSERT ON
     sync_sessions, ingest_results, raw_blobs, sleep_observations, workout_observations,
-    battery_readings, battery_module_info, live_activity_snapshots
+    battery_readings, battery_module_info, live_activity_snapshots,
+    strap_auth_info, strap_connection_size
     TO heliolytics_app;
 
   GRANT DELETE ON

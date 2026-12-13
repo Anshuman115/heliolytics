@@ -324,6 +324,32 @@ type StepSample struct {
 	FlagKey    string             `json:"flag_key"`
 }
 
+type StrapAuthInfo struct {
+	SessionID               string             `json:"session_id"`
+	EntryIndex              int32              `json:"entry_index"`
+	ReceivedAt              pgtype.Timestamptz `json:"received_at"`
+	Status                  int16              `json:"status"`
+	Version                 pgtype.Int2        `json:"version"`
+	ApiLevel                pgtype.Int4        `json:"api_level"`
+	AllowLocalBinding       pgtype.Int2        `json:"allow_local_binding"`
+	SupportsPrepareBind     pgtype.Int2        `json:"supports_prepare_bind"`
+	BoundAppIds             []int16            `json:"bound_app_ids"`
+	SupportsDeviceReady     pgtype.Int2        `json:"supports_device_ready"`
+	NewBindingProcedure     pgtype.Int2        `json:"new_binding_procedure"`
+	UnbindToSystemCleanPage pgtype.Int2        `json:"unbind_to_system_clean_page"`
+	Raw                     []byte             `json:"raw"`
+	ObservedAt              pgtype.Timestamptz `json:"observed_at"`
+}
+
+type StrapConnectionSize struct {
+	SessionID  string             `json:"session_id"`
+	EntryIndex int32              `json:"entry_index"`
+	ReceivedAt pgtype.Timestamptz `json:"received_at"`
+	N          int32              `json:"n"`
+	Raw        []byte             `json:"raw"`
+	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+}
+
 type StressSample struct {
 	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
 	Source     string             `json:"source"`

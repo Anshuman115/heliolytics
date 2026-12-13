@@ -35,6 +35,7 @@ var schemaRelations = []string{
 	"pai_scores", "pai_records", "workout_recovery_hr", "daily_metrics", "coverage", "transfer_cursors", "profile", "auth_nonces",
 	"daily_resting_hr", "daily_max_hr",
 	"canonical_day_keys", "heart_rate_minute_mean", "goals",
+	"strap_auth_info", "strap_connection_size",
 }
 
 const databaseIdentitySQL = `SELECT system_identifier, database_oid, database_name

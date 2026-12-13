@@ -15,7 +15,7 @@ func TestParseProbeReturnsEntriesInOrder(t *testing.T) {
 	raw := `[
 		{"kind":"battery","receivedAt":"` + probeTestTime + `","hex":"040f28"},
 		{"kind":"live_activity","receivedAt":"` + probeTestTime + `","hex":"04010c7c"},
-		{"kind":"auth_info","receivedAt":"` + probeTestTime + `","hex":"100001"},
+		{"kind":"auth_info","receivedAt":"` + probeTestTime + `","hex":"10000101020000"},
 		{"kind":"connection_size","receivedAt":"` + probeTestTime + `","hex":"02f400"},
 		{"kind":"sport_list","receivedAt":"` + probeTestTime + `","hex":"0a01"},
 		{"kind":"battery_version","receivedAt":"` + probeTestTime + `","hex":"01"},
@@ -31,7 +31,7 @@ func TestParseProbeReturnsEntriesInOrder(t *testing.T) {
 	wantBytes := [][]byte{
 		{0x04, 0x0f, 0x28},
 		{0x04, 0x01, 0x0c, 0x7c},
-		{0x10, 0x00, 0x01},
+		{0x10, 0x00, 0x01, 0x01, 0x02, 0x00, 0x00},
 		{0x02, 0xf4, 0x00},
 		{0x0a, 0x01},
 		{0x01},
