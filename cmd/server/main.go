@@ -137,8 +137,8 @@ func newHandler(st *store.Store, cfg config.Config) http.Handler {
 			blobs map[string][]byte) (ingest.Result, error) {
 			return ingest.Run(ctx, st, meta, catalog, blobs)
 		},
-		func(ctx context.Context, profile *store.Profile) error {
-			return ingest.UpdateProfile(ctx, st, profile)
+		func(ctx context.Context, patch store.ProfilePatch) error {
+			return ingest.UpdateProfile(ctx, st, patch)
 		},
 	)
 }

@@ -124,8 +124,10 @@ func TestWrongMethodIsJSON405WithAllow(t *testing.T) {
 		{http.MethodOptions, "/api/metrics/series", http.MethodGet},
 		{http.MethodHead, "/api/daily-metrics", http.MethodGet},
 		{http.MethodGet, "/api/ingest", http.MethodPost},
-		{http.MethodGet, "/api/profile", http.MethodPut},
-		{http.MethodPost, "/api/profile", http.MethodPut},
+		{http.MethodPost, "/api/profile", "GET, PUT"},
+		{http.MethodDelete, "/api/profile", "GET, PUT"},
+		{http.MethodPost, "/api/hr-zones", http.MethodGet},
+		{http.MethodPut, "/api/hr-zones", http.MethodGet},
 		{http.MethodPut, "/api/metrics/coverage", http.MethodGet},
 	}
 	for _, tc := range cases {

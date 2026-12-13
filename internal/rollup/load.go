@@ -16,14 +16,7 @@ const (
 	restingMinValues    = 3
 )
 
-func completedAge(day, birth time.Time) int {
-	age := day.Year() - birth.Year()
-	anniversary := time.Date(day.Year(), birth.Month(), birth.Day(), 0, 0, 0, 0, day.Location())
-	if day.Before(anniversary) {
-		age--
-	}
-	return age
-}
+func completedAge(day, birth time.Time) int { return health.CompletedAge(day, birth) }
 
 func maxHeartRate(age int) float64 { return 208 - 0.7*float64(age) }
 

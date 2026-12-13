@@ -250,6 +250,12 @@ func TestSchemaConstraintsRejectInvalidRows(t *testing.T) {
 		 VALUES ('2026-10-19 01:00:00+00', '2026-10-19 02:00:00+00', '2026-10-19', false, 60,
 		   10, 10, 10, 0, '[]'::jsonb, true, now(), 'constraint-session')`,
 		`INSERT INTO profile (singleton, name) VALUES (false, 'no')`,
+		`INSERT INTO profile (units) VALUES ('stone')`,
+		`INSERT INTO profile (time_format) VALUES ('12')`,
+		`INSERT INTO profile (week_start) VALUES ('friday')`,
+		`INSERT INTO profile (activity_level) VALUES ('extreme')`,
+		`INSERT INTO profile (sleep_need_min) VALUES (299)`,
+		`INSERT INTO profile (max_hr) VALUES (99)`,
 	}
 	for _, sql := range invalid {
 		if _, err := st.pool.Exec(ctx, sql); err == nil {

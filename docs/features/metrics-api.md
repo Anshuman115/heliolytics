@@ -17,6 +17,8 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/metrics/temperature` | signed | 31 days | `days`: compact temperature blocks |
 | `GET /api/metrics/series` | signed | 31 days | `days`: compact blocks with a `metric` key |
 | `GET /api/metrics/coverage` | signed | no parameters | `hasData`, `lastIngestAt`, `dataThrough`, `types`, `cursors` |
+| `GET /api/profile` | signed | none | Profile, preferences, extras and sleep need |
+| `GET /api/hr-zones` | signed | none | `maxHr` and `source` (`profile`, `age` or null) |
 | `PUT /api/profile` | `phone` only | none | 204 with an empty body |
 | `POST /api/ingest` | `phone` only | none | The per-type ingest result |
 
@@ -42,17 +44,30 @@ A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A 
 
 `types` has exactly the eleven measured codes: `0x01`, `0x05`, `0x06`, `0x0D`, `0x13`, `0x25`, `0x2E`, `0x38`, `0x46`, `0x48` and `0x49`. Each value is the watermark of the stored canonical rows, or null when there are none. `0x26` is raw only and never appears. `lastIngestAt` is the time the server received the latest stored session. `dataThrough` is the latest watermark of all types. `cursors` is a separate object of confirmed transfer marks keyed by part key (for example `0x57`), each the RFC3339 next START the phone supplied for a complete transfer. It is `{}` until a mark exists and never depends on `types`.
 
+## Profile and HR zones
+
+`GET /api/profile` returns all 15 keys (`name`, `birthDate`, `sex`, `heightCm`, `weightKg`, `units`, `timeFormat`, `weekStart`, `activityLevel`, `onBetaBlockers`, `pregnant`, `sleepNeedMin`, `sleepNeedSource`, `sleepNeedAgeRangeMin`, `sleepNeedAgeRangeMax`). Absent fields stay null. When `sleepNeedMin` is stored, `sleepNeedSource` is `profile`. Otherwise, when `birthDate` is set, `sleepNeedMin` uses the age guideline midpoint, `sleepNeedSource` is `age`, and `sleepNeedAgeRangeMin`/`Max` carry the guideline bounds. Without either input, all four sleep-need fields stay null.
+
+`GET /api/hr-zones` returns `{"maxHr": ..., "source": ...}` in bpm. An explicit `maxHr` setting sets `source` to `profile`. Otherwise a valid `birthDate` yields the rounded `208 - 0.7 * age` estimate with `source` `age`. Without either input, both fields stay null.
+
 ## Writes
 
-`PUT /api/profile` replaces the whole profile. The body must have exactly these five keys: `name`, `birthDate`, `sex`, `heightCm` and `weightKg`. A null value clears that field. The rules are:
+`PUT /api/profile` accepts a non-empty JSON object containing any subset of the 13 writable profile fields and preserves omitted fields. Explicit null clears `name`, `birthDate`, `sex`, `heightCm`, `weightKg`, `activityLevel`, `sleepNeedMin` and `maxHr`. `units`, `timeFormat`, `weekStart`, `onBetaBlockers` and `pregnant` must not be null. The rules are:
 
 - `name` is at most 100 characters and has no control characters.
 - `birthDate` is after 1900-01-01 and not after today.
 - `sex` is `male` or `female`.
 - `heightCm` is from 50 to 250.
 - `weightKg` is from 20 to 300.
+- `units` is `metric` or `imperial`.
+- `timeFormat` is `24h` or `12h`.
+- `weekStart` is `monday`, `sunday` or `saturday`.
+- `activityLevel` is `none`, `light`, `low`, `mid` or `high`.
+- `onBetaBlockers` and `pregnant` are JSON booleans (`false` is preserved).
+- `sleepNeedMin` is a whole integer from 300 to 720.
+- `maxHr` is a whole integer from 100 to 250.
 
-A shape error gets 400 `invalid_body`. A rule error gets 422 `invalid_profile`. The server sends the 204 only after the transaction commits. A changed birth date or sex recomputes every stored load and readiness value in the same transaction.
+An empty body, empty object `{}`, read-only key, unknown key or wrong JSON type gets 400 `invalid_body`. A rule error gets 422 `invalid_profile`. The server sends the 204 only after the transaction commits. A changed birth date or sex recomputes every stored load and readiness value in the same transaction.
 
 `POST /api/ingest` accepts at most 16 MiB (32 MiB for exactly `session`, `catalog` and one `0x07_raw.bin`) and 40 parts. It needs a `session` part, a `catalog` part and at least one non-empty `<key>_raw.bin` part. A part name with a malformed key gets 400 `unknown_part`, and a repeated part gets 400 `invalid_body`. A well-formed key without a parser is stored raw and reported `raw_only`; only an unrecognized key adds `unknown_part` to `warnings`. A catalog or type failure rejects the whole upload with 422 and writes nothing. `0x26` returns `raw_only`. See [ingest and parsing](ingest-and-parsing.md).
 

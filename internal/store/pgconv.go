@@ -118,6 +118,20 @@ func textVal(v pgtype.Text) *string {
 	return new(v.String)
 }
 
+func boolPtr(v *bool) pgtype.Bool {
+	if v == nil {
+		return pgtype.Bool{}
+	}
+	return pgtype.Bool{Bool: *v, Valid: true}
+}
+
+func boolVal(v pgtype.Bool) *bool {
+	if !v.Valid {
+		return nil
+	}
+	return new(v.Bool)
+}
+
 func numericFromFloat(v float64) (pgtype.Numeric, error) {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return pgtype.Numeric{}, fmt.Errorf("non-finite number %v", v)

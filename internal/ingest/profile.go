@@ -8,18 +8,20 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
-// UpdateProfile replaces the singleton profile. A birth date or sex change
-// recomputes every historical load and readiness row in the same transaction.
-func UpdateProfile(ctx context.Context, st *store.Store, profile *store.Profile) error {
+// UpdateProfile merges patch onto the singleton profile without clearing
+// omitted fields. A birth date or sex change recomputes every historical load
+// and readiness row in the same transaction.
+func UpdateProfile(ctx context.Context, st *store.Store, patch store.ProfilePatch) error {
 	return st.WithTx(ctx, func(tx *store.Tx) error {
 		before, err := tx.GetProfile(ctx)
 		if err != nil {
 			return err
 		}
-		if err := tx.PutProfile(ctx, *profile); err != nil {
+		after := before.Apply(patch)
+		if err := tx.PutProfile(ctx, after); err != nil {
 			return err
 		}
-		if !formulaChanged(before, *profile) {
+		if !formulaChanged(before, after) {
 			return nil
 		}
 		first, _, err := tx.CanonicalDayBounds(ctx)

@@ -115,8 +115,8 @@ func newHandler(db *store.Store, keys auth.KeySet) http.Handler {
 			blobs map[string][]byte) (ingest.Result, error) {
 			return ingest.Run(ctx, db, meta, catalog, blobs)
 		},
-		func(ctx context.Context, profile *store.Profile) error {
-			return ingest.UpdateProfile(ctx, db, profile)
+		func(ctx context.Context, patch store.ProfilePatch) error {
+			return ingest.UpdateProfile(ctx, db, patch)
 		},
 	)
 }
@@ -559,6 +559,16 @@ func optionalDayText(value *time.Time) string {
 		return "null"
 	}
 	return value.Format("2006-01-02")
+}
+
+func optionalBoolText(value *bool) string {
+	if value == nil {
+		return "null"
+	}
+	if *value {
+		return "true"
+	}
+	return "false"
 }
 
 type failReader struct {

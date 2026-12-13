@@ -76,6 +76,10 @@ const (
 	MinutesPerDay      = 1440
 	MaxWorkoutCalories = 10000
 	MaxSteps           = 2147483647
+	MinSleepNeedMin    = 300
+	MaxSleepNeedMin    = 720
+	MinMaxHR           = 100
+	MaxMaxHR           = 250
 )
 
 type HeartRateSample struct {

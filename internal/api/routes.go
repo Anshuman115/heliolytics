@@ -15,7 +15,7 @@ import (
 
 type IngestFunc func(ctx context.Context, meta store.SessionMeta, catalog []byte, blobs map[string][]byte) (ingest.Result, error)
 
-type ProfileFunc func(ctx context.Context, profile *store.Profile) error
+type ProfileFunc func(ctx context.Context, patch store.ProfilePatch) error
 
 const (
 	// The signed multipart envelope counts toward the body cap. Only an upload of
@@ -83,7 +83,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 
 	metrics := &metricsHandler{st: st, now: now}
 	upload := &ingestHandler{run: ingestFn}
-	profile := &profileHandler{update: profileFn, now: now}
+	profile := &profileHandler{st: st, update: profileFn, now: now}
 	version := &versionHandler{commit: optionalString(cfg.Commit), builtAt: optionalString(cfg.BuiltAt)}
 
 	routes := map[string]map[string]routeEntry{
@@ -100,7 +100,11 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/api/metrics/coverage":    {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.coverage)}},
 
 		"/api/profile": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(profile.get)},
 			http.MethodPut: {protected: true, maxBody: maxProfileBody, prepare: profile.prepare, handler: http.HandlerFunc(profile.put)},
+		},
+		"/api/hr-zones": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(profile.hrZones)},
 		},
 		"/api/ingest": {
 			http.MethodPost: {protected: true, maxBody: maxIngestLargeBody, prepare: upload.prepare, handler: http.HandlerFunc(upload.serve)},

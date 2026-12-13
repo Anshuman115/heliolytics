@@ -274,13 +274,21 @@ CREATE TABLE transfer_cursors (
 );
 
 CREATE TABLE profile (
-  singleton   BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
-  name        TEXT,
-  birth_date  DATE CHECK (birth_date > DATE '1900-01-01'),
-  sex         TEXT CHECK (sex IN ('male', 'female')),
-  height_cm   NUMERIC(4,1) CHECK (height_cm >= 50 AND height_cm <= 250),
-  weight_kg   NUMERIC(4,1) CHECK (weight_kg >= 20 AND weight_kg <= 300),
-  updated_at  TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+  singleton        BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
+  name             TEXT,
+  birth_date       DATE CHECK (birth_date > DATE '1900-01-01'),
+  sex              TEXT CHECK (sex IN ('male', 'female')),
+  height_cm        NUMERIC(4,1) CHECK (height_cm >= 50 AND height_cm <= 250),
+  weight_kg        NUMERIC(4,1) CHECK (weight_kg >= 20 AND weight_kg <= 300),
+  units            TEXT CHECK (units IN ('metric', 'imperial')),
+  time_format      TEXT CHECK (time_format IN ('24h', '12h')),
+  week_start       TEXT CHECK (week_start IN ('monday', 'sunday', 'saturday')),
+  activity_level   TEXT CHECK (activity_level IN ('none', 'light', 'low', 'mid', 'high')),
+  on_beta_blockers BOOLEAN,
+  pregnant         BOOLEAN,
+  sleep_need_min   SMALLINT CHECK (sleep_need_min BETWEEN 300 AND 720),
+  max_hr           SMALLINT CHECK (max_hr BETWEEN 100 AND 250),
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 
 CREATE TABLE auth_nonces (

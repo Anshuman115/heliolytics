@@ -135,13 +135,21 @@ type PaiScore struct {
 }
 
 type Profile struct {
-	Singleton bool               `json:"singleton"`
-	Name      pgtype.Text        `json:"name"`
-	BirthDate pgtype.Date        `json:"birth_date"`
-	Sex       pgtype.Text        `json:"sex"`
-	HeightCm  pgtype.Numeric     `json:"height_cm"`
-	WeightKg  pgtype.Numeric     `json:"weight_kg"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	Singleton      bool               `json:"singleton"`
+	Name           pgtype.Text        `json:"name"`
+	BirthDate      pgtype.Date        `json:"birth_date"`
+	Sex            pgtype.Text        `json:"sex"`
+	HeightCm       pgtype.Numeric     `json:"height_cm"`
+	WeightKg       pgtype.Numeric     `json:"weight_kg"`
+	Units          pgtype.Text        `json:"units"`
+	TimeFormat     pgtype.Text        `json:"time_format"`
+	WeekStart      pgtype.Text        `json:"week_start"`
+	ActivityLevel  pgtype.Text        `json:"activity_level"`
+	OnBetaBlockers pgtype.Bool        `json:"on_beta_blockers"`
+	Pregnant       pgtype.Bool        `json:"pregnant"`
+	SleepNeedMin   pgtype.Int2        `json:"sleep_need_min"`
+	MaxHr          pgtype.Int2        `json:"max_hr"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
 type RawBlob struct {

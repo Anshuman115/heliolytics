@@ -27,3 +27,15 @@ func ParseDay(s string) (time.Time, error) {
 	}
 	return t, nil
 }
+
+// CompletedAge returns whole completed years from birth to day in IST.
+func CompletedAge(day, birth time.Time) int {
+	day = DayOf(day)
+	birth = DayOf(birth)
+	age := day.Year() - birth.Year()
+	anniversary := time.Date(day.Year(), birth.Month(), birth.Day(), 0, 0, 0, 0, IST)
+	if day.Before(anniversary) {
+		age--
+	}
+	return age
+}
