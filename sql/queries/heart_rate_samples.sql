@@ -88,3 +88,13 @@ WHERE sampled_at >= sqlc.arg(from_at) AND sampled_at < sqlc.arg(to_at)
   AND source IN ('0x02', '0x4C', '0x55', '0x57')
   AND NOT out_of_range
 ORDER BY sampled_at ASC, source COLLATE "C" ASC;
+
+-- name: LatestHeartRateSample :one
+SELECT sampled_at, source, bpm
+FROM heart_rate_samples
+WHERE sampled_at >= sqlc.arg(from_at) AND sampled_at < sqlc.arg(to_at)
+  AND source IN ('0x4C', '0x55', '0x57')
+  AND NOT out_of_range
+ORDER BY sampled_at DESC,
+         CASE source WHEN '0x57' THEN 0 WHEN '0x4C' THEN 1 ELSE 2 END
+LIMIT 1;

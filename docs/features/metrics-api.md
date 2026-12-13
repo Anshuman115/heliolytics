@@ -13,7 +13,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/daily-metrics` | signed | 366 days | `days`: one row for each stored IST day |
 | `GET /api/sleep` | signed | 366 days | `days`: `dayKey`, `main`, `naps` |
 | `GET /api/activities` | signed | 366 days | `activities`: workouts and auto activities |
-| `GET /api/metrics/hr` | signed | 31 days | `days`: compact heart rate blocks |
+| `GET /api/metrics/hr` | signed | 31 days | `days`: compact heart rate blocks; single-day reads add `latest`, `minuteSummary`, `secondBySecond`, `spotReadings` |
 | `GET /api/metrics/temperature` | signed | 31 days | `days`: compact temperature blocks |
 | `GET /api/metrics/series` | signed | 31 days | `days`: compact blocks with a `metric` key |
 | `GET /api/metrics/coverage` | signed | no parameters | `hasData`, `lastIngestAt`, `dataThrough`, `types`, `cursors` |
@@ -43,6 +43,17 @@ Every key is present. A metric that the store does not hold is null, never zero.
 Only stored IST days appear. A calendar gap has no row. Clients draw a gap as a gap, never as a zero or a `no_data` day. The sleep, activity and series routes follow the same rule.
 
 A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A client adds each offset to `startTime` to get the time of the matching value.
+
+## Heart rate
+
+`GET /api/metrics/hr` keeps `days` unchanged: the compact `0x01` packets, with `offsets` identifying each real sample rather than a fixed one-second grid. A range over more than one IST day returns only `days`. A single IST day (`from` equal to `to`) also returns:
+
+- `latest`: `{sampledAt,bpm,source}` from the newest eligible continuous reading (`0x57`, `0x4C` or `0x55`), or the newest minute reading when no continuous source recorded the day. Null with neither.
+- `minuteSummary`: `{avgBpm,minBpm,maxBpm,pointCount}` over the one-per-minute values (one source per minute, `0x57` then `0x4C` then `0x55` then `0x01`). Null without minute data. `avgBpm` is rounded.
+- `spotReadings`: `{kind,sampledAt,value,source,unit}` for each unflagged manual reading: `heartRate` from `0x02` in `bpm`, `stress` from `0x12` as `score`. Always an array, empty when none. Spots never enter the continuous series and never change the `0x13` daily average; zero stress is a valid spot.
+- `secondBySecond`: only with paired `detailFrom`/`detailTo`. `{from,to,minBpm,maxBpm,points}`, each point `{sampledAt,bpm,source}`.
+
+`detailFrom` and `detailTo` are RFC3339 timestamps forming the half-open window `[detailFrom, detailTo)`. They must appear together, inside one requested IST day, and span at most 600 seconds; the exclusive next midnight is a valid end. Unpaired or unparseable values get 400 `invalid_date`. Reversed bounds, a multi-day range or a window outside the day get 400 `invalid_range`. A window over 600 seconds gets 400 `range_too_large`. Detail keeps one reading per exact second, preferring `0x57` then `0x4C` then `0x55`; an ineligible source never hides a valid lower-priority one. Gaps stay gaps. An empty window returns `points: []` with null `minBpm` and `maxBpm`. `0x02` is served only as a spot, and `0x46` is never served here.
 
 ## Coverage
 

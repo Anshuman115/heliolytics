@@ -94,6 +94,35 @@ func (q *Queries) HeartRateDayBounds(ctx context.Context) ([]pgtype.Date, error)
 	return items, nil
 }
 
+const latestHeartRateSample = `-- name: LatestHeartRateSample :one
+SELECT sampled_at, source, bpm
+FROM heart_rate_samples
+WHERE sampled_at >= $1 AND sampled_at < $2
+  AND source IN ('0x4C', '0x55', '0x57')
+  AND NOT out_of_range
+ORDER BY sampled_at DESC,
+         CASE source WHEN '0x57' THEN 0 WHEN '0x4C' THEN 1 ELSE 2 END
+LIMIT 1
+`
+
+type LatestHeartRateSampleParams struct {
+	FromAt pgtype.Timestamptz `json:"from_at"`
+	ToAt   pgtype.Timestamptz `json:"to_at"`
+}
+
+type LatestHeartRateSampleRow struct {
+	SampledAt pgtype.Timestamptz `json:"sampled_at"`
+	Source    string             `json:"source"`
+	Bpm       int16              `json:"bpm"`
+}
+
+func (q *Queries) LatestHeartRateSample(ctx context.Context, arg LatestHeartRateSampleParams) (LatestHeartRateSampleRow, error) {
+	row := q.db.QueryRow(ctx, latestHeartRateSample, arg.FromAt, arg.ToAt)
+	var i LatestHeartRateSampleRow
+	err := row.Scan(&i.SampledAt, &i.Source, &i.Bpm)
+	return i, err
+}
+
 const listHeartRateMinuteMean = `-- name: ListHeartRateMinuteMean :many
 SELECT date_trunc('minute', sampled_at)::timestamptz AS minute_at,
        source,

@@ -2,10 +2,13 @@ package store
 
 import (
 	"context"
+	"errors"
+	"sort"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store/db"
+	"github.com/jackc/pgx/v5"
 )
 
 type HeartRateMinuteMean struct {
@@ -136,5 +139,78 @@ func (s *Store) ListHeartRateSamplesCompact(ctx context.Context, from, to string
 			Values:    r.Values,
 		})
 	}
+	return out, nil
+}
+
+// HRPoint is one sampled heart rate with the strap source that recorded it.
+type HRPoint struct {
+	At     time.Time
+	BPM    int
+	Source string
+}
+
+// HRLatest is the newest continuous reading of the day.
+type HRLatest struct {
+	At     time.Time
+	BPM    int
+	Source string
+}
+
+// HRSpot is one manual reading kept apart from the continuous series.
+type HRSpot struct {
+	Kind   string
+	At     time.Time
+	Value  int
+	Source string
+	Unit   string
+}
+
+func (s *Store) ListHeartRateDetail(ctx context.Context, from, to time.Time) ([]HRPoint, error) {
+	rows, err := s.q.ListHighResolutionHeartRate(ctx, db.ListHighResolutionHeartRateParams{FromAt: tsAt(from), ToAt: tsAt(to)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]HRPoint, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, HRPoint{At: r.SampledAt.Time.UTC(), BPM: int(r.Bpm), Source: r.Source})
+	}
+	return out, nil
+}
+
+func (s *Store) LatestHeartRate(ctx context.Context, from, to time.Time) (*HRLatest, error) {
+	row, err := s.q.LatestHeartRateSample(ctx, db.LatestHeartRateSampleParams{FromAt: tsAt(from), ToAt: tsAt(to)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &HRLatest{At: row.SampledAt.Time.UTC(), BPM: int(row.Bpm), Source: row.Source}, nil
+}
+
+func (s *Store) ListHRSpots(ctx context.Context, from, to time.Time) ([]HRSpot, error) {
+	hr, err := s.ListHighResolutionHeartRate(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	stress, err := s.ListStressSpots(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]HRSpot, 0, len(hr)+len(stress))
+	for _, r := range hr {
+		if r.Source == health.TypeHRManual {
+			out = append(out, HRSpot{Kind: "heartRate", At: r.At, Value: r.BPM, Source: r.Source, Unit: "bpm"})
+		}
+	}
+	for _, r := range stress {
+		out = append(out, HRSpot{Kind: "stress", At: r.At, Value: r.Stress, Source: r.Source, Unit: "score"})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].At.Equal(out[j].At) {
+			return out[i].Kind < out[j].Kind
+		}
+		return out[i].At.Before(out[j].At)
+	})
 	return out, nil
 }
