@@ -15,6 +15,7 @@ SELECT b.day::date AS day
 FROM bounds b
 WHERE EXISTS (SELECT 1 FROM heart_rate_samples s
               WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND s.source = '0x01'
                 AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM step_samples s
               WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at

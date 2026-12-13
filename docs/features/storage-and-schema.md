@@ -8,7 +8,7 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 - `databaseIdentitySQL` in `internal/store/replay.go` reads the rebuild identity from `public.rebuild_database_identity()`.
 - `internal/testutil` creates, drops and inspects disposable test databases. This includes the `pg_control_system()` query in `internal/testutil/disposable`.
 
-`schema.sql` is the entire schema. It runs once on an empty database. It is not an upgrade script. The project has no migrations, no compatibility views and no seed rows. The file creates the extensions, tables, indexes, constraints, the `canonical_day_keys` view, the identity function and the grants.
+`schema.sql` is the entire schema. It runs once on an empty database. It is not an upgrade script. The project has no migrations, no compatibility views and no seed rows. The file creates the extensions, tables, indexes, constraints, the `canonical_day_keys` and `heart_rate_minute_mean` views, the identity function and the grants.
 
 ## Tables
 
@@ -17,7 +17,7 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `sync_sessions` | The upload envelope: device, start, end, battery, catalog JSON |
 | `ingest_results` | The original response for each committed upload, preserved across rebuilds |
 | `raw_blobs` | The exact bytes of each session and type, with SHA-256 |
-| `heart_rate_samples` | Heart rate from `0x01` or `0x46`, keyed by instant and source |
+| `heart_rate_samples` | Heart rate from `0x01` (25 to 250 bpm) or `0x57` (30 to 220 bpm), keyed by instant and source |
 | `step_samples` | Steps per minute, including a measured zero |
 | `temperature_samples` | Celsius with two decimals and the wear proxy flag |
 | `hrv_samples` | RMSSD in milliseconds |
@@ -73,7 +73,9 @@ Each canonical write returns a `Mutation`. It holds the affected IST days, the o
 
 ## Daily domain
 
-The `canonical_day_keys` view unions the day keys of the seven sample tables, `sleep_sessions`, `activities` and `pai_scores`. The application code does not query it. The schema tests check it.
+The `canonical_day_keys` view unions the day keys of the seven sample tables (`0x01` only from `heart_rate_samples`), `sleep_sessions`, `activities` and `pai_scores`. The application code does not query it. The schema tests check it.
+
+The `heart_rate_minute_mean` view aggregates eligible `heart_rate_samples` rows per UTC minute and source using exact truncating integer division (`(SUM(bpm) / COUNT(*))::smallint`). Only `0x01` heart rate rows trigger daily rollups, drive auto-activity detection, appear in `GET /api/metrics/hr`, or support `canonical_day_keys`.
 
 The `ListCanonicalDayKeys` query checks each day with `sampled_at` bounds, so TimescaleDB can skip unrelated chunks. `Tx.ListCanonicalDayKeys` returns the supported subset of the days you pass in. `Tx.NormalizeDailyDomain` deletes the `daily_metrics` rows of unsupported days in that set. It fails if a supported day has no computed row. Raw sessions, the profile, coverage and losing candidates never support a day.
 
@@ -106,6 +108,6 @@ Rebuild is test-only tooling. The production image does not contain it.
 
 ## Grants
 
-`schema.sql` grants the application role `SELECT, INSERT, UPDATE` on the sample tables, `sleep_sessions`, `activities`, `pai_scores`, `pai_records`, `daily_metrics`, `coverage`, `transfer_cursors`, `profile` and `auth_nonces`. It grants `SELECT, INSERT` on `sync_sessions`, `ingest_results`, `raw_blobs`, `sleep_observations` and `workout_observations`. It grants `DELETE` only on `auth_nonces`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The role can only select from `canonical_day_keys`, and it cannot call the identity function.
+`schema.sql` grants the application role `SELECT, INSERT, UPDATE` on the sample tables, `sleep_sessions`, `activities`, `pai_scores`, `pai_records`, `daily_metrics`, `coverage`, `transfer_cursors`, `profile` and `auth_nonces`. It grants `SELECT, INSERT` on `sync_sessions`, `ingest_results`, `raw_blobs`, `sleep_observations` and `workout_observations`. It grants `DELETE` only on `auth_nonces`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The role can only select from `canonical_day_keys` and `heart_rate_minute_mean`, and it cannot call the identity function.
 
 The grants run only when the `heliolytics_app` role exists, so a test database without that role still initializes. The deployment role script creates the role and its password.

@@ -131,7 +131,7 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 			if err != nil {
 				return err
 			}
-			out.Observations.HeartRate = hr
+			out.Observations.HeartRate = append(out.Observations.HeartRate, hr...)
 			out.Observations.Steps = steps
 			out.Types[health.TypeActivity] = result
 			return nil
@@ -251,6 +251,15 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 			out.Types[health.TypeHRV] = result
 			return nil
 		}},
+		{health.TypeHRBlocks, func(raw []byte) error {
+			hr, result, err := parseHRBlocks(raw, catalog, window)
+			if err != nil {
+				return err
+			}
+			out.Observations.HeartRate = append(out.Observations.HeartRate, hr...)
+			out.Types[health.TypeHRBlocks] = result
+			return nil
+		}},
 	}
 	for _, decoder := range decoders {
 		raw := blobs[decoder.code]
@@ -266,6 +275,18 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 			return ParsedBatch{}, typeErr
 		}
 		out.Types[decoder.code] = result
+	}
+	if len(out.Observations.HeartRate) > 1 {
+		sort.SliceStable(out.Observations.HeartRate, func(i, j int) bool {
+			a, b := out.Observations.HeartRate[i], out.Observations.HeartRate[j]
+			if !a.At.Equal(b.At) {
+				return a.At.Before(b.At)
+			}
+			if a.Source != b.Source {
+				return a.Source < b.Source
+			}
+			return !a.OutOfRange && b.OutOfRange
+		})
 	}
 	out.Observations.PAIRecords = mergePAIRecords(paiChannel, paiDevice)
 	out.Observations.PAI = paiScores(out.Observations.PAIRecords)

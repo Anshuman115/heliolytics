@@ -75,6 +75,12 @@ type DailyMetric struct {
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 }
 
+type HeartRateMinuteMean struct {
+	MinuteAt pgtype.Interval `json:"minute_at"`
+	Source   string          `json:"source"`
+	Bpm      int16           `json:"bpm"`
+}
+
 type HeartRateSample struct {
 	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
 	Source     string             `json:"source"`

@@ -67,15 +67,16 @@ Auto activity detection grows its context around every changed interval and ever
 | `0x46` | Continuous heart rate | `continuous_hr.go` |
 | `0x48` | Main sleep and naps | `sleep.go`, `sleep_nap.go` |
 | `0x49` | HRV records | `series.go` |
+| `0x57` | Per-second heart rate blocks | `hr_blocks.go` |
 
-A `0x01` step byte of `0xff` means that the strap recorded nothing. A zero is a measured zero and stays a row. `0x06` only adds detail to the `0x05` workouts in the same upload. Alone, it produces no workout. `0x26` always returns the status `raw_only`, with a warning for its placeholder or unvalidated records. It writes no SpO2 row and never advances SpO2 coverage. Only `0x25` rows are measured SpO2.
+A `0x01` step byte of `0xff` means that the strap recorded nothing. A zero is a measured zero and stays a row. `0x57` decodes blocks within each catalog page (`start ts u32`, `count u16`, `count` bpm bytes, no timezone; zero-count blocks emit no rows, and blocks cannot span pages). Trailing `0xff` slots inside each counted `0x57` block are trimmed as padding (`dropped`), whereas interior `0xff` bytes stay flagged. `0x57` records only transfer cursors (`transfer_cursors`), never writes a `coverage` watermark, and never changes legacy daily metrics or `0x01` HR routes. `0x06` only adds detail to the `0x05` workouts in the same upload. Alone, it produces no workout. `0x26` always returns the status `raw_only`, with a warning for its placeholder or unvalidated records. It writes no SpO2 row and never advances SpO2 coverage. Only `0x25` rows are measured SpO2.
 
 A summary-only workout can displace a detailed winner. A `0x05` upload therefore also refreshes the `0x06` watermark, and removes it when no detailed winner remains. The response still lists only the submitted types.
 
 A known key without a parser is stored in `raw_blobs`, is never deleted, and gets the status `raw_only`. It writes no canonical row, so its `dataThrough` is null. It gets no warning. The known keys are listed in `health.KnownRawKeys`:
 
 - Types whose layout is not established: `0x07`, `0x2C`, `0x30`, `0x3F`, `0x40`, `0x08`, `0x0B`, `0x11`, `0x1E`.
-- Types whose decoding lands in later work: `0x02`, `0x12`, `0x39`, `0x42`, `0x4C`, `0x55`, `0x57`, `0x3A`, `0x3D`, `0x3B`, `0x4A`, `0x4E`, `0x27`, `0x58`.
+- Types whose decoding lands in later work: `0x02`, `0x12`, `0x39`, `0x42`, `0x4C`, `0x55`, `0x3A`, `0x3D`, `0x3B`, `0x4A`, `0x4E`, `0x27`, `0x58`.
 - Channel jobs: `ch0049_08`, `ch0049_0c` and `ch0049_06` (readiness) are raw only. `ch0022_0c` (PAI channel) is parsed with the `0x0D` record decoder.
 
 `probe_raw.bin` is a UTF-8 JSON array in receipt order. Entries carry `kind`, an RFC3339 `receivedAt`, lowercase `hex` bytes and an optional integer `endpoint`. Empty replies and unknown kinds keep their positions. A malformed entry rejects only the probe part, not the other recordings. The original array remains in `raw_blobs`; no probe reading changes measured coverage.

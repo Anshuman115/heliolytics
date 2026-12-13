@@ -21,6 +21,7 @@ WHERE NOT heart_rate_samples.out_of_range
 SELECT sampled_at, source, bpm, session_id, observed_at
 FROM heart_rate_samples
 WHERE sampled_at >= sqlc.arg(from_at) AND sampled_at < sqlc.arg(to_at)
+  AND source = '0x01'
   AND NOT out_of_range
 ORDER BY sampled_at ASC;
 
@@ -52,9 +53,22 @@ GROUP BY day_key, day_start
 ORDER BY start_time ASC;
 
 -- name: HeartRateDayBounds :many
-(SELECT day_key FROM heart_rate_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+(SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
 UNION ALL
-(SELECT day_key FROM heart_rate_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1);
+(SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_range ORDER BY sampled_at DESC LIMIT 1);
+
+-- name: ListHeartRateMinuteMean :many
+SELECT date_trunc('minute', sampled_at)::timestamptz AS minute_at,
+       source,
+       (SUM(bpm) / COUNT(*))::smallint AS bpm
+FROM heart_rate_samples
+WHERE NOT out_of_range
+  AND sampled_at >= date_trunc('minute', sqlc.arg(from_at)::timestamptz)
+  AND sampled_at < date_trunc('minute', sqlc.arg(to_at)::timestamptz) + INTERVAL '1 minute'
+GROUP BY date_trunc('minute', sampled_at), source
+HAVING date_trunc('minute', sampled_at) >= sqlc.arg(from_at)::timestamptz
+   AND date_trunc('minute', sampled_at) < sqlc.arg(to_at)::timestamptz
+ORDER BY minute_at ASC, source COLLATE "C" ASC;
 
 -- name: ListHeartRateSamplesByKeys :many
 SELECT sampled_at, source, bpm, session_id, observed_at, out_of_range

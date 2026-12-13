@@ -69,9 +69,9 @@ func (q *Queries) HeartRateCompact(ctx context.Context, arg HeartRateCompactPara
 }
 
 const heartRateDayBounds = `-- name: HeartRateDayBounds :many
-(SELECT day_key FROM heart_rate_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+(SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
 UNION ALL
-(SELECT day_key FROM heart_rate_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+(SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
 `
 
 func (q *Queries) HeartRateDayBounds(ctx context.Context) ([]pgtype.Date, error) {
@@ -94,10 +94,56 @@ func (q *Queries) HeartRateDayBounds(ctx context.Context) ([]pgtype.Date, error)
 	return items, nil
 }
 
+const listHeartRateMinuteMean = `-- name: ListHeartRateMinuteMean :many
+SELECT date_trunc('minute', sampled_at)::timestamptz AS minute_at,
+       source,
+       (SUM(bpm) / COUNT(*))::smallint AS bpm
+FROM heart_rate_samples
+WHERE NOT out_of_range
+  AND sampled_at >= date_trunc('minute', $1::timestamptz)
+  AND sampled_at < date_trunc('minute', $2::timestamptz) + INTERVAL '1 minute'
+GROUP BY date_trunc('minute', sampled_at), source
+HAVING date_trunc('minute', sampled_at) >= $1::timestamptz
+   AND date_trunc('minute', sampled_at) < $2::timestamptz
+ORDER BY minute_at ASC, source COLLATE "C" ASC
+`
+
+type ListHeartRateMinuteMeanParams struct {
+	FromAt pgtype.Timestamptz `json:"from_at"`
+	ToAt   pgtype.Timestamptz `json:"to_at"`
+}
+
+type ListHeartRateMinuteMeanRow struct {
+	MinuteAt pgtype.Timestamptz `json:"minute_at"`
+	Source   string             `json:"source"`
+	Bpm      int16              `json:"bpm"`
+}
+
+func (q *Queries) ListHeartRateMinuteMean(ctx context.Context, arg ListHeartRateMinuteMeanParams) ([]ListHeartRateMinuteMeanRow, error) {
+	rows, err := q.db.Query(ctx, listHeartRateMinuteMean, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListHeartRateMinuteMeanRow{}
+	for rows.Next() {
+		var i ListHeartRateMinuteMeanRow
+		if err := rows.Scan(&i.MinuteAt, &i.Source, &i.Bpm); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listHeartRateSamples = `-- name: ListHeartRateSamples :many
 SELECT sampled_at, source, bpm, session_id, observed_at
 FROM heart_rate_samples
 WHERE sampled_at >= $1 AND sampled_at < $2
+  AND source = '0x01'
   AND NOT out_of_range
 ORDER BY sampled_at ASC
 `

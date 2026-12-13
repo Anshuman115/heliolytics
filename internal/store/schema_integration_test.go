@@ -102,6 +102,10 @@ func TestFreshSchemaApplicationInventoryIsEmpty(t *testing.T) {
 		`SELECT coalesce(to_regclass('public.canonical_day_keys')::text, '')`); got == "" {
 		t.Fatal("canonical_day_keys view missing")
 	}
+	if got := scalarString(t, st,
+		`SELECT coalesce(to_regclass('public.heart_rate_minute_mean')::text, '')`); got == "" {
+		t.Fatal("heart_rate_minute_mean view missing")
+	}
 }
 
 func TestFreshSchemaTimescaleShape(t *testing.T) {
@@ -185,6 +189,7 @@ func TestFreshSchemaAppRolePrivileges(t *testing.T) {
 		{`SELECT has_table_privilege('heliolytics_app', 'raw_blobs', 'DELETE')`, false, "raw delete forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'heart_rate_samples', 'DELETE')`, false, "sample delete forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'canonical_day_keys', 'SELECT')`, true, "view select"},
+		{`SELECT has_table_privilege('heliolytics_app', 'heart_rate_minute_mean', 'SELECT')`, true, "hr minute mean view select"},
 		{`SELECT has_function_privilege('heliolytics_app', 'public.rebuild_database_identity()', 'EXECUTE')`, false, "identity helper owner-only"},
 	}
 	for _, check := range checks {
@@ -231,6 +236,10 @@ func TestSchemaConstraintsRejectInvalidRows(t *testing.T) {
 	invalid := []string{
 		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
 		 VALUES ('2026-10-19 06:00:00+00', '0x01', 24, 'constraint-session', now())`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
+		 VALUES ('2026-10-19 06:00:01+00', '0x57', 29, 'constraint-session', now())`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
+		 VALUES ('2026-10-19 06:00:02+00', '0x57', 221, 'constraint-session', now())`,
 		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
 		 VALUES ('2026-10-19 06:00:00+00', '0x99', 60, 'constraint-session', now())`,
 		`INSERT INTO step_samples (sampled_at, steps, session_id, observed_at)

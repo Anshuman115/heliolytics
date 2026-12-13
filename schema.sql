@@ -32,14 +32,17 @@ CREATE INDEX raw_blobs_type_sha ON raw_blobs (type_code, sha256);
 
 CREATE TABLE heart_rate_samples (
   sampled_at    TIMESTAMPTZ NOT NULL,
-  source        TEXT NOT NULL CHECK (source = '0x01'),
-  bpm           SMALLINT NOT NULL CHECK (out_of_range OR bpm BETWEEN 25 AND 250),
+  source        TEXT NOT NULL CHECK (source IN ('0x01', '0x57')),
+  bpm           SMALLINT NOT NULL,
   session_id    TEXT NOT NULL REFERENCES sync_sessions(session_id),
   observed_at   TIMESTAMPTZ NOT NULL,
   out_of_range  BOOLEAN NOT NULL DEFAULT false,
   day_key       DATE GENERATED ALWAYS AS ((sampled_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
   flag_key      TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
-  PRIMARY KEY (sampled_at, source, flag_key)
+  PRIMARY KEY (sampled_at, source, flag_key),
+  CHECK (out_of_range
+         OR (source = '0x01' AND bpm BETWEEN 25 AND 250)
+         OR (source = '0x57' AND bpm BETWEEN 30 AND 220))
 );
 
 CREATE TABLE step_samples (
@@ -301,7 +304,7 @@ CREATE INDEX auth_nonces_expiry ON auth_nonces (expires_at);
 
 
 CREATE VIEW canonical_day_keys AS
-SELECT day_key FROM heart_rate_samples WHERE NOT out_of_range
+SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_range
 UNION SELECT day_key FROM step_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM temperature_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM hrv_samples WHERE NOT out_of_range
@@ -311,6 +314,14 @@ UNION SELECT day_key FROM spo2_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM sleep_sessions
 UNION SELECT day_key FROM activities
 UNION SELECT day_key FROM pai_scores;
+
+CREATE VIEW heart_rate_minute_mean AS
+SELECT date_trunc('minute', sampled_at) AS minute_at,
+       source,
+       (SUM(bpm) / COUNT(*))::smallint AS bpm
+FROM heart_rate_samples
+WHERE NOT out_of_range
+GROUP BY date_trunc('minute', sampled_at), source;
 
 
 SELECT create_hypertable('heart_rate_samples', by_range('sampled_at', INTERVAL '90 days'));
@@ -397,6 +408,6 @@ BEGIN
     auth_nonces, sleep_sessions, activities, coverage, daily_metrics
     TO heliolytics_app;
 
-  GRANT SELECT ON canonical_day_keys TO heliolytics_app;
+  GRANT SELECT ON canonical_day_keys, heart_rate_minute_mean TO heliolytics_app;
 END
 $grants$;

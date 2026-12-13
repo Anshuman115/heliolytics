@@ -145,10 +145,16 @@ var heartRateTable = sampleTable[health.HeartRateSample, intSampleValue]{
 	name: "heart_rate_samples",
 	normalize: func(r health.HeartRateSample) (health.HeartRateSample, error) {
 		const table = "heart_rate_samples"
-		if r.Source != health.TypeActivity {
+		var minBPM, maxBPM int
+		switch r.Source {
+		case health.TypeActivity:
+			minBPM, maxBPM = health.MinBPM, health.MaxBPM
+		case health.TypeHRBlocks:
+			minBPM, maxBPM = health.MinPerSecondBPM, health.MaxPerSecondBPM
+		default:
 			return r, invalidRow(table, "source %q invalid", r.Source)
 		}
-		if !r.OutOfRange && (r.BPM < health.MinBPM || r.BPM > health.MaxBPM) {
+		if !r.OutOfRange && (r.BPM < minBPM || r.BPM > maxBPM) {
 			return r, invalidRow(table, "bpm out of range")
 		}
 		var err error
@@ -159,7 +165,13 @@ var heartRateTable = sampleTable[health.HeartRateSample, intSampleValue]{
 	value: func(r health.HeartRateSample) intSampleValue {
 		return intSampleValue{r.BPM, r.OutOfRange}
 	},
-	touch: touchPoint(func(r health.HeartRateSample) time.Time { return r.At }),
+	touch: func(b *mutationBuilder, r health.HeartRateSample) {
+		// 0x57 per-second HR does not feed legacy rollups, daily metrics, or
+		// auto-activity detection; only 0x01 activity minutes mark touched intervals.
+		if r.Source == health.TypeActivity {
+			b.addPoint(r.At)
+		}
+	},
 	stored: func(ctx context.Context, q *db.Queries, chunk []health.HeartRateSample, sessionID string) (map[sampleKey]storedSample[intSampleValue], error) {
 		sources := make([]string, 0, len(chunk))
 		for _, r := range chunk {
