@@ -122,6 +122,7 @@ func write(ctx context.Context, tx *store.Tx, meta store.SessionMeta, catalog []
 		Observations:    batch.Observations,
 		BatteryReadings: batch.BatteryReadings,
 		BatteryModules:  batch.BatteryModules,
+		LiveActivity:    batch.LiveActivity,
 		TypeCodes:       codes,
 		Cursors:         confirmedCursors(parsedCatalog, batch.Types, payloads),
 	})

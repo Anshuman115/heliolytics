@@ -40,6 +40,7 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `goals` | The five saved targets in one row, absent until the first save |
 | `battery_readings` | Decoded strap battery replies and pushes, one row per probe entry |
 | `battery_module_info` | Decoded strap battery module version replies |
+| `live_activity_snapshots` | Decoded live-activity replies and pushes, one row per probe entry, keyed by session and entry index |
 | `auth_nonces` | Consumed request nonces |
 
 The seven sample tables are hypertables on `sampled_at` with 90-day chunks. A policy compresses chunks older than 30 days. Compression is segmented by `source` for heart rate and SpO2 only. The other tables are not hypertables and are not compressed.

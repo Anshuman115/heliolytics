@@ -93,6 +93,7 @@ type ParsedBatch struct {
 	Probe           []probeEntry
 	BatteryReadings []health.BatteryReading
 	BatteryModules  []health.BatteryModuleInfo
+	LiveActivity    []health.LiveActivitySnapshot
 	Types           map[string]TypeResult
 }
 
@@ -277,7 +278,20 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 					result.Flagged++
 				}
 			}
+			snapshots, err := parseLiveActivity(entries)
+			if err != nil {
+				return err
+			}
+			for _, row := range snapshots {
+				if row.PartialPair {
+					result.Warnings = append(result.Warnings, Warning{
+						Code: warningLiveActivityPartialPair, ByteOffset: entries[row.EntryIndex].offset,
+						entryIndex: new(row.EntryIndex),
+					})
+				}
+			}
 			out.BatteryReadings, out.BatteryModules = readings, modules
+			out.LiveActivity = snapshots
 			out.Probe = entries
 			out.Types[health.TypeProbe] = result
 			return nil
@@ -361,7 +375,7 @@ func typeFailure(code string, err error) (TypeResult, error) {
 		return TypeResult{}, err
 	}
 	switch parseErr.Code {
-	case ErrCodeInvalidFraming, ErrCodeCountOverflow, ErrCodeMalformedProtobuf, ErrCodeMissingAnchor, ErrCodeMalformedProbe, errCodeBatteryEntryMalformed:
+	case ErrCodeInvalidFraming, ErrCodeCountOverflow, ErrCodeMalformedProtobuf, ErrCodeMissingAnchor, ErrCodeMalformedProbe, errCodeBatteryEntryMalformed, errCodeLiveActivityMalformed:
 		return TypeResult{
 			Status: StatusRejected,
 			Warnings: []Warning{{

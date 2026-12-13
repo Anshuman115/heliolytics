@@ -62,6 +62,31 @@ CREATE TABLE battery_module_info (
 );
 
 
+CREATE TABLE live_activity_snapshots (
+  session_id    TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  entry_index   INT NOT NULL CHECK (entry_index >= 0),
+  received_at   TIMESTAMPTZ NOT NULL,
+  source        TEXT NOT NULL CHECK (source IN ('reply', 'push')),
+  status        SMALLINT CHECK (status BETWEEN 0 AND 255),
+  flags         SMALLINT NOT NULL CHECK (flags BETWEEN 0 AND 255),
+  steps         BIGINT NOT NULL CHECK (steps BETWEEN 0 AND 4294967295),
+  running       BIGINT CHECK (running BETWEEN 0 AND 4294967295),
+  walking       BIGINT CHECK (walking BETWEEN 0 AND 4294967295),
+  distance_m    BIGINT CHECK (distance_m BETWEEN 0 AND 4294967295),
+  calories_kcal BIGINT CHECK (calories_kcal BETWEEN 0 AND 4294967295),
+  gait_raw      BYTEA,
+  raw           BYTEA NOT NULL,
+  day_key       DATE GENERATED ALWAYS AS ((received_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  observed_at   TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (session_id, entry_index),
+  CHECK ((source = 'reply') = (status IS NOT NULL)),
+  CHECK ((flags & 4) = 0 OR (flags & 8) = 0 OR (distance_m IS NOT NULL AND calories_kcal IS NOT NULL)),
+  CHECK (gait_raw IS NULL OR (flags & 16) <> 0)
+);
+CREATE INDEX live_activity_snapshots_day ON live_activity_snapshots (day_key, received_at DESC, session_id DESC, entry_index DESC);
+COMMENT ON COLUMN live_activity_snapshots.calories_kcal IS 'Strap-reported kcal; whether total or active is not established';
+
+
 CREATE TABLE heart_rate_samples (
   sampled_at    TIMESTAMPTZ NOT NULL,
   source        TEXT NOT NULL CHECK (source IN ('0x01', '0x02', '0x4C', '0x55', '0x57')),
@@ -498,7 +523,7 @@ BEGIN
 
   GRANT SELECT, INSERT ON
     sync_sessions, ingest_results, raw_blobs, sleep_observations, workout_observations,
-    battery_readings, battery_module_info
+    battery_readings, battery_module_info, live_activity_snapshots
     TO heliolytics_app;
 
   GRANT DELETE ON

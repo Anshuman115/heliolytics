@@ -16,6 +16,7 @@ type Upload struct {
 	Observations    health.Observations
 	BatteryReadings []health.BatteryReading
 	BatteryModules  []health.BatteryModuleInfo
+	LiveActivity    []health.LiveActivitySnapshot
 	TypeCodes       []string
 	// Cursors are verified next START marks by part key; the caller has
 	// already applied the complete-transfer rules.
@@ -37,6 +38,9 @@ func (t *Tx) WriteUpload(ctx context.Context, u Upload) (Mutation, error) {
 	}
 	if !retry {
 		if err := t.writeBattery(ctx, meta, u.BatteryReadings, u.BatteryModules); err != nil {
+			return Mutation{}, err
+		}
+		if err := t.writeLiveActivity(ctx, meta, u.LiveActivity); err != nil {
 			return Mutation{}, err
 		}
 	}

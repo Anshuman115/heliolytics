@@ -181,6 +181,25 @@ type IngestResult struct {
 	Response  []byte `json:"response"`
 }
 
+type LiveActivitySnapshot struct {
+	SessionID  string             `json:"session_id"`
+	EntryIndex int32              `json:"entry_index"`
+	ReceivedAt pgtype.Timestamptz `json:"received_at"`
+	Source     string             `json:"source"`
+	Status     pgtype.Int2        `json:"status"`
+	Flags      int16              `json:"flags"`
+	Steps      int64              `json:"steps"`
+	Running    pgtype.Int8        `json:"running"`
+	Walking    pgtype.Int8        `json:"walking"`
+	DistanceM  pgtype.Int8        `json:"distance_m"`
+	// Strap-reported kcal; whether total or active is not established
+	CaloriesKcal pgtype.Int8        `json:"calories_kcal"`
+	GaitRaw      []byte             `json:"gait_raw"`
+	Raw          []byte             `json:"raw"`
+	DayKey       pgtype.Date        `json:"day_key"`
+	ObservedAt   pgtype.Timestamptz `json:"observed_at"`
+}
+
 type PaiRecord struct {
 	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
 	Version        int16              `json:"version"`
