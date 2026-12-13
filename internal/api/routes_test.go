@@ -94,7 +94,7 @@ func TestUnknownAndDeletedPathsAreJSON404(t *testing.T) {
 		"/api/metrics/workouts", "/api/metrics/activity-sessions",
 		"/api/daily-health-scores",
 		"/api/daily-metrics/", "/api//daily-metrics", "/api/../daily-metrics",
-		"/api/goals/",
+		"/api/goals/", "/api/steps/",
 		"/api", "/",
 	}
 	for _, path := range paths {
@@ -131,6 +131,8 @@ func TestWrongMethodIsJSON405WithAllow(t *testing.T) {
 		{http.MethodPut, "/api/hr-zones", http.MethodGet},
 		{http.MethodPost, "/api/goals", "GET, PUT"},
 		{http.MethodHead, "/api/goals", "GET, PUT"},
+		{http.MethodPost, "/api/steps", http.MethodGet},
+		{http.MethodDelete, "/api/steps", http.MethodGet},
 		{http.MethodPut, "/api/metrics/coverage", http.MethodGet},
 	}
 	for _, tc := range cases {

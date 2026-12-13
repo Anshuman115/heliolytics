@@ -23,6 +23,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `PUT /api/profile` | `phone` only | none | 204 with an empty body |
 | `GET /api/goals` | signed | none | Saved targets, `limits` and `suggested` |
 | `PUT /api/goals` | `phone` only | none | 204 with an empty body |
+| `GET /api/steps` | signed | none | One IST day of hourly steps, goal progress and thirty daily totals |
 | `POST /api/ingest` | `phone` only | none | The per-type ingest result |
 
 An unknown path gets 404 `not_found`. A known path with another method, including `HEAD`, gets 405 `method_not_allowed`. The `Allow` header lists the accepted methods.
@@ -73,6 +74,20 @@ A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A 
 
 `drainPerDayPct` is the total level fall over the total elapsed days across adjacent served pairs that have charge state 0 at both ends, non-increasing levels and positive elapsed time. It is null without such a pair. `charges14` counts transitions from 0 to 1 or 2 in the 14 IST dates ending on `to`, using the reading just before the first transition; a missing or flagged state cannot form one. `lastFullChargeAt` is the newest stored last-full-charge time among served points. With no served points the response is `{"points":[],"drainPerDayPct":null,"charges14":null,"lastFullChargeAt":null}`.
 
+## Steps
+
+`GET /api/steps?date=YYYY-MM-DD` serves one IST day, today when `date` is absent. A repeated or malformed `date` gets 400 `invalid_date`. Every key is present:
+
+- `dayKey` is the requested date.
+- `hourly` is 24 integers, one per IST hour of the day, summed from eligible step minutes up to the request instant. An empty hour is 0. With no samples the array is `[]`.
+- `goal` is the saved steps target, null until saved.
+- `goalMetAt` is the instant of the earliest minute whose cumulative steps reach the goal, or null without a crossing. It is recomputed from the stored minutes, so a correction below the goal clears it.
+- `usualByNow` is the median cumulative steps through the end of the current IST hour over the recorded days of the previous six weeks, excluding the requested day. It is null without a recorded day.
+- `totals30` lists the recorded days of the thirty-day strip ending on the requested day, oldest first, as `{dayKey, steps, classification}`. A day with no eligible observation is omitted. `classification` is `met` at or above the goal, `close` from 80 per cent of it, `low` below, and absent without a saved goal.
+- `asOfAt` is the latest eligible minute of the day, or null with no samples.
+
+A zero-step minute is a recorded observation: it sets `asOfAt` and makes the day appear in `totals30`, but it adds nothing to goal progress. Late data moves `asOfAt` only when it is newer.
+
 ## Writes
 
 `PUT /api/profile` accepts a non-empty JSON object containing any subset of the 13 writable profile fields and preserves omitted fields. Explicit null clears `name`, `birthDate`, `sex`, `heightCm`, `weightKg`, `activityLevel`, `sleepNeedMin` and `maxHr`. `units`, `timeFormat`, `weekStart`, `onBetaBlockers` and `pregnant` must not be null. The rules are:
@@ -116,6 +131,7 @@ Then the handler runs.
 - `internal/api/routes.go`: the route table and the guard setup.
 - `internal/api/metrics_common.go`: range rules, the JSON writer and store error mapping.
 - `internal/api/metrics_coverage.go`: the coverage shape.
+- `internal/api/steps.go` and `internal/steps/steps.go`: the steps day, its buckets and its pure derivation.
 - `internal/api/ingest.go` and `internal/api/profile.go`: the write bodies.
 - `internal/store/metrics_list.go`: stored rows to models.
 
