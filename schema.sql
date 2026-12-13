@@ -128,13 +128,14 @@ CREATE TABLE hrv_samples (
 
 CREATE TABLE stress_samples (
   sampled_at    TIMESTAMPTZ NOT NULL,
+  source        TEXT NOT NULL CHECK (source IN ('0x12', '0x13')),
   stress        SMALLINT NOT NULL CHECK (out_of_range OR stress BETWEEN 0 AND 100),
   session_id    TEXT NOT NULL REFERENCES sync_sessions(session_id),
   observed_at   TIMESTAMPTZ NOT NULL,
   out_of_range  BOOLEAN NOT NULL DEFAULT false,
   day_key       DATE GENERATED ALWAYS AS ((sampled_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
   flag_key      TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
-  PRIMARY KEY (sampled_at, flag_key)
+  PRIMARY KEY (sampled_at, source, flag_key)
 );
 
 CREATE TABLE resp_samples (
@@ -363,7 +364,7 @@ SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_rang
 UNION SELECT day_key FROM step_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM temperature_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM hrv_samples WHERE NOT out_of_range
-UNION SELECT day_key FROM stress_samples WHERE NOT out_of_range
+UNION SELECT day_key FROM stress_samples WHERE source = '0x13' AND NOT out_of_range
 UNION SELECT day_key FROM resp_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM spo2_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM sleep_sessions

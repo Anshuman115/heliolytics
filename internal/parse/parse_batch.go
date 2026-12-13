@@ -189,6 +189,15 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 			out.Types[health.TypeStress] = result
 			return nil
 		}},
+		{health.TypeStressSpot, func(raw []byte) error {
+			stress, result, err := parseScalarRecords(stressSpotSpec, raw, window)
+			if err != nil {
+				return err
+			}
+			out.Observations.Stress = append(out.Observations.Stress, stress...)
+			out.Types[health.TypeStressSpot] = result
+			return nil
+		}},
 		{health.TypeSpO2, func(raw []byte) error {
 			spo2, result, err := parseSpO2(raw, catalog, window)
 			if err != nil {

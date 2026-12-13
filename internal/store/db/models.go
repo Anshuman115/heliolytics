@@ -284,6 +284,7 @@ type StepSample struct {
 
 type StressSample struct {
 	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
+	Source     string             `json:"source"`
 	Stress     int16              `json:"stress"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`

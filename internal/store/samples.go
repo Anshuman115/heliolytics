@@ -358,6 +358,9 @@ var hrvTable = sampleTable[health.HRVSample, floatSampleValue]{
 var stressTable = sampleTable[health.StressSample, intSampleValue]{
 	name: "stress_samples",
 	normalize: func(r health.StressSample) (health.StressSample, error) {
+		if r.Source != health.TypeStress && r.Source != health.TypeStressSpot {
+			return r, invalidRow("stress_samples", "source %q invalid", r.Source)
+		}
 		if !r.OutOfRange && (r.Stress < 0 || r.Stress > health.MaxStress) {
 			return r, invalidRow("stress_samples", "stress out of range")
 		}
@@ -365,15 +368,21 @@ var stressTable = sampleTable[health.StressSample, intSampleValue]{
 		r.At, err = sampleInstant(r.At, "stress_samples")
 		return r, err
 	},
-	key: func(r health.StressSample) sampleKey { return keyOfFlag(r.At, "", r.OutOfRange) },
+	key: func(r health.StressSample) sampleKey { return keyOfFlag(r.At, r.Source, r.OutOfRange) },
 	value: func(r health.StressSample) intSampleValue {
 		return intSampleValue{r.Stress, r.OutOfRange}
 	},
-	touch: touchPoint(func(r health.StressSample) time.Time { return r.At }),
+	touch: func(b *mutationBuilder, r health.StressSample) {
+		if r.Source == health.TypeStress {
+			b.addPoint(r.At)
+		}
+	},
 	stored: func(ctx context.Context, q *db.Queries, chunk []health.StressSample, sessionID string) (map[sampleKey]storedSample[intSampleValue], error) {
 		rows, err := q.ListStressSamplesByKeys(ctx, db.ListStressSamplesByKeysParams{Keys: instantKeys(chunk, func(r health.StressSample) time.Time { return r.At }), SessionID: sessionID})
 		return storedBy(rows,
-			func(r db.ListStressSamplesByKeysRow) sampleKey { return keyOfFlag(r.SampledAt.Time, "", r.OutOfRange) },
+			func(r db.ListStressSamplesByKeysRow) sampleKey {
+				return keyOfFlag(r.SampledAt.Time, r.Source, r.OutOfRange)
+			},
 			func(r db.ListStressSamplesByKeysRow) storedSample[intSampleValue] {
 				return storedSample[intSampleValue]{
 					intSampleValue{int(r.Stress), r.OutOfRange}, r.ObservedAt.Time, r.SessionID,
@@ -384,6 +393,7 @@ var stressTable = sampleTable[health.StressSample, intSampleValue]{
 		n := len(rows)
 		p := db.UpsertStressSamplesParams{
 			SampledAt:  make([]pgtype.Timestamptz, 0, n),
+			Source:     make([]string, 0, n),
 			Stress:     make([]int16, 0, n),
 			SessionID:  make([]string, 0, n),
 			ObservedAt: make([]pgtype.Timestamptz, 0, n),
@@ -391,6 +401,7 @@ var stressTable = sampleTable[health.StressSample, intSampleValue]{
 		}
 		for _, r := range rows {
 			p.SampledAt = append(p.SampledAt, tsAt(r.At))
+			p.Source = append(p.Source, r.Source)
 			p.Stress = append(p.Stress, int16(r.Stress))
 			p.SessionID = append(p.SessionID, sessionID)
 			p.ObservedAt = append(p.ObservedAt, tsAt(observedAt))

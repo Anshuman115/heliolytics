@@ -27,7 +27,7 @@ func outOfRangeDay(flagged bool) health.Observations {
 		temp = append(temp, health.TemperatureSample{At: at, CentiC: 3300})
 	}
 	steps := []health.StepSample{{At: at(9, 0), Steps: 100}}
-	stress := []health.StressSample{{At: at(10, 0), Stress: 20}}
+	stress := []health.StressSample{{At: at(10, 0), Source: health.TypeStress, Stress: 20}}
 	spo2 := []health.SpO2Sample{
 		{At: at(11, 0), Source: health.TypeSpO2, Mode: health.SpO2ModeAuto, Pct: 97},
 		{At: at(11, 1), Source: health.TypeSpO2, Mode: health.SpO2ModeAuto, Pct: 97},
@@ -39,7 +39,7 @@ func outOfRangeDay(flagged bool) health.Observations {
 		resp[60].BRMin, resp[60].OutOfRange = 45, true
 		temp[60].CentiC, temp[60].OutOfRange = 3500, true
 		steps = append(steps, health.StepSample{At: at(11, 30), Steps: 401, OutOfRange: true})
-		stress = append(stress, health.StressSample{At: at(10, 30), Stress: 150, OutOfRange: true})
+		stress = append(stress, health.StressSample{At: at(10, 30), Source: health.TypeStress, Stress: 150, OutOfRange: true})
 		spo2 = append(spo2, health.SpO2Sample{
 			At: at(11, 3), Source: health.TypeSpO2, Mode: health.SpO2ModeAuto, Pct: 60, OutOfRange: true,
 		})

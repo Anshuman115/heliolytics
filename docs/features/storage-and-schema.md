@@ -22,7 +22,7 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `activity_minutes` | All eight `0x01` bytes, low-nibble mode, off-wrist, blank and temporal validity; wear evidence requires `NOT blank AND NOT out_of_range` |
 | `temperature_samples` | Celsius with two decimals and the wear proxy flag |
 | `hrv_samples` | RMSSD in milliseconds |
-| `stress_samples` | Stress score |
+| `stress_samples` | Stress spots (`0x12`) and minute scores (`0x13`), keyed by instant and source; flagged rows are retained separately per session. Only eligible minute scores feed the daily average and coverage. |
 | `resp_samples` | Breaths per minute |
 | `spo2_samples` | `0x25` SpO2 with auto or manual mode |
 | `sleep_sessions` | Canonical sleep winners, with the day key and the stages |

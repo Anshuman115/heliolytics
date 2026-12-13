@@ -50,7 +50,7 @@ WITH unioned AS (
   UNION ALL
   SELECT 'stress'::text, s.day_key, s.sampled_at, s.stress::float8
   FROM stress_samples s
-  WHERE NOT s.out_of_range AND s.sampled_at >= $1 AND s.sampled_at < $2
+  WHERE s.source = '0x13' AND NOT s.out_of_range AND s.sampled_at >= $1 AND s.sampled_at < $2
   UNION ALL
   SELECT 'resp'::text, r.day_key, r.sampled_at, r.br_min::float8
   FROM resp_samples r

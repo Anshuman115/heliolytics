@@ -39,9 +39,9 @@ INSERT INTO hrv_samples (sampled_at, rmssd_ms, session_id, observed_at) VALUES
   (TIMESTAMPTZ '2026-06-01 01:30:00+05:30', 48.5, 'fixture-session-1', TIMESTAMPTZ '2026-06-01 06:00:00+05:30')
 ON CONFLICT (sampled_at) DO NOTHING;
 
-INSERT INTO stress_samples (sampled_at, stress, session_id, observed_at) VALUES
-  (TIMESTAMPTZ '2026-06-01 12:00:00+05:30', 21, 'fixture-session-1', TIMESTAMPTZ '2026-06-01 06:00:00+05:30')
-ON CONFLICT (sampled_at) DO NOTHING;
+INSERT INTO stress_samples (sampled_at, source, stress, session_id, observed_at) VALUES
+  (TIMESTAMPTZ '2026-06-01 12:00:00+05:30', '0x13', 21, 'fixture-session-1', TIMESTAMPTZ '2026-06-01 06:00:00+05:30')
+ON CONFLICT (sampled_at, source, flag_key) DO NOTHING;
 
 INSERT INTO resp_samples (sampled_at, br_min, session_id, observed_at) VALUES
   (TIMESTAMPTZ '2026-06-01 01:45:00+05:30', 14.5, 'fixture-session-1', TIMESTAMPTZ '2026-06-01 06:00:00+05:30')

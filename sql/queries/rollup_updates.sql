@@ -28,7 +28,7 @@ WHERE EXISTS (SELECT 1 FROM heart_rate_samples s
                 AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM stress_samples s
               WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
-                AND NOT s.out_of_range)
+                AND s.source = '0x13' AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM resp_samples s
               WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
                 AND NOT s.out_of_range)

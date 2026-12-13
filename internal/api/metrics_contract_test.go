@@ -201,8 +201,8 @@ func TestSeriesHasStableLabelsAndEqualArrays(t *testing.T) {
 	seedSession(t, st, "series-session")
 	seed(t, st, `INSERT INTO hrv_samples (sampled_at, rmssd_ms, session_id, observed_at)
 		VALUES ('2026-10-01T02:00:00Z', 45.5, 'series-session', '2026-10-02T00:00:00Z')`)
-	seed(t, st, `INSERT INTO stress_samples (sampled_at, stress, session_id, observed_at)
-		VALUES ('2026-10-01T03:00:00Z', 30, 'series-session', '2026-10-02T00:00:00Z')`)
+	seed(t, st, `INSERT INTO stress_samples (sampled_at, source, stress, session_id, observed_at)
+		VALUES ('2026-10-01T03:00:00Z', '0x13', 30, 'series-session', '2026-10-02T00:00:00Z')`)
 
 	keys := testKeys()
 	mux := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())

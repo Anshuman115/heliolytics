@@ -59,6 +59,7 @@ Auto activity detection grows its context around every changed interval and ever
 | `0x06` | Workout detail blocks | `workout_detail.go`, `workout_detail_timestamps.go` |
 | `0x0D` | PAI records, versions 1 to 5 | `pai.go` |
 | `ch0022_0c` | PAI channel reply (`0D status count`, then records) | `pai_channel.go` |
+| `0x12` | Timestamped stress spots (cursor only) | `series.go` |
 | `0x13` | Stress minutes | `series.go` |
 | `0x25` | Spot SpO2 | `spo2.go` |
 | `0x26` | Sleep SpO2, kept raw only | `spo2.go` |
@@ -76,7 +77,7 @@ A summary-only workout can displace a detailed winner. A `0x05` upload therefore
 A known key without a parser is stored in `raw_blobs`, is never deleted, and gets the status `raw_only`. It writes no canonical row, so its `dataThrough` is null. It gets no warning. The known keys are listed in `health.KnownRawKeys`:
 
 - Types whose layout is not established: `0x07`, `0x2C`, `0x30`, `0x3F`, `0x40`, `0x08`, `0x0B`, `0x11`, `0x1E`.
-- Types whose decoding lands in later work: `0x02`, `0x12`, `0x39`, `0x42`, `0x4C`, `0x55`, `0x3A`, `0x3D`, `0x3B`, `0x4A`, `0x4E`, `0x27`, `0x58`.
+- Types whose decoding lands in later work: `0x02`, `0x39`, `0x42`, `0x4C`, `0x55`, `0x3A`, `0x3D`, `0x3B`, `0x4A`, `0x4E`, `0x27`, `0x58`.
 - Channel jobs: `ch0049_08`, `ch0049_0c` and `ch0049_06` (readiness) are raw only. `ch0022_0c` (PAI channel) is parsed with the `0x0D` record decoder.
 
 `probe_raw.bin` is a UTF-8 JSON array in receipt order. Entries carry `kind`, an RFC3339 `receivedAt`, lowercase `hex` bytes and an optional integer `endpoint`. Empty replies and unknown kinds keep their positions. A malformed entry rejects only the probe part, not the other recordings. The original array remains in `raw_blobs`; no probe reading changes measured coverage.

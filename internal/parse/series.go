@@ -49,7 +49,7 @@ func parseStress(raw []byte, catalog Catalog, window Window) ([]health.StressSam
 	for _, record := range records {
 		value := raw[record.off]
 		flagged := !window.contains(record.at) || value > health.MaxStress
-		set.put(record.at, flagged, health.StressSample{At: record.at, Stress: int(value), OutOfRange: flagged})
+		set.put(record.at, flagged, health.StressSample{At: record.at, Source: health.TypeStress, Stress: int(value), OutOfRange: flagged})
 	}
 	out := set.sorted(func(r health.StressSample) time.Time { return r.At })
 	return out, summarize(out, 0,
@@ -57,10 +57,18 @@ func parseStress(raw []byte, catalog Catalog, window Window) ([]health.StressSam
 		func(r health.StressSample) bool { return r.OutOfRange }), nil
 }
 
-// parseScalarRecords decodes records that carry their own UTC epoch, a signed
-// quarter-hour timezone byte and one numeric value byte. The timezone is read
-// but neither applied to the epoch nor used to refuse a record. A record out of
-// window or out of range is kept flagged.
+var stressSpotSpec = scalarSpec[health.StressSample]{
+	code: health.TypeStressSpot, stride: 5, valueAt: 4,
+	inRange: func(value int) bool { return value <= health.MaxStress },
+	row: func(at time.Time, value int, outOfRange bool) health.StressSample {
+		return health.StressSample{At: at, Source: health.TypeStressSpot, Stress: value, OutOfRange: outOfRange}
+	},
+	at:      func(r health.StressSample) time.Time { return r.At },
+	flagged: func(r health.StressSample) bool { return r.OutOfRange },
+}
+
+// parseScalarRecords decodes a UTC epoch and a numeric value byte.
+// A record out of window or out of range is kept flagged.
 func parseScalarRecords[T any](spec scalarSpec[T], raw []byte, window Window) ([]T, TypeResult, error) {
 	offsets, err := fixedRecords(spec.code, raw, spec.stride)
 	if err != nil {

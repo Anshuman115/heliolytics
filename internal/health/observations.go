@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Upload type codes. Heart-rate samples carry the code of the upload type
+// Upload type codes. Heart-rate and stress samples carry the code of the upload type
 // that produced them as their source.
 const (
 	TypeActivity      = "0x01"
@@ -13,6 +13,7 @@ const (
 	TypeWorkoutDetail = "0x06"
 	TypePAI           = "0x0D"
 	TypePAIChannel    = "ch0022_0c"
+	TypeStressSpot    = "0x12"
 	TypeStress        = "0x13"
 	TypeSpO2          = "0x25"
 	TypeSpO2Sleep     = "0x26"
@@ -35,7 +36,7 @@ var (
 	ParsedTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
 		TypeSpO2Sleep, TypeTemperature, TypeRespiration, TypeRecoveryHR, TypeSleep, TypeHRV,
-		TypeHRBlocks, TypeProbe, TypePAIChannel,
+		TypeHRBlocks, TypeProbe, TypePAIChannel, TypeStressSpot,
 	}
 	MeasuredTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
@@ -44,7 +45,7 @@ var (
 	// KnownRawKeys are accepted keys with no parser. They are stored raw and
 	// reported raw_only without an unknown_part warning.
 	KnownRawKeys = []string{
-		"0x02", "0x07", "0x08", "0x0B", "0x11", "0x12", "0x1E", "0x2C", "0x30",
+		"0x02", "0x07", "0x08", "0x0B", "0x11", "0x1E", "0x2C", "0x30",
 		"0x39", "0x3F", "0x40", "0x42", "0x4C", "0x55", "0x3A", "0x3D",
 		"0x3B", "0x4A", "0x4E", "0x27", "0x58",
 		"ch0049_08", "ch0049_0c", "ch0049_06",
@@ -119,6 +120,7 @@ type HRVSample struct {
 
 type StressSample struct {
 	At         time.Time
+	Source     string
 	Stress     int
 	OutOfRange bool
 }

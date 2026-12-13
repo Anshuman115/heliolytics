@@ -60,7 +60,7 @@ func TestFlaggedSamplesAreStoredAndHiddenFromServedReads(t *testing.T) {
 			},
 			func() (Mutation, error) {
 				return writeTable(ctx, tx, stressTable, []health.StressSample{{
-					At: at, Stress: 150, OutOfRange: true,
+					At: at, Source: health.TypeStress, Stress: 150, OutOfRange: true,
 				}}, "flagged", at)
 			},
 			func() (Mutation, error) {
@@ -162,7 +162,7 @@ func TestUnflaggedOutOfRangeSamplesAreRejected(t *testing.T) {
 		}},
 		{"stress", func(tx *Tx) (Mutation, error) {
 			return writeTable(ctx, tx, stressTable, []health.StressSample{{
-				At: at, Stress: 150,
+				At: at, Source: health.TypeStress, Stress: 150,
 			}}, "unflagged", at)
 		}},
 		{"respiration", func(tx *Tx) (Mutation, error) {
