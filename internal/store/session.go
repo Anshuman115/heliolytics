@@ -13,9 +13,32 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// writeSession stores one immutable envelope with its complete raw set. It
-// returns true when an identical envelope already exists, which is a legal
-// retry and never permission to skip parsing.
+func (t *Tx) RetryResult(ctx context.Context, meta SessionMeta, catalog []byte, blobs []RawBlob) ([]byte, error) {
+	stored, err := t.q.GetIngestResult(ctx, meta.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	canonical, err := canonicalJSON(catalog)
+	if err != nil {
+		return nil, conflict("catalog changed")
+	}
+	normalized, err := normalizeBlobs(blobs)
+	if err != nil {
+		return nil, err
+	}
+	if err := compareStoredSession(ctx, t.q, stored.SyncSession, meta.Normalized(), canonical, normalized); err != nil {
+		return nil, err
+	}
+	return stored.Response, nil
+}
+
+func (t *Tx) SaveIngestResult(ctx context.Context, id string, response []byte) error {
+	return t.q.InsertIngestResult(ctx, db.InsertIngestResultParams{SessionID: id, Response: response})
+}
+
 func (t *Tx) writeSession(ctx context.Context, meta SessionMeta,
 	catalog []byte, blobs []RawBlob) (bool, error) {
 	if err := meta.Validate(); err != nil {

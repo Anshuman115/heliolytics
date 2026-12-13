@@ -18,7 +18,15 @@ VALUES (
 -- name: LastSessionReceivedAt :one
 SELECT received_at FROM sync_sessions ORDER BY received_at DESC LIMIT 1;
 
+-- name: GetIngestResult :one
+SELECT sqlc.embed(s), r.response
+FROM sync_sessions s JOIN ingest_results r USING (session_id)
+WHERE s.session_id = sqlc.arg(session_id);
+
+-- name: InsertIngestResult :exec
+INSERT INTO ingest_results (session_id, response) VALUES ($1, $2);
+
 -- name: ListSessionsByIDs :many
-SELECT session_id, device_mac, started_at, ended_at, battery_pct, catalog, received_at
-FROM sync_sessions
-WHERE session_id = ANY(sqlc.arg(ids)::text[]);
+SELECT s.*, r.response
+FROM sync_sessions s LEFT JOIN ingest_results r USING (session_id)
+WHERE s.session_id = ANY(sqlc.arg(ids)::text[]);

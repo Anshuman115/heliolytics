@@ -149,6 +149,47 @@ func TestParseCatalogRejectsInvalidPageAnchorFields(t *testing.T) {
 	}
 }
 
+func TestParseCatalogRejectsExplicitNulls(t *testing.T) {
+	tests := []struct{ name, raw string }{
+		{name: "null session", raw: `{"sessionId":null,"chunked":[]}`},
+		{name: "null chunked", raw: `{"chunked":null}`},
+		{name: "null entry element", raw: `{"chunked":[null]}`},
+		{name: "null code", raw: `{"chunked":[{"code":null}]}`},
+		{name: "null cursor", raw: `{"chunked":[{"code":"0x01","cursor":null}]}`},
+		{name: "null entry round start", raw: `{"chunked":[{"code":"0x01","roundStart":null}]}`},
+		{name: "null segments", raw: `{"chunked":[{"code":"0x01","roundSegments":null}]}`},
+		{name: "null segment element", raw: `{"chunked":[{"code":"0x01","roundSegments":[null]}]}`},
+		{name: "null byte offset", raw: `{"chunked":[{"code":"0x01","roundSegments":[{"byteOffset":null}]}]}`},
+		{name: "null size", raw: `{"chunked":[{"code":"0x01","roundSegments":[{"size":null}]}]}`},
+		{name: "null header time", raw: `{"chunked":[{"code":"0x01","roundSegments":[{"headerTime":null}]}]}`},
+		{name: "null timezone", raw: `{"chunked":[{"code":"0x01","roundSegments":[{"tzQuarterHours":null}]}]}`},
+		{name: "null compressed", raw: `{"chunked":[{"code":"0x01","roundSegments":[{"compressed":null}]}]}`},
+		{name: "null workout track", raw: `{"chunked":[{"code":"0x55","roundSegments":[{"workoutTrackId":null}]}]}`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := ParseCatalog([]byte(test.raw), "")
+			var parseErr *ParseError
+			if !errors.As(err, &parseErr) || parseErr.Code != ErrCodeInvalidCatalog {
+				t.Fatalf("error = %v, want invalid_catalog", err)
+			}
+		})
+	}
+}
+
+func TestParseCatalogStillAcceptsOmissionAndUnknownNulls(t *testing.T) {
+	raws := []string{
+		`{"chunked":[{"code":"0x01","roundSegments":[{"byteOffset":0}]}]}`,
+		`{"chunked":[{"code":"0x01","unsolicited":null,"roundSegments":[{"byteOffset":0,"extra":null}]}]}`,
+		`{"unknown":null,"chunked":[]}`,
+	}
+	for _, raw := range raws {
+		if _, err := ParseCatalog([]byte(raw), ""); err != nil {
+			t.Fatalf("parse %s: %v", raw, err)
+		}
+	}
+}
+
 func TestParseCatalogAcceptsEmptySessionIDAndBlankCodes(t *testing.T) {
 	catalog, err := ParseCatalog([]byte(`{"chunked":[{"code":""},{"code":""},{"code":"0x01"}]}`), "s1")
 	if err != nil {

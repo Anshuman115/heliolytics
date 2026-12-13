@@ -11,6 +11,33 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getIngestResult = `-- name: GetIngestResult :one
+SELECT s.session_id, s.device_mac, s.started_at, s.ended_at, s.battery_pct, s.catalog, s.received_at, r.response
+FROM sync_sessions s JOIN ingest_results r USING (session_id)
+WHERE s.session_id = $1
+`
+
+type GetIngestResultRow struct {
+	SyncSession SyncSession `json:"sync_session"`
+	Response    []byte      `json:"response"`
+}
+
+func (q *Queries) GetIngestResult(ctx context.Context, sessionID string) (GetIngestResultRow, error) {
+	row := q.db.QueryRow(ctx, getIngestResult, sessionID)
+	var i GetIngestResultRow
+	err := row.Scan(
+		&i.SyncSession.SessionID,
+		&i.SyncSession.DeviceMac,
+		&i.SyncSession.StartedAt,
+		&i.SyncSession.EndedAt,
+		&i.SyncSession.BatteryPct,
+		&i.SyncSession.Catalog,
+		&i.SyncSession.ReceivedAt,
+		&i.Response,
+	)
+	return i, err
+}
+
 const getSessionEnvelope = `-- name: GetSessionEnvelope :one
 SELECT session_id, device_mac, started_at, ended_at, battery_pct, catalog, received_at
 FROM sync_sessions
@@ -30,6 +57,20 @@ func (q *Queries) GetSessionEnvelope(ctx context.Context, sessionID string) (Syn
 		&i.ReceivedAt,
 	)
 	return i, err
+}
+
+const insertIngestResult = `-- name: InsertIngestResult :exec
+INSERT INTO ingest_results (session_id, response) VALUES ($1, $2)
+`
+
+type InsertIngestResultParams struct {
+	SessionID string `json:"session_id"`
+	Response  []byte `json:"response"`
+}
+
+func (q *Queries) InsertIngestResult(ctx context.Context, arg InsertIngestResultParams) error {
+	_, err := q.db.Exec(ctx, insertIngestResult, arg.SessionID, arg.Response)
+	return err
 }
 
 const insertSession = `-- name: InsertSession :exec
@@ -80,20 +121,31 @@ func (q *Queries) LastSessionReceivedAt(ctx context.Context) (pgtype.Timestamptz
 }
 
 const listSessionsByIDs = `-- name: ListSessionsByIDs :many
-SELECT session_id, device_mac, started_at, ended_at, battery_pct, catalog, received_at
-FROM sync_sessions
-WHERE session_id = ANY($1::text[])
+SELECT s.session_id, s.device_mac, s.started_at, s.ended_at, s.battery_pct, s.catalog, s.received_at, r.response
+FROM sync_sessions s LEFT JOIN ingest_results r USING (session_id)
+WHERE s.session_id = ANY($1::text[])
 `
 
-func (q *Queries) ListSessionsByIDs(ctx context.Context, ids []string) ([]SyncSession, error) {
+type ListSessionsByIDsRow struct {
+	SessionID  string             `json:"session_id"`
+	DeviceMac  string             `json:"device_mac"`
+	StartedAt  pgtype.Timestamptz `json:"started_at"`
+	EndedAt    pgtype.Timestamptz `json:"ended_at"`
+	BatteryPct pgtype.Int2        `json:"battery_pct"`
+	Catalog    []byte             `json:"catalog"`
+	ReceivedAt pgtype.Timestamptz `json:"received_at"`
+	Response   []byte             `json:"response"`
+}
+
+func (q *Queries) ListSessionsByIDs(ctx context.Context, ids []string) ([]ListSessionsByIDsRow, error) {
 	rows, err := q.db.Query(ctx, listSessionsByIDs, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []SyncSession{}
+	items := []ListSessionsByIDsRow{}
 	for rows.Next() {
-		var i SyncSession
+		var i ListSessionsByIDsRow
 		if err := rows.Scan(
 			&i.SessionID,
 			&i.DeviceMac,
@@ -102,6 +154,7 @@ func (q *Queries) ListSessionsByIDs(ctx context.Context, ids []string) ([]SyncSe
 			&i.BatteryPct,
 			&i.Catalog,
 			&i.ReceivedAt,
+			&i.Response,
 		); err != nil {
 			return nil, err
 		}

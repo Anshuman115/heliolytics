@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -47,6 +48,11 @@ func ParseCatalog(data []byte, sessionID string) (Catalog, error) {
 	if err := json.Unmarshal(trimmed, &catalog); err != nil {
 		return Catalog{}, newError(ErrCodeInvalidCatalog, "", 0, "malformed catalog JSON: %v", err)
 	}
+	if bytes.Contains(trimmed, []byte("null")) {
+		if err := validateCatalogNulls(trimmed, 0); err != nil {
+			return Catalog{}, err
+		}
+	}
 	if catalog.SessionID != "" && catalog.SessionID != sessionID {
 		return Catalog{}, newError(ErrCodeInvalidCatalog, "", 0, "catalog session does not match the upload session")
 	}
@@ -64,6 +70,44 @@ func ParseCatalog(data []byte, sessionID string) (Catalog, error) {
 		seen[entry.Code] = struct{}{}
 	}
 	return catalog, nil
+}
+
+// encoding/json otherwise treats explicit null as an omitted field.
+// Match the same case-insensitive field names and ignore unknown extensions.
+var catalogFields = [...][]string{
+	{"sessionId", "chunked"},
+	{"code", "status", "roundStart", "cursor", "roundSegments"},
+	{"byteOffset", "roundStart", "status", "size", "headerTime", "tzQuarterHours", "expansionHex", "compressed", "wireSize", "workoutTrackId"},
+}
+
+func validateCatalogNulls(raw json.RawMessage, level int) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return newError(ErrCodeInvalidCatalog, "", 0, "expected catalog object")
+	}
+	for name, value := range fields {
+		for _, field := range catalogFields[level] {
+			if !strings.EqualFold(name, field) {
+				continue
+			}
+			if bytes.Equal(value, []byte("null")) {
+				return newError(ErrCodeInvalidCatalog, "", 0, "%s is null", field)
+			}
+			if field == "chunked" || field == "roundSegments" {
+				var items []json.RawMessage
+				if err := json.Unmarshal(value, &items); err != nil {
+					return newError(ErrCodeInvalidCatalog, "", 0, "invalid %s", field)
+				}
+				for _, item := range items {
+					if err := validateCatalogNulls(item, level+1); err != nil {
+						return err
+					}
+				}
+			}
+			break
+		}
+	}
+	return nil
 }
 
 var expansionPattern = regexp.MustCompile(`^(?:[0-9a-f]{2})*$`)

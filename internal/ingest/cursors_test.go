@@ -22,6 +22,9 @@ func TestConfirmedCursors(t *testing.T) {
 	}
 	both := func(code string) map[string][]byte { return map[string][]byte{code: {1}} }
 	pair := map[string][]byte{"0x05": {1}, "0x06": {1}}
+	// A successful empty workout detail has no file: only its 05 summary
+	// arrives as a payload, and both marks come from the catalog.
+	emptyDetail := map[string][]byte{"0x05": {1}}
 
 	tests := []struct {
 		name     string
@@ -80,6 +83,45 @@ func TestConfirmedCursors(t *testing.T) {
 		{"pair with a partial summary",
 			`{"chunked":[{"code":"0x05","cursor":"` + mark + `"},{"code":"0x06","cursor":"` + mark + `"}]}`,
 			map[string]parse.TypeResult{"0x05": partial, "0x06": complete}, pair, map[string]string{}},
+		{"rejected status with bytes",
+			`{"chunked":[{"code":"0x57","status":"rejected","cursor":"` + mark + `"}]}`,
+			nil, both("0x57"), map[string]string{}},
+		{"unknown status with bytes",
+			`{"chunked":[{"code":"0x57","status":"maybe","cursor":"` + mark + `"}]}`,
+			nil, both("0x57"), map[string]string{}},
+		{"ok status with bytes",
+			`{"chunked":[{"code":"0x57","status":"ok","cursor":"` + mark + `"}]}`,
+			nil, both("0x57"), map[string]string{"0x57": mark}},
+		{"ok status without bytes",
+			`{"chunked":[{"code":"0x57","status":"ok","cursor":"` + mark + `"}]}`,
+			nil, map[string][]byte{}, map[string]string{}},
+		{"empty status without bytes is not a general mark",
+			`{"chunked":[{"code":"0x57","status":"empty","cursor":"` + mark + `"}]}`,
+			nil, map[string][]byte{}, map[string]string{}},
+		{"empty status with bytes",
+			`{"chunked":[{"code":"0x57","status":"empty","cursor":"` + mark + `"}]}`,
+			nil, both("0x57"), map[string]string{}},
+		{"pair with an empty successful detail and no file",
+			`{"chunked":[{"code":"0x05","cursor":"` + mark + `"},{"code":"0x06","status":"empty","cursor":"` + mark + `"}]}`,
+			map[string]parse.TypeResult{"0x05": complete, "0x06": {Status: "accepted", Rows: 0}}, emptyDetail,
+			map[string]string{"0x05": mark, "0x06": mark}},
+		{"pair with an empty detail but mismatched marks",
+			`{"chunked":[{"code":"0x05","cursor":"` + mark + `"},{"code":"0x06","status":"empty","cursor":"2026-06-01T00:02:00Z"}]}`,
+			map[string]parse.TypeResult{"0x05": complete, "0x06": {Status: "accepted", Rows: 0}}, emptyDetail,
+			map[string]string{}},
+		{"pair with an empty detail and no summary",
+			`{"chunked":[{"code":"0x06","status":"empty","cursor":"` + mark + `"}]}`,
+			map[string]parse.TypeResult{"0x06": {Status: "accepted", Rows: 0}}, map[string][]byte{}, map[string]string{}},
+		{"pair with an empty detail and a partial summary",
+			`{"chunked":[{"code":"0x05","cursor":"` + mark + `"},{"code":"0x06","status":"empty","cursor":"` + mark + `"}]}`,
+			map[string]parse.TypeResult{"0x05": partial, "0x06": {Status: "accepted", Rows: 0}}, emptyDetail,
+			map[string]string{}},
+		{"pair with an empty rejected detail",
+			`{"chunked":[{"code":"0x05","cursor":"` + mark + `"},{"code":"0x06","status":"empty","cursor":"` + mark + `"}]}`,
+			map[string]parse.TypeResult{"0x05": complete, "0x06": rejected}, emptyDetail, map[string]string{}},
+		{"pair with an empty detail that also has a file",
+			`{"chunked":[{"code":"0x05","cursor":"` + mark + `"},{"code":"0x06","status":"empty","cursor":"` + mark + `"}]}`,
+			map[string]parse.TypeResult{"0x05": complete, "0x06": complete}, pair, map[string]string{}},
 		{"pair failure leaves other marks",
 			`{"chunked":[{"code":"0x05","cursor":"` + mark + `"},{"code":"0x06","cursor":"` + mark + `"},{"code":"0x57","cursor":"` + mark + `"}]}`,
 			map[string]parse.TypeResult{"0x05": complete, "0x06": rejected},

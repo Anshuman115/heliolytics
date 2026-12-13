@@ -482,7 +482,7 @@ func TestMalformedFramingRejectsOnlyItsType(t *testing.T) {
 		t.Fatalf("0x01 warnings = %v, want %q", rejected.Warnings, warning)
 	}
 
-	stored := map[string]bool{"sync_sessions": true, "raw_blobs": true, "auth_nonces": true}
+	stored := map[string]bool{"sync_sessions": true, "ingest_results": true, "raw_blobs": true, "auth_nonces": true}
 	for _, table := range appTables {
 		if stored[table] {
 			continue

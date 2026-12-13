@@ -51,7 +51,7 @@ var fixtureCodes = []string{
 }
 
 var appTables = []string{
-	"sync_sessions", "raw_blobs",
+	"sync_sessions", "ingest_results", "raw_blobs",
 	"heart_rate_samples", "step_samples", "temperature_samples", "hrv_samples",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",

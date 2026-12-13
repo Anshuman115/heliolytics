@@ -26,6 +26,29 @@ func replayIntoFreshDB(t *testing.T, source *stack) *stack {
 	return target
 }
 
+func TestRetryAfterOverlapReturnsOriginalResponse(t *testing.T) {
+	s := newStack(t)
+	at := time.Date(2026, 6, 17, 0, 0, 0, 0, time.UTC)
+	session := sessionPart(t, "first", at, at)
+	catalog := catalogPart(t, catalogEntry{Code: "0x01", RoundStart: istWallClock(at)})
+	blobs := map[string][]byte{"0x01": activityMinute(75, 4)}
+	first := s.uploadOK(t, session, catalog, blobs)
+	if through := first.Types["0x01"].DataThrough; through == nil || !through.Equal(at) {
+		t.Fatalf("original response: %+v", first)
+	}
+	s.uploadOK(t, sessionPart(t, "newer", at, at.Add(time.Hour)), catalog,
+		map[string][]byte{"0x01": activityMinute(77, 10)})
+
+	for _, db := range []*stack{s, replayIntoFreshDB(t, s)} {
+		if retry := db.uploadOK(t, session, catalog, blobs); !reflect.DeepEqual(first, retry) {
+			t.Fatalf("retry after overlap: %+v, want %+v", retry, first)
+		}
+		if day := db.daily(t, "2026-06-17"); day.Steps == nil || *day.Steps != 10 {
+			t.Fatalf("retry displaced newer steps: %v", day.Steps)
+		}
+	}
+}
+
 func TestMixedUploadRejectsEntireTruncatedTypeOnly(t *testing.T) {
 	s := newStack(t)
 	at := time.Date(2026, 6, 22, 6, 0, 0, 0, time.UTC)

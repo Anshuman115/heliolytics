@@ -7,10 +7,8 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/parse"
 )
 
-// confirmedCursors selects the catalog cursors that mark a complete transfer.
-// A part qualifies only when it arrived in this upload and neither failed nor
-// decoded partially. Workout summaries and details share one mark: both must
-// qualify with the same next START or neither does.
+// Workout summaries and details share a mark, even when a successful
+// detail transfer was explicitly empty and has no file.
 func confirmedCursors(catalog parse.Catalog, types map[string]parse.TypeResult,
 	payloads map[string][]byte) map[string]time.Time {
 	out := make(map[string]time.Time)
@@ -18,10 +16,20 @@ func confirmedCursors(catalog parse.Catalog, types map[string]parse.TypeResult,
 		if entry.Cursor == "" || !health.PartKeyPattern.MatchString(entry.Code) {
 			continue
 		}
-		if _, present := payloads[entry.Code]; !present {
+		if status := types[entry.Code].Status; status == parse.StatusPartial || status == parse.StatusRejected {
 			continue
 		}
-		if status := types[entry.Code].Status; status == parse.StatusPartial || status == parse.StatusRejected {
+		_, present := payloads[entry.Code]
+		switch entry.Status {
+		case "", "ok":
+			if !present {
+				continue
+			}
+		case "empty":
+			if entry.Code != health.TypeWorkoutDetail || present {
+				continue
+			}
+		default:
 			continue
 		}
 		at, err := time.Parse(time.RFC3339, entry.Cursor)

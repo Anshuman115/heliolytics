@@ -70,7 +70,7 @@ func scalarString(t *testing.T, st *Store, sql string, args ...any) string {
 }
 
 var applicationTables = []string{
-	"sync_sessions", "raw_blobs",
+	"sync_sessions", "ingest_results", "raw_blobs",
 	"heart_rate_samples", "step_samples", "temperature_samples", "hrv_samples",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",

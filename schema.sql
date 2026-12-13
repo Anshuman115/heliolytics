@@ -15,6 +15,11 @@ CREATE TABLE sync_sessions (
   CHECK (ended_at >= started_at)
 );
 
+CREATE TABLE ingest_results (
+  session_id TEXT PRIMARY KEY REFERENCES sync_sessions(session_id),
+  response   JSONB NOT NULL CHECK (jsonb_typeof(response) = 'object')
+);
+
 CREATE TABLE raw_blobs (
   session_id  TEXT NOT NULL REFERENCES sync_sessions(session_id),
   type_code   TEXT NOT NULL CHECK (type_code ~ '^(0x[0-9A-F]{2}|ch[0-9a-f]{4}_[0-9a-f]{2}|probe)$'),
@@ -377,7 +382,7 @@ BEGIN
     TO heliolytics_app;
 
   GRANT SELECT, INSERT ON
-    sync_sessions, raw_blobs, sleep_observations, workout_observations
+    sync_sessions, ingest_results, raw_blobs, sleep_observations, workout_observations
     TO heliolytics_app;
 
   GRANT DELETE ON

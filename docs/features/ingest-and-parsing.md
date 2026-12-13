@@ -28,6 +28,7 @@ The handler does not read the catalog. `parse.ParseCatalog` checks it inside the
 - An empty catalog, a `null` catalog or JSON that does not decode. A `sessionId` that is not a string fails to decode.
 - A `sessionId` that is not empty and differs from the session part.
 - A `chunked[]` code that appears twice.
+- An explicit `null` in a recognized catalog or page field. Omit optional fields instead.
 
 ## Transaction
 
@@ -39,11 +40,11 @@ The handler does not read the catalog. `parse.ParseCatalog` checks it inside the
 4. Write the typed rows. Sleep and workout candidates go into their observation tables. The canonical winners are reconciled from the full candidate history.
 5. Refresh the coverage watermarks of the submitted types from the canonical rows.
 6. If a canonical value changed, run the rollups. They refresh the temperature wear proxy, replace the auto activities in the changed intervals, and write the daily, load and readiness values.
-7. Read the per-type `dataThrough`, commit, and send the result.
+7. Read the per-type `dataThrough`, store the response in `ingest_results`, commit, and send the result.
 
 Any error rolls the transaction back. A bad catalog or a missing parse clock refuses the whole upload: it leaves no session, no raw bytes, no samples, no coverage and no daily row. A structural failure inside one type (`invalid_framing`, `count_overflow`, `malformed_protobuf`, `missing_anchor`) fails only that type. The type leaves no decoded rows, even when a complete prefix came before the failure, and its coverage does not advance. The upload still stores every other type, and the failed type's bytes stay in `raw_blobs`. A record that stops short of its length is a structural failure: no type documents a padding byte, so no tail is ignored. A version byte or marker that the parser does not know is not a failure. That type stays raw, with status `raw_only`. The consumed authentication nonce stays in both cases, because the guard consumed it before the handler ran.
 
-An exact retry of a stored session is legal, and the server processes it again. The same `sessionId` with different bytes, catalog, timestamps, battery, device or type set gets 409 `session_conflict`, and the stored state does not change. The phone does not refetch the types after a 409. It reports the failure, and the next user sync fetches a new session.
+An exact retry returns the original response without reprocessing the upload, even after newer data replaces its readings. The same `sessionId` with different bytes, catalog, timestamps, battery, device or type set gets 409 `session_conflict`, and the stored state does not change. The phone does not refetch the types after a 409. It reports the failure, and the next user sync fetches a new session.
 
 The server truncates the session timestamps to UTC microseconds before it stores or compares them. It does not rewrite the raw payloads or the catalog timestamps.
 

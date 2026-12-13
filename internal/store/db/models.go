@@ -96,6 +96,11 @@ type HrvSample struct {
 	FlagKey    string             `json:"flag_key"`
 }
 
+type IngestResult struct {
+	SessionID string `json:"session_id"`
+	Response  []byte `json:"response"`
+}
+
 type PaiRecord struct {
 	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
 	Version        int16              `json:"version"`

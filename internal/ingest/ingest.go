@@ -4,6 +4,7 @@ package ingest
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"sort"
 	"time"
@@ -42,6 +43,13 @@ func Run(ctx context.Context, st *store.Store, meta store.SessionMeta,
 	}
 	var result Result
 	err := st.WithTx(ctx, func(tx *store.Tx) error {
+		saved, err := tx.RetryResult(ctx, meta, catalog, raw)
+		if err != nil {
+			return err
+		}
+		if saved != nil {
+			return json.Unmarshal(saved, &result)
+		}
 		batch, codes, mutation, err := write(ctx, tx, meta, catalog, blobs, raw)
 		if err != nil {
 			return err
@@ -60,7 +68,11 @@ func Run(ctx context.Context, st *store.Store, meta store.SessionMeta,
 			return err
 		}
 		result = buildResult(meta.ID, batch, codes, through)
-		return nil
+		response, err := json.Marshal(result)
+		if err != nil {
+			return err
+		}
+		return tx.SaveIngestResult(ctx, meta.ID, response)
 	})
 	if err != nil {
 		return Result{}, err
