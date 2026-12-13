@@ -106,7 +106,7 @@ PAI records have a version byte at offset 0 and a length of 69, 97, 97, 99 or 10
 
 The server stores its parse time as `sync_sessions.received_at`. Rebuild uses that original time to decide which readings can contribute to measurements:
 
-- `0x01` minutes are eligible from 2024-01-01T00:00:00Z with no upper bound. Eight `0xff` bytes indicate a blank minute. No sample is created for a blank minute, and the first future blank ends the activity stream.
+- `0x01` stores all eight bytes per minute, including blank records (eight `0xff` bytes). The low mode nibble is stored separately; nibble 3 or 6, or raw mode `0x7e`, indicates off-wrist. Intensity and sleep-related bytes stay uninterpreted. Minutes before 2024-01-01T00:00:00Z, and records from the first blank strictly after the parse clock onward in payload order, are retained but ineligible. A blank creates no HR or step sample; a temporally flagged minute creates no eligible sample.
 - Other decoded measurements must fall between 2024-01-01T00:00:00Z and the parse clock plus 120 seconds, inclusive.
 
 The seven sample tables retain readings outside their time or value limits as `out_of_range`. These readings never contribute to charts, daily values or measured coverage. `flagged` counts retained ineligible readings separately from `dropped`, which counts discarded observations.

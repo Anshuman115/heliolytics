@@ -127,12 +127,13 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 		decode func(raw []byte) error
 	}{
 		{health.TypeActivity, func(raw []byte) error {
-			hr, steps, result, err := parseActivity(raw, catalog, window)
+			minutes, hr, steps, result, err := parseActivity(raw, catalog, window)
 			if err != nil {
 				return err
 			}
 			out.Observations.HeartRate = append(out.Observations.HeartRate, hr...)
 			out.Observations.Steps = steps
+			out.Observations.ActivityMinutes = minutes
 			out.Types[health.TypeActivity] = result
 			return nil
 		}},

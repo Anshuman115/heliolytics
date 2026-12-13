@@ -130,7 +130,7 @@ func TestActivityMinutesUseThePerMinuteRule(t *testing.T) {
 	now := time.Date(2026, 7, 26, 12, 0, 0, 0, time.UTC)
 	window := Window{Now: now}
 
-	t.Run("blank minute is dropped", func(t *testing.T) {
+	t.Run("blank minute has no legacy samples", func(t *testing.T) {
 		raw := append(activityMinute(5, 60), blankActivityMinuteBytes()...)
 		raw = append(raw, activityMinute(7, 61)...)
 		batch, err := ParseBlobs(activityCatalog("2026-07-26T17:20:00"), map[string][]byte{
@@ -190,7 +190,7 @@ func TestActivityMinutesUseThePerMinuteRule(t *testing.T) {
 		}
 	})
 
-	t.Run("payload ends at the first blank minute ahead of the clock", func(t *testing.T) {
+	t.Run("first future blank flags all subsequent records", func(t *testing.T) {
 		var raw []byte
 		for i := range 11 {
 			raw = append(raw, activityMinute(byte(i), byte(60+i))...)
@@ -203,13 +203,11 @@ func TestActivityMinutesUseThePerMinuteRule(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parse 0x01: %v", err)
 		}
-		if len(batch.Observations.HeartRate) != 11 {
-			t.Fatalf("HR rows = %d, want the eleven minutes before the blank", len(batch.Observations.HeartRate))
-		}
-		for _, row := range batch.Observations.HeartRate {
-			if row.At.After(now) {
-				t.Fatalf("HR row at %s survived the cut", formatFixtureTime(row.At))
-			}
+		hr := batch.Observations.HeartRate
+		steps := batch.Observations.Steps
+		if len(hr) != 12 || len(steps) != 12 ||
+			hr[10].OutOfRange || steps[10].OutOfRange || !hr[11].OutOfRange || !steps[11].OutOfRange {
+			t.Fatalf("HR and step samples should retain eleven eligible readings and one flagged reading: %+v %+v", hr, steps)
 		}
 	})
 }

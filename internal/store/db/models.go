@@ -25,6 +25,19 @@ type Activity struct {
 	DayKey     pgtype.Date        `json:"day_key"`
 }
 
+type ActivityMinute struct {
+	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
+	RawRecord  []byte             `json:"raw_record"`
+	Mode       pgtype.Int2        `json:"mode"`
+	OffWrist   pgtype.Bool        `json:"off_wrist"`
+	Blank      bool               `json:"blank"`
+	SessionID  string             `json:"session_id"`
+	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
+	DayKey     pgtype.Date        `json:"day_key"`
+	FlagKey    string             `json:"flag_key"`
+}
+
 type AuthNonce struct {
 	Kid       string             `json:"kid"`
 	Nonce     string             `json:"nonce"`

@@ -48,6 +48,7 @@ func (t *Tx) writeObservations(ctx context.Context, sessionID string, observedAt
 	writes := []func() error{
 		func() error { return writeSamples(ctx, q, heartRateTable, o.HeartRate, sessionID, observedAt, b) },
 		func() error { return writeSamples(ctx, q, stepTable, o.Steps, sessionID, observedAt, b) },
+		func() error { return writeActivityMinutes(ctx, q, o.ActivityMinutes, sessionID, observedAt) },
 		func() error { return writeSamples(ctx, q, temperatureTable, o.Temperature, sessionID, observedAt, b) },
 		func() error { return writeSamples(ctx, q, hrvTable, o.HRV, sessionID, observedAt, b) },
 		func() error { return writeSamples(ctx, q, stressTable, o.Stress, sessionID, observedAt, b) },

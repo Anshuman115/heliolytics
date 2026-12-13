@@ -19,6 +19,7 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `raw_blobs` | The exact bytes of each session and type, with SHA-256 |
 | `heart_rate_samples` | Heart rate from `0x01` (25 to 250 bpm) or `0x57` (30 to 220 bpm), keyed by instant and source |
 | `step_samples` | Steps per minute, including a measured zero |
+| `activity_minutes` | All eight `0x01` bytes, low-nibble mode, off-wrist, blank and temporal validity; wear evidence requires `NOT blank AND NOT out_of_range` |
 | `temperature_samples` | Celsius with two decimals and the wear proxy flag |
 | `hrv_samples` | RMSSD in milliseconds |
 | `stress_samples` | Stress score |

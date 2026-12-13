@@ -61,9 +61,8 @@ func TestStepSeriesRejectsTruncatedFinalMinute(t *testing.T) {
 		result.Warnings[0].String() != "type_rejected key=0x01 reason=invalid_framing offset=16888" {
 		t.Fatalf("result = %+v, want the type rejected at the truncated minute", result)
 	}
-	if len(batch.Observations.Steps) != 0 || len(batch.Observations.HeartRate) != 0 {
-		t.Fatalf("rows = %d steps %d hr, want none from the complete prefix",
-			len(batch.Observations.Steps), len(batch.Observations.HeartRate))
+	if len(batch.Observations.Steps)+len(batch.Observations.HeartRate)+len(batch.Observations.ActivityMinutes) != 0 {
+		t.Fatal("decoded rows leaked from the complete prefix")
 	}
 }
 

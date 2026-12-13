@@ -56,6 +56,20 @@ CREATE TABLE step_samples (
   PRIMARY KEY (sampled_at, flag_key)
 );
 
+CREATE TABLE activity_minutes (
+  sampled_at    TIMESTAMPTZ NOT NULL,
+  raw_record    BYTEA NOT NULL CHECK (octet_length(raw_record) = 8),
+  mode          SMALLINT GENERATED ALWAYS AS (get_byte(raw_record, 0) & 15) STORED,
+  off_wrist     BOOLEAN GENERATED ALWAYS AS ((get_byte(raw_record, 0) & 15) IN (3, 6) OR get_byte(raw_record, 0) = 126) STORED,
+  blank         BOOLEAN GENERATED ALWAYS AS (raw_record = '\xffffffffffffffff'::bytea) STORED,
+  session_id    TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  observed_at   TIMESTAMPTZ NOT NULL,
+  out_of_range  BOOLEAN NOT NULL DEFAULT false,
+  day_key       DATE GENERATED ALWAYS AS ((sampled_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  flag_key      TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range OR raw_record = '\xffffffffffffffff'::bytea THEN session_id ELSE '' END) STORED,
+  PRIMARY KEY (sampled_at, flag_key, blank)
+);
+
 CREATE TABLE temperature_samples (
   sampled_at    TIMESTAMPTZ NOT NULL,
   celsius       NUMERIC(5,2) NOT NULL CHECK (out_of_range OR (celsius >= 0 AND celsius <= 50)),
@@ -348,6 +362,13 @@ ALTER TABLE step_samples SET (
 );
 SELECT add_compression_policy('step_samples', INTERVAL '30 days');
 
+SELECT create_hypertable('activity_minutes', by_range('sampled_at', INTERVAL '90 days'));
+ALTER TABLE activity_minutes SET (
+  timescaledb.compress,
+  timescaledb.compress_orderby = 'sampled_at DESC'
+);
+SELECT add_compression_policy('activity_minutes', INTERVAL '30 days');
+
 SELECT create_hypertable('temperature_samples', by_range('sampled_at', INTERVAL '90 days'));
 ALTER TABLE temperature_samples SET (
   timescaledb.compress,
@@ -404,7 +425,7 @@ BEGIN
   END IF;
 
   GRANT SELECT, INSERT, UPDATE ON
-    heart_rate_samples, step_samples, temperature_samples, hrv_samples,
+    heart_rate_samples, step_samples, activity_minutes, temperature_samples, hrv_samples,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
     pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces,
     goals

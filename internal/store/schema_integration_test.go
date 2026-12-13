@@ -71,7 +71,7 @@ func scalarString(t *testing.T, st *Store, sql string, args ...any) string {
 
 var applicationTables = []string{
 	"sync_sessions", "ingest_results", "raw_blobs",
-	"heart_rate_samples", "step_samples", "temperature_samples", "hrv_samples",
+	"heart_rate_samples", "step_samples", "activity_minutes", "temperature_samples", "hrv_samples",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
 	"pai_scores", "pai_records", "workout_recovery_hr", "daily_metrics", "coverage", "transfer_cursors", "profile", "auth_nonces",
@@ -137,7 +137,7 @@ func TestFreshSchemaTimescaleShape(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatalf("rows: %v", err)
 	}
-	want := []string{"heart_rate_samples", "step_samples", "temperature_samples",
+	want := []string{"heart_rate_samples", "step_samples", "activity_minutes", "temperature_samples",
 		"hrv_samples", "stress_samples", "resp_samples", "spo2_samples"}
 	if len(found) != len(want) {
 		t.Fatalf("hypertables = %v, want %v", found, want)

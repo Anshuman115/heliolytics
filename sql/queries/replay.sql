@@ -13,6 +13,7 @@ UNION ALL SELECT EXISTS (SELECT 1 FROM ingest_results) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM raw_blobs) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM heart_rate_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM step_samples) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM activity_minutes) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM temperature_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM hrv_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM stress_samples) AS present

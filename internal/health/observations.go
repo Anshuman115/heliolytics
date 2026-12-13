@@ -92,6 +92,13 @@ type HeartRateSample struct {
 	OutOfRange bool
 }
 
+type ActivityMinute struct {
+	At         time.Time
+	Raw        [8]byte
+	Blank      bool
+	OutOfRange bool
+}
+
 type StepSample struct {
 	At         time.Time
 	Steps      int
@@ -209,17 +216,18 @@ type PAIRecord struct {
 
 // Observations are the canonical candidates decoded from one upload.
 type Observations struct {
-	HeartRate   []HeartRateSample
-	Steps       []StepSample
-	Temperature []TemperatureSample
-	HRV         []HRVSample
-	Stress      []StressSample
-	Resp        []RespSample
-	SpO2        []SpO2Sample
-	Sleep       []SleepRow
-	Workouts    []ActivityRow
-	PAI         []PAIScore
-	RecoveryHR  []RecoveryHRBlock
+	HeartRate       []HeartRateSample
+	Steps           []StepSample
+	ActivityMinutes []ActivityMinute
+	Temperature     []TemperatureSample
+	HRV             []HRVSample
+	Stress          []StressSample
+	Resp            []RespSample
+	SpO2            []SpO2Sample
+	Sleep           []SleepRow
+	Workouts        []ActivityRow
+	PAI             []PAIScore
+	RecoveryHR      []RecoveryHRBlock
 
 	PAIRecords []PAIRecord
 }

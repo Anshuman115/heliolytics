@@ -8,61 +8,30 @@ import (
 
 const activityStride = 8
 
-// activityRecord is one decoded 0x01 minute. Steps and BPM keep their raw wire
-// values so the emitters can tell a known zero from a missing reading.
-type activityRecord struct {
-	at    time.Time
-	off   int
-	steps byte
-	bpm   byte
-	blank bool
-}
-
-func activityRecords(raw []byte, catalog Catalog) ([]activityRecord, error) {
+func activityRecords(raw []byte, catalog Catalog, now time.Time) ([]health.ActivityMinute, error) {
 	minutes, err := minuteRecords(health.TypeActivity, raw, findEntry(catalog, health.TypeActivity), activityStride)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]activityRecord, len(minutes))
+	out := make([]health.ActivityMinute, len(minutes))
+	cut := false
 	for i, minute := range minutes {
-		out[i] = activityRecord{
-			at:    minute.at,
-			off:   minute.off,
-			steps: raw[minute.off+2],
-			bpm:   raw[minute.off+3],
-			blank: blankActivityMinute(raw[minute.off : minute.off+activityStride]),
+		record := [activityStride]byte(raw[minute.off : minute.off+activityStride])
+		blank := record == [activityStride]byte{255, 255, 255, 255, 255, 255, 255, 255}
+		cut = cut || (blank && minute.at.After(now))
+		out[i] = health.ActivityMinute{
+			At: minute.at, Raw: record, Blank: blank,
+			OutOfRange: cut || !keepsMinute(minute.at, false),
 		}
 	}
 	return out, nil
 }
 
-// blankActivityMinute reports an unwritten minute: every byte is 0xff.
-func blankActivityMinute(record []byte) bool {
-	for _, value := range record {
-		if value != 0xFF {
-			return false
-		}
-	}
-	return true
-}
-
-// cutAheadOfNow ends the payload at the first blank minute dated after the
-// parse clock. A blank minute ahead of the clock means nothing real follows it.
-func cutAheadOfNow(records []activityRecord, now time.Time) []activityRecord {
-	for i, record := range records {
-		if record.blank && record.at.After(now) {
-			return records[:i]
-		}
-	}
-	return records
-}
-
-func parseActivity(raw []byte, catalog Catalog, window Window) ([]health.HeartRateSample, []health.StepSample, TypeResult, error) {
-	records, err := activityRecords(raw, catalog)
+func parseActivity(raw []byte, catalog Catalog, window Window) ([]health.ActivityMinute, []health.HeartRateSample, []health.StepSample, TypeResult, error) {
+	records, err := activityRecords(raw, catalog, window.Now)
 	if err != nil {
-		return nil, nil, TypeResult{}, err
+		return nil, nil, nil, TypeResult{}, err
 	}
-	records = cutAheadOfNow(records, window.Now)
 	heartRate, heartRateDropped := heartRateRows(records)
 	steps, stepsDropped := stepRows(records)
 	hrEligible, hrFlagged, through := tally(heartRate,
@@ -76,5 +45,15 @@ func parseActivity(raw []byte, catalog Catalog, window Window) ([]health.HeartRa
 	}
 	result := newResult(hrEligible+stepEligible, heartRateDropped+stepsDropped, through)
 	result.Flagged = hrFlagged + stepFlagged
-	return heartRate, steps, result, nil
+	minutes := newObservationSet[health.ActivityMinute](len(records))
+	blanks := newObservationSet[health.ActivityMinute](0)
+	for _, record := range records {
+		if record.Blank {
+			blanks.put(record.At, true, record)
+		} else {
+			minutes.put(record.At, record.OutOfRange, record)
+		}
+	}
+	at := func(r health.ActivityMinute) time.Time { return r.At }
+	return append(minutes.sorted(at), blanks.sorted(at)...), heartRate, steps, result, nil
 }
