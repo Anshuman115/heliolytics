@@ -11,6 +11,46 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const listUsableActivityMinutes = `-- name: ListUsableActivityMinutes :many
+SELECT sampled_at, raw_record, off_wrist
+FROM activity_minutes
+WHERE NOT blank
+  AND NOT out_of_range
+  AND sampled_at >= $1 AND sampled_at < $2
+ORDER BY sampled_at ASC
+`
+
+type ListUsableActivityMinutesParams struct {
+	FromAt pgtype.Timestamptz `json:"from_at"`
+	ToAt   pgtype.Timestamptz `json:"to_at"`
+}
+
+type ListUsableActivityMinutesRow struct {
+	SampledAt pgtype.Timestamptz `json:"sampled_at"`
+	RawRecord []byte             `json:"raw_record"`
+	OffWrist  pgtype.Bool        `json:"off_wrist"`
+}
+
+func (q *Queries) ListUsableActivityMinutes(ctx context.Context, arg ListUsableActivityMinutesParams) ([]ListUsableActivityMinutesRow, error) {
+	rows, err := q.db.Query(ctx, listUsableActivityMinutes, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUsableActivityMinutesRow{}
+	for rows.Next() {
+		var i ListUsableActivityMinutesRow
+		if err := rows.Scan(&i.SampledAt, &i.RawRecord, &i.OffWrist); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertActivityMinutes = `-- name: UpsertActivityMinutes :exec
 INSERT INTO activity_minutes (sampled_at, raw_record, out_of_range, session_id, observed_at)
 SELECT v.sampled_at, v.raw_record, v.out_of_range, $1::text, $2::timestamptz

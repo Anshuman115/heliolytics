@@ -10,6 +10,21 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// ListWearMinutes returns usable minutes in [from, to), oldest first.
+func (s *Store) ListWearMinutes(ctx context.Context, from, to time.Time) ([]health.WearMinute, error) {
+	rows, err := s.q.ListUsableActivityMinutes(ctx, db.ListUsableActivityMinutesParams{
+		FromAt: tsAt(from), ToAt: tsAt(to),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]health.WearMinute, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, health.WearMinute{At: r.SampledAt.Time, Raw: r.RawRecord[0], OffWrist: r.OffWrist.Bool})
+	}
+	return out, nil
+}
+
 type activityRange struct {
 	from, to time.Time
 }

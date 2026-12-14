@@ -112,6 +112,14 @@ type ActivityMinute struct {
 	OffWrist   bool
 }
 
+// WearMinute is one usable activity minute: not blank and not flagged.
+// Raw is the first wire byte; its low nibble is the wear mode.
+type WearMinute struct {
+	At       time.Time
+	Raw      byte
+	OffWrist bool
+}
+
 type StepSample struct {
 	At         time.Time
 	Steps      int
