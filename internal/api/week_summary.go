@@ -140,7 +140,7 @@ func (h *metricsHandler) buildWeekSummary(ctx context.Context, weekStart time.Ti
 			workouts := workoutsByDay[key]
 			item.Workouts = &workouts
 			if mainSleep, ok := mainSleeps[formatDay(day.AddDate(0, 0, 1))]; ok {
-				onset := mainSleep.Row.StartedAt.In(health.IST).Format("15:04")
+				onset := clockIST(mainSleep.Row.StartedAt)
 				item.AsleepAfter = &onset
 			}
 		}
@@ -244,21 +244,6 @@ func maxHRForDay(day time.Time, profile store.Profile) *float64 {
 		}
 	}
 	return nil
-}
-
-func mainSleepByDay(rows []store.SleepMetric) map[string]store.SleepMetric {
-	out := make(map[string]store.SleepMetric)
-	for _, row := range rows {
-		if row.Row.IsNap {
-			continue
-		}
-		prev, ok := out[row.DayKey]
-		if !ok || row.Row.TotalMins > prev.Row.TotalMins ||
-			(row.Row.TotalMins == prev.Row.TotalMins && row.Row.StartedAt.Before(prev.Row.StartedAt)) {
-			out[row.DayKey] = row
-		}
-	}
-	return out
 }
 
 func lastWeekTotals(weekStart time.Time, daysByKey map[string]store.DayMetric,

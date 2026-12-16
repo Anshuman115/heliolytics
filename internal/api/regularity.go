@@ -1,7 +1,6 @@
 package api
 
 import (
-	"fmt"
 	"net/http"
 	"time"
 
@@ -68,19 +67,9 @@ func (h *metricsHandler) regularity(w http.ResponseWriter, r *http.Request) {
 	}
 
 	mainByDay := make(map[string]health.SleepRow)
-	for _, metric := range sleeps {
-		if metric.Row.IsNap {
-			continue
-		}
-		rowDay := health.DayOf(metric.Row.DayKey)
-		if !rowDay.Before(today) {
-			continue
-		}
-		key := formatDay(rowDay)
-		existing, ok := mainByDay[key]
-		if !ok || metric.Row.TotalMins > existing.TotalMins ||
-			(metric.Row.TotalMins == existing.TotalMins && metric.Row.StartedAt.Before(existing.StartedAt)) {
-			mainByDay[key] = metric.Row
+	for key, main := range mainSleepByDay(sleeps) {
+		if health.DayOf(main.Row.DayKey).Before(today) {
+			mainByDay[key] = main.Row
 		}
 	}
 
@@ -212,18 +201,4 @@ func markRegularityAsleep(states map[string][]health.RegularityState, start, end
 			arr[minute] = health.RegularityAsleep
 		}
 	}
-}
-
-func clockIST(at time.Time) string {
-	local := at.In(health.IST)
-	return fmt.Sprintf("%02d:%02d", local.Hour(), local.Minute())
-}
-
-func clockMinute(at time.Time) int {
-	local := at.In(health.IST)
-	return local.Hour()*60 + local.Minute()
-}
-
-func formatClock(minute int) string {
-	return fmt.Sprintf("%02d:%02d", minute/60, minute%60)
 }

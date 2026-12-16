@@ -35,7 +35,7 @@ var schemaRelations = []string{
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
 	"pai_scores", "pai_records", "workout_recovery_hr", "daily_metrics", "coverage", "transfer_cursors", "profile", "auth_nonces",
 	"daily_resting_hr", "daily_max_hr",
-	"canonical_day_keys", "heart_rate_minute_mean", "goals", "check_ins", "notes", "sleep_edits",
+	"canonical_day_keys", "heart_rate_minute_mean", "goals", "check_ins", "notes", "sleep_edits", "sleep_plan",
 	"strap_auth_info", "strap_connection_size",
 	"battery_readings", "battery_module_info", "live_activity_snapshots",
 }

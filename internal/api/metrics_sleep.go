@@ -80,6 +80,22 @@ func mainSleepMetric(metrics []store.SleepMetric) *store.SleepMetric {
 	return main
 }
 
+// mainSleepByDay maps each sleep day to its main sleep; days with only naps
+// are absent.
+func mainSleepByDay(metrics []store.SleepMetric) map[string]*store.SleepMetric {
+	byDay := make(map[string][]store.SleepMetric)
+	for _, metric := range metrics {
+		byDay[metric.DayKey] = append(byDay[metric.DayKey], metric)
+	}
+	out := make(map[string]*store.SleepMetric, len(byDay))
+	for day, group := range byDay {
+		if main := mainSleepMetric(group); main != nil {
+			out[day] = main
+		}
+	}
+	return out
+}
+
 func groupSleepDay(dayKey string, metrics []store.SleepMetric) sleepDay {
 	naps := make([]store.SleepMetric, 0, len(metrics))
 	for _, metric := range metrics {

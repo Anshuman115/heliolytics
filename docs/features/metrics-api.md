@@ -37,6 +37,9 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/check-ins` | signed | none | One IST day's check-in answer |
 | `PUT /api/check-ins/{date}` | `phone` only | none | 204 with an empty body |
 | `GET /api/notes` | signed | none | One IST day's note lines by slot |
+| `GET /api/sleep-plan` | signed | none | The sleep plan computed from goals, profile and stored wake times |
+| `PUT /api/sleep-plan` | `phone` only | none | 200 with the stored `sleep-plan` |
+| `GET /api/morning-summary` | signed | none | One night ending on `date` against its plan |
 | `GET /api/wear-segments` | signed | 31 days | One IST day, or `days` oldest first, of wear segments |
 | `GET /api/regularity` | signed | none | Sleep regularity index, seven nights, usual times and thirty-night strip |
 | `POST /api/ingest` | `phone` only | none | The per-type ingest result |
@@ -136,6 +139,14 @@ When `perHour` is null, `reason` is the first match: `no_night` (no unflagged ni
 
 `GET /api/notes?date=YYYY-MM-DD` serves one IST day, today when `date` is absent, and validates `date` like check-ins. It returns `dayKey` and `notes`, an object keyed by slot with the text line. A day without notes returns `notes` as `{}`. There is no write route; rows come from import and are copied by rebuild.
 
+## Sleep plan and morning summary
+
+`GET /api/sleep-plan` returns every key: `sleepNeedMin`, `targetMin`, `targetSource`, `wakeWeekday`, `wakeWeekend`, `daysMask`, `windDownLeadMin`, `bedtime`, `nightsWorn`, `nights` and `updatedAt`. Without a stored plan every field is null. `sleepNeedMin` is the profile sleep need (explicit or from the age guideline when the profile has a birth date). `targetMin` is the goals sleep target with `targetSource` `goal`, else the profile need with `need`; both are null when neither is known. `bedtime` is `wakeWeekday` minus `targetMin` on the 24-hour clock. `nights` lists the finished nights of the last seven IST days, newest last, each `{dayKey,result}` with `result` `hit` within 15 minutes of the planned bedtime, `near` within 45 and `miss` otherwise. `nightsWorn` is `{n,of}`: main-sleep nights in the last 14 IST days over the 14 nights that settle the plan. `updatedAt` is the stored instant in RFC 3339 UTC.
+
+`PUT /api/sleep-plan` accepts a strict JSON object with `wakeWeekday` and `wakeWeekend` as local `HH:MM` clock times, `daysMask` as seven Monday-first `0`/`1` flags, and an optional integer `windDownLeadMin` from 0 to 1440. An omitted lead keeps the stored one. Malformed JSON, missing, extra or wrong-type keys get 400 `invalid_body`. An invalid time, mask or lead gets 422 `invalid_sleep_plan` and changes nothing. Success returns 200 with the full `sleep-plan`.
+
+`GET /api/morning-summary?date=YYYY-MM-DD` serves the night ending on `date`, today when `date` is absent; a repeated or malformed `date` gets 400 `invalid_date`. `plan` carries the applicable wake time and lights-out time for that date's day type and requirement bit, `sleepNeedMin` the profile need; a day the plan does not run has no bed or wake. A weekend date uses `wakeWeekend`. `actual` carries the served main sleep's IST wall-clock `bed` and `wake` and `asleepMin`, or null fields without one. `deltas.bedMin` and `deltas.wakeMin` are actual minus plan in minutes, using the shortest signed difference across midnight. `streak` counts consecutive hit nights ending on `date`. `alarm` is always null.
+
 ## Battery history
 
 `GET /api/battery-history?from=YYYY-MM-DD&to=YYYY-MM-DD` reads the strap battery module history, not `sync_sessions.battery_pct`. The range is inclusive IST dates with the same 30-day default and 366-day cap as `/api/activities`. `points` is oldest first, ties broken by session ID then entry index, each with `at` (RFC3339 UTC), `level`, `chargeState`, `batteryLifeMin` and `chargeTimeMin`; absent optionals are null. Flagged readings are excluded.
@@ -225,7 +236,7 @@ Each request passes these layers in order: the access log, the request timeout, 
 3. It checks the MAC.
 4. It checks the permission.
 5. It applies the kid rate limit.
-6. On `PUT /api/profile`, `PUT /api/goals`, `PUT /api/check-ins/{date}`, `PATCH /api/sleep/{id}` and `POST /api/ingest` only, it takes a body slot, reads the bounded body and checks its hash.
+6. On `PUT /api/profile`, `PUT /api/goals`, `PUT /api/check-ins/{date}`, `PUT /api/sleep-plan`, `PATCH /api/sleep/{id}` and `POST /api/ingest` only, it takes a body slot, reads the bounded body and checks its hash.
 7. It runs the route preparation.
 8. It consumes the nonce.
 

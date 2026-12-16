@@ -496,6 +496,14 @@ CREATE TABLE check_ins (
   score       SMALLINT NOT NULL CHECK (score BETWEEN 1 AND 5),
   answered_at TIMESTAMPTZ NOT NULL
 );
+CREATE TABLE sleep_plan (
+  singleton          BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
+  wake_weekday       TEXT NOT NULL CHECK (wake_weekday ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+  wake_weekend       TEXT NOT NULL CHECK (wake_weekend ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+  days_mask          TEXT NOT NULL CHECK (days_mask ~ '^[01]{7}$'),
+  wind_down_lead_min INT CHECK (wind_down_lead_min BETWEEN 0 AND 1440),
+  updated_at         TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
 
 CREATE TABLE notes (
   day_key DATE NOT NULL,
@@ -625,7 +633,7 @@ BEGIN
     sleep_oxygen_nights, sleep_oxygen_events,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
     pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces,
-    goals, check_ins, notes, sleep_edits
+    goals, check_ins, notes, sleep_edits, sleep_plan
     TO heliolytics_app;
 
   GRANT SELECT, INSERT ON

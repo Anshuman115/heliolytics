@@ -210,6 +210,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	goals := &goalsHandler{st: st, now: now}
 	checkIns := &checkInsHandler{st: st, now: now}
 	notes := &notesHandler{st: st, now: now}
+	sleepPlan := &sleepPlanHandler{st: st, now: now}
 	stepsDay := &stepsHandler{st: st, now: now}
 	yourNormal := &yourNormalHandler{st: st, now: now}
 	version := &versionHandler{commit: optionalString(cfg.Commit), builtAt: optionalString(cfg.BuiltAt)}
@@ -272,6 +273,13 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		},
 		"/api/notes": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(notes.get)},
+		},
+		"/api/sleep-plan": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(sleepPlan.get)},
+			http.MethodPut: {protected: true, maxBody: maxSleepPlanBody, prepare: prepareSleepPlan, handler: http.HandlerFunc(sleepPlan.put)},
+		},
+		"/api/morning-summary": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(sleepPlan.morningSummary)},
 		},
 		"/api/wear-segments": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.wearSegments)},

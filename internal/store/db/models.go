@@ -344,6 +344,15 @@ type SleepOxygenNight struct {
 	FlagKey     string             `json:"flag_key"`
 }
 
+type SleepPlan struct {
+	Singleton       bool               `json:"singleton"`
+	WakeWeekday     string             `json:"wake_weekday"`
+	WakeWeekend     string             `json:"wake_weekend"`
+	DaysMask        string             `json:"days_mask"`
+	WindDownLeadMin pgtype.Int4        `json:"wind_down_lead_min"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
 type SleepSession struct {
 	StartedAt       pgtype.Timestamptz `json:"started_at"`
 	EndedAt         pgtype.Timestamptz `json:"ended_at"`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"math"
 	"net/http"
@@ -160,4 +161,18 @@ func normalizeCompact(day *store.CompactDay) {
 	if day.Values == nil {
 		day.Values = []float64{}
 	}
+}
+
+func clockMinute(at time.Time) int {
+	local := at.In(health.IST)
+	return local.Hour()*60 + local.Minute()
+}
+
+func clockIST(at time.Time) string { return formatClock(clockMinute(at)) }
+
+// formatClock renders minutes as HH:MM, wrapping into one day.
+func formatClock(minutes int) string {
+	const day = 24 * 60
+	minutes = (minutes%day + day) % day
+	return fmt.Sprintf("%02d:%02d", minutes/60, minutes%60)
 }

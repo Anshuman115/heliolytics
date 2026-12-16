@@ -82,6 +82,10 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 		if err != nil {
 			return err
 		}
+		sleepPlan, err := src.GetSleepPlan(ctx)
+		if err != nil {
+			return err
+		}
 		return target.WithTx(ctx, func(dst *store.Tx) error {
 			fresh, err := dst.IsFreshTarget(ctx)
 			if err != nil {
@@ -110,6 +114,11 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 			}
 			for _, edit := range sleepEdits {
 				if err := dst.PutSleepEditRow(ctx, edit); err != nil {
+					return err
+				}
+			}
+			if sleepPlan != nil {
+				if err := dst.PutSleepPlan(ctx, *sleepPlan); err != nil {
 					return err
 				}
 			}
