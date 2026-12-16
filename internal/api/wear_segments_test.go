@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -204,5 +205,29 @@ func TestWearSegmentsWrongMethod(t *testing.T) {
 	}
 	if allow := recorder.Header().Get("Allow"); allow != http.MethodGet {
 		t.Fatalf("allow = %q", allow)
+	}
+}
+
+func TestWearSegmentsStoreFailureWritesOneResponse(t *testing.T) {
+	keys := testKeys()
+	handler := newMux(offlineStore(t), testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	for _, target := range []string{
+		"/api/wear-segments?date=2026-12-06",
+		"/api/wear-segments?from=2026-12-04&to=2026-12-06",
+	} {
+		t.Run(target, func(t *testing.T) {
+			recorder := getWear(t, handler, keys, "web", target)
+			if recorder.Code != http.StatusInternalServerError {
+				t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
+			}
+			dec := json.NewDecoder(recorder.Body)
+			var first map[string]any
+			if err := dec.Decode(&first); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if dec.More() {
+				t.Fatalf("trailing data after the error object: %s", recorder.Body.String())
+			}
+		})
 	}
 }

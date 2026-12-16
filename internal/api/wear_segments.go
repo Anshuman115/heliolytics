@@ -27,7 +27,7 @@ type wearDaysResponse struct {
 	Days []wearDay `json:"days"`
 }
 
-// get serves one day with date, or the inclusive range from and to as days
+// wearSegments serves one day with date, or the inclusive range from and to as days
 // oldest first. Without any bound it reads today, like the steps route.
 func (h *metricsHandler) wearSegments(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
@@ -41,9 +41,9 @@ func (h *metricsHandler) wearSegments(w http.ResponseWriter, r *http.Request) {
 			middleware.WriteError(w, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate))
 			return
 		}
-		days, failure := h.wearDays(w, r, day, day)
-		if failure != nil {
-			middleware.WriteError(w, failure)
+		days, err := h.wearDays(r, day, day)
+		if err != nil {
+			writeStoreFailure(w, "wear-segments", err, "")
 			return
 		}
 		writeJSON(w, http.StatusOK, days[0])
@@ -56,21 +56,20 @@ func (h *metricsHandler) wearSegments(w http.ResponseWriter, r *http.Request) {
 	}
 	start, _ := health.ParseDay(from)
 	last, _ := health.ParseDay(to)
-	days, failure := h.wearDays(w, r, start, last)
-	if failure != nil {
-		middleware.WriteError(w, failure)
+	days, err := h.wearDays(r, start, last)
+	if err != nil {
+		writeStoreFailure(w, "wear-segments", err, "")
 		return
 	}
 	writeJSON(w, http.StatusOK, wearDaysResponse{Days: days})
 }
 
-// days derives each IST day of [from, to], oldest first. One read covers the
+// wearDays derives each IST day of [from, to], oldest first. One read covers the
 // whole range; a day without usable minutes is still returned.
-func (h *metricsHandler) wearDays(w http.ResponseWriter, r *http.Request, from, to time.Time) ([]wearDay, *middleware.Error) {
+func (h *metricsHandler) wearDays(r *http.Request, from, to time.Time) ([]wearDay, error) {
 	minutes, err := h.st.ListWearMinutes(r.Context(), from, to.AddDate(0, 0, 1))
 	if err != nil {
-		writeStoreFailure(w, "wear-segments", err, "")
-		return nil, middleware.Fail(http.StatusInternalServerError, middleware.CodeInternal)
+		return nil, err
 	}
 	byDay := make(map[string][]health.WearMinute)
 	for _, minute := range minutes {
