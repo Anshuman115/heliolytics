@@ -60,9 +60,23 @@ func validateObservedAt(observedAt time.Time, table string) error {
 	return nil
 }
 
-func validateInstant(at time.Time, table string) error {
+func validateInstant(at time.Time, table, field string) error {
 	if at.IsZero() {
-		return invalidRow(table, "sampled_at required")
+		return invalidRow(table, "%s required", field)
+	}
+	return nil
+}
+
+// validateInterval requires two set instants with end after start.
+func validateInterval(start, end time.Time, table string) error {
+	if err := validateInstant(start, table, "started_at"); err != nil {
+		return err
+	}
+	if err := validateInstant(end, table, "ended_at"); err != nil {
+		return err
+	}
+	if !end.After(start) {
+		return invalidRow(table, "ended_at must be after started_at")
 	}
 	return nil
 }

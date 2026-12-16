@@ -61,21 +61,12 @@ func (t *Tx) WriteUpload(ctx context.Context, u Upload) (Mutation, error) {
 func (t *Tx) writeObservations(ctx context.Context, sessionID string, observedAt time.Time,
 	o health.Observations, retry bool, b *mutationBuilder) error {
 	q := t.q
-	var wearSpan []time.Time
-	writeWear := func() error {
-		span, ok := activityBounds(o.ActivityMinutes)
-		if !ok {
-			return writeActivityMinutes(ctx, q, o.ActivityMinutes, sessionID, observedAt)
-		}
-		changed, err := t.WearChangedMinutes(ctx, o.ActivityMinutes, span.from, span.to)
-		if err != nil {
+	var wearChanged []time.Time
+	writeWear := func() (err error) {
+		if wearChanged, err = t.WearChangedMinutes(ctx, o.ActivityMinutes); err != nil {
 			return err
 		}
-		if err := writeActivityMinutes(ctx, q, o.ActivityMinutes, sessionID, observedAt); err != nil {
-			return err
-		}
-		wearSpan = changed
-		return nil
+		return writeActivityMinutes(ctx, q, o.ActivityMinutes, sessionID, observedAt)
 	}
 	writes := []func() error{
 		func() error { return writeSamples(ctx, q, heartRateTable, o.HeartRate, sessionID, observedAt, b) },
@@ -100,7 +91,7 @@ func (t *Tx) writeObservations(ctx context.Context, sessionID string, observedAt
 			return err
 		}
 	}
-	for _, at := range wearSpan {
+	for _, at := range wearChanged {
 		b.addPoint(at)
 	}
 	return nil

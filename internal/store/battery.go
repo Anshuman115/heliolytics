@@ -12,15 +12,11 @@ import (
 func (t *Tx) writeBattery(ctx context.Context, meta SessionMeta, readings []health.BatteryReading, modules []health.BatteryModuleInfo) error {
 	observedAt := tsAt(meta.EndedAt)
 	for _, row := range readings {
-		var life pgtype.Int8
-		if row.BatteryLifeMin != nil {
-			life = pgtype.Int8{Int64: *row.BatteryLifeMin, Valid: true}
-		}
 		if err := t.q.InsertBatteryReading(ctx, db.InsertBatteryReadingParams{
 			SessionID: meta.ID, EntryIndex: int32(row.EntryIndex), ReceivedAt: tsAt(row.ReceivedAt),
 			Source: row.Source, Flags: int16(row.Flags), Level: int16(row.Level), ChargeState: int2Ptr(row.ChargeState),
 			LastFullChargeAt: batteryTimestamp(row.LastFullChargeAt), LastChargeAt: batteryTimestamp(row.LastChargeAt),
-			LastChargeLevel: int2Ptr(row.LastChargeLevel), BatteryLifeMin: life, ChargeTimeMin: int4Ptr(row.ChargeTimeMin),
+			LastChargeLevel: int2Ptr(row.LastChargeLevel), BatteryLifeMin: int8Ptr(row.BatteryLifeMin), ChargeTimeMin: int4Ptr(row.ChargeTimeMin),
 			Raw: row.Raw, ObservedAt: observedAt,
 		}); err != nil {
 			return err
@@ -98,10 +94,7 @@ func (s *Store) BatteryHistory(ctx context.Context, from, to string) (BatteryHis
 		}
 		point := BatteryPoint{
 			At: at, Level: int(row.Level), ChargeState: int2Val(row.ChargeState),
-			ChargeTimeMin: int4Val(row.ChargeTimeMin),
-		}
-		if row.BatteryLifeMin.Valid {
-			point.BatteryLifeMin = new(row.BatteryLifeMin.Int64)
+			ChargeTimeMin: int4Val(row.ChargeTimeMin), BatteryLifeMin: int8Val(row.BatteryLifeMin),
 		}
 		if last, ok := lastPoint(history.Points); ok && *last.ChargeState == 0 && batteryStateOf(row, 0) &&
 			last.Level >= point.Level && at.After(last.At) {

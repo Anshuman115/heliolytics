@@ -2,14 +2,12 @@
 -- on_wrist is written false for new keys and never changed here; the wear
 -- refresh has its own maintenance statement.
 INSERT INTO temperature_samples (sampled_at, celsius, on_wrist, session_id, observed_at, out_of_range)
-SELECT v.sampled_at, v.celsius, false, v.session_id, v.observed_at, v.out_of_range
+SELECT v.sampled_at, v.celsius, false, sqlc.arg(session_id)::text, sqlc.arg(observed_at)::timestamptz, v.out_of_range
 FROM ROWS FROM (
   unnest(sqlc.arg(sampled_at)::timestamptz[]),
   unnest(sqlc.arg(celsius)::numeric[]),
-  unnest(sqlc.arg(session_id)::text[]),
-  unnest(sqlc.arg(observed_at)::timestamptz[]),
   unnest(sqlc.arg(out_of_range)::boolean[])
-) AS v(sampled_at, celsius, session_id, observed_at, out_of_range)
+) AS v(sampled_at, celsius, out_of_range)
 ON CONFLICT (sampled_at, flag_key) DO UPDATE SET
   celsius = EXCLUDED.celsius,
   session_id = EXCLUDED.session_id,
@@ -81,11 +79,6 @@ WHERE NOT blank
   AND NOT out_of_range
   AND sampled_at >= sqlc.arg(from_at) AND sampled_at < sqlc.arg(to_at)
 ORDER BY sampled_at ASC;
-
--- name: TemperatureDayBounds :many
-(SELECT day_key FROM temperature_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
-UNION ALL
-(SELECT day_key FROM temperature_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1);
 
 -- name: ListTemperatureSamplesByKeys :many
 SELECT sampled_at, (celsius * 100)::int AS centi_c, session_id, observed_at, out_of_range

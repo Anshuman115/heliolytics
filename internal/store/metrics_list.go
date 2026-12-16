@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
+	"github.com/Anshuman115/heliolytics/internal/readiness"
 	"github.com/Anshuman115/heliolytics/internal/store/db"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type DayMetric struct {
@@ -63,6 +65,10 @@ type CompactDay struct {
 	Values    []float64 `json:"values"`
 }
 
+func compactDay(day pgtype.Date, start pgtype.Timestamptz, offsets []int32, values []float64) CompactDay {
+	return CompactDay{DayKey: dayKeyOf(day), StartTime: start.Time, Offsets: offsets, Values: values}
+}
+
 func (s *Store) ListDays(ctx context.Context, from, to string) ([]DayMetric, error) {
 	fromDay, toDay, err := dayBounds(from, to)
 	if err != nil {
@@ -83,13 +89,13 @@ func (s *Store) ListDays(ctx context.Context, from, to string) ([]DayMetric, err
 }
 
 func dayMetricFromRow(r db.DailyMetric) DayMetric {
-	readiness := int2Val(r.Readiness)
+	score := int2Val(r.Readiness)
 	components := json.RawMessage(nil)
 	if len(r.ReadinessComponents) > 0 {
 		components = json.RawMessage(r.ReadinessComponents)
 	}
 	return DayMetric{
-		DayKey:              r.DayKey.Time.Format(health.DateLayout),
+		DayKey:              dayKeyOf(r.DayKey),
 		Steps:               int4Val(r.Steps),
 		AvgHr:               float4Val(r.AvgHr),
 		RestingHr:           float4Val(r.RestingHr),
@@ -117,9 +123,9 @@ func dayMetricFromRow(r db.DailyMetric) DayMetric {
 		WorkoutCalories:     int4Val(r.WorkoutCalories),
 		TrainingLoad:        float4Val(r.Trimp),
 		PaiScore:            int2Val(r.PaiScore),
-		Readiness:           readiness,
+		Readiness:           score,
 		ReadinessStatus:     readinessStatus(components),
-		ReadinessBand:       readinessBand(readiness),
+		ReadinessBand:       readinessBand(score),
 		ReadinessComponents: components,
 		UpdatedAt:           r.UpdatedAt.Time,
 	}
@@ -142,14 +148,7 @@ func readinessBand(score *int) *string {
 	if score == nil {
 		return nil
 	}
-	band := "low"
-	switch {
-	case *score >= 67:
-		band = "good"
-	case *score >= 34:
-		band = "fair"
-	}
-	return &band
+	return new(readiness.Band(*score))
 }
 
 func (s *Store) ListSleep(ctx context.Context, from, to string) ([]SleepMetric, error) {
@@ -166,12 +165,11 @@ func (s *Store) ListSleep(ctx context.Context, from, to string) ([]SleepMetric, 
 	}
 	out := make([]SleepMetric, 0, len(rows))
 	for _, r := range rows {
-		row, err := sleepRowOf(r.StartedAt.Time, r.EndedAt.Time, r.DayKey, r.IsNap, r.Score,
-			r.TotalMins, r.DeepMins, r.RemMins, r.LightMins, r.WakeMins, r.Stages, r.StagesTruncated)
+		row, err := sleepRowOf(r.SleepSession)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, SleepMetric{DayKey: dateOf(r.DayKey).Format(health.DateLayout), Row: row})
+		out = append(out, SleepMetric{DayKey: dayKeyOf(r.SleepSession.DayKey), Row: row})
 	}
 	return out, nil
 }

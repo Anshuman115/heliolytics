@@ -13,15 +13,11 @@ import (
 )
 
 func dayRange(from, to string) (time.Time, time.Time, error) {
-	fromDay, err := health.ParseDay(from)
+	fromDay, toDay, err := dayBounds(from, to)
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}
-	toDay, err := health.ParseDay(to)
-	if err != nil {
-		return time.Time{}, time.Time{}, err
-	}
-	return fromDay, toDay.AddDate(0, 0, 1), nil
+	return fromDay, nextDay(toDay), nil
 }
 
 func nextDay(t time.Time) time.Time { return t.AddDate(0, 0, 1) }
@@ -31,6 +27,15 @@ func pgDate(t time.Time) pgtype.Date { return pgtype.Date{Time: t, Valid: true} 
 func dateOf(d pgtype.Date) time.Time {
 	return health.Day(d.Time.Year(), d.Time.Month(), d.Time.Day())
 }
+
+func dateVal(d pgtype.Date) *time.Time {
+	if !d.Valid {
+		return nil
+	}
+	return new(dateOf(d))
+}
+
+func dayKeyOf(d pgtype.Date) string { return dateOf(d).Format(health.DateLayout) }
 
 func pgDates(days []time.Time) []pgtype.Date {
 	out := make([]pgtype.Date, len(days))
@@ -63,7 +68,7 @@ func tsTime(v pgtype.Timestamptz) *time.Time {
 	return &t
 }
 
-func int2Ptr(v *int) pgtype.Int2 {
+func int2Ptr[T ~int | ~uint8](v *T) pgtype.Int2 {
 	if v == nil {
 		return pgtype.Int2{}
 	}
@@ -75,6 +80,20 @@ func int2Val(v pgtype.Int2) *int {
 		return nil
 	}
 	return new(int(v.Int16))
+}
+
+func int8Ptr(v *int64) pgtype.Int8 {
+	if v == nil {
+		return pgtype.Int8{}
+	}
+	return pgtype.Int8{Int64: *v, Valid: true}
+}
+
+func int8Val(v pgtype.Int8) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	return new(v.Int64)
 }
 
 func int4Ptr(v *int) pgtype.Int4 {

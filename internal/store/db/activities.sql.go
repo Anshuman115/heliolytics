@@ -11,32 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const activityDayBounds = `-- name: ActivityDayBounds :many
-(SELECT day_key FROM activities ORDER BY day_key ASC LIMIT 1)
-UNION ALL
-(SELECT day_key FROM activities ORDER BY day_key DESC LIMIT 1)
-`
-
-func (q *Queries) ActivityDayBounds(ctx context.Context) ([]pgtype.Date, error) {
-	rows, err := q.db.Query(ctx, activityDayBounds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []pgtype.Date{}
-	for rows.Next() {
-		var day_key pgtype.Date
-		if err := rows.Scan(&day_key); err != nil {
-			return nil, err
-		}
-		items = append(items, day_key)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const deleteAutoActivities = `-- name: DeleteAutoActivities :exec
 DELETE FROM activities
 WHERE kind = 'auto'
@@ -132,8 +106,7 @@ func (q *Queries) InsertAutoActivities(ctx context.Context, arg InsertAutoActivi
 }
 
 const listActivitiesRange = `-- name: ListActivitiesRange :many
-SELECT started_at, kind, ended_at, sport_type, sport_name, calories, avg_hr,
-       max_hr, min_hr, steps, has_detail
+SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
 FROM activities
 WHERE day_key >= $1 AND day_key <= $2
 ORDER BY started_at ASC, kind COLLATE "C" ASC
@@ -145,17 +118,7 @@ type ListActivitiesRangeParams struct {
 }
 
 type ListActivitiesRangeRow struct {
-	StartedAt pgtype.Timestamptz `json:"started_at"`
-	Kind      string             `json:"kind"`
-	EndedAt   pgtype.Timestamptz `json:"ended_at"`
-	SportType int16              `json:"sport_type"`
-	SportName string             `json:"sport_name"`
-	Calories  pgtype.Int2        `json:"calories"`
-	AvgHr     pgtype.Int2        `json:"avg_hr"`
-	MaxHr     pgtype.Int2        `json:"max_hr"`
-	MinHr     pgtype.Int2        `json:"min_hr"`
-	Steps     pgtype.Int4        `json:"steps"`
-	HasDetail bool               `json:"has_detail"`
+	Activity Activity `json:"activity"`
 }
 
 func (q *Queries) ListActivitiesRange(ctx context.Context, arg ListActivitiesRangeParams) ([]ListActivitiesRangeRow, error) {
@@ -168,17 +131,20 @@ func (q *Queries) ListActivitiesRange(ctx context.Context, arg ListActivitiesRan
 	for rows.Next() {
 		var i ListActivitiesRangeRow
 		if err := rows.Scan(
-			&i.StartedAt,
-			&i.Kind,
-			&i.EndedAt,
-			&i.SportType,
-			&i.SportName,
-			&i.Calories,
-			&i.AvgHr,
-			&i.MaxHr,
-			&i.MinHr,
-			&i.Steps,
-			&i.HasDetail,
+			&i.Activity.StartedAt,
+			&i.Activity.Kind,
+			&i.Activity.EndedAt,
+			&i.Activity.SportType,
+			&i.Activity.SportName,
+			&i.Activity.Calories,
+			&i.Activity.AvgHr,
+			&i.Activity.MaxHr,
+			&i.Activity.MinHr,
+			&i.Activity.Steps,
+			&i.Activity.HasDetail,
+			&i.Activity.ObservedAt,
+			&i.Activity.SessionID,
+			&i.Activity.DayKey,
 		); err != nil {
 			return nil, err
 		}
@@ -191,8 +157,7 @@ func (q *Queries) ListActivitiesRange(ctx context.Context, arg ListActivitiesRan
 }
 
 const listAutoActivities = `-- name: ListAutoActivities :many
-SELECT started_at, ended_at, sport_type, sport_name, calories, avg_hr, max_hr,
-       min_hr, steps, has_detail
+SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
 FROM activities
 WHERE kind = 'auto'
   AND started_at < $1 AND ended_at > $2
@@ -205,16 +170,7 @@ type ListAutoActivitiesParams struct {
 }
 
 type ListAutoActivitiesRow struct {
-	StartedAt pgtype.Timestamptz `json:"started_at"`
-	EndedAt   pgtype.Timestamptz `json:"ended_at"`
-	SportType int16              `json:"sport_type"`
-	SportName string             `json:"sport_name"`
-	Calories  pgtype.Int2        `json:"calories"`
-	AvgHr     pgtype.Int2        `json:"avg_hr"`
-	MaxHr     pgtype.Int2        `json:"max_hr"`
-	MinHr     pgtype.Int2        `json:"min_hr"`
-	Steps     pgtype.Int4        `json:"steps"`
-	HasDetail bool               `json:"has_detail"`
+	Activity Activity `json:"activity"`
 }
 
 func (q *Queries) ListAutoActivities(ctx context.Context, arg ListAutoActivitiesParams) ([]ListAutoActivitiesRow, error) {
@@ -227,16 +183,20 @@ func (q *Queries) ListAutoActivities(ctx context.Context, arg ListAutoActivities
 	for rows.Next() {
 		var i ListAutoActivitiesRow
 		if err := rows.Scan(
-			&i.StartedAt,
-			&i.EndedAt,
-			&i.SportType,
-			&i.SportName,
-			&i.Calories,
-			&i.AvgHr,
-			&i.MaxHr,
-			&i.MinHr,
-			&i.Steps,
-			&i.HasDetail,
+			&i.Activity.StartedAt,
+			&i.Activity.Kind,
+			&i.Activity.EndedAt,
+			&i.Activity.SportType,
+			&i.Activity.SportName,
+			&i.Activity.Calories,
+			&i.Activity.AvgHr,
+			&i.Activity.MaxHr,
+			&i.Activity.MinHr,
+			&i.Activity.Steps,
+			&i.Activity.HasDetail,
+			&i.Activity.ObservedAt,
+			&i.Activity.SessionID,
+			&i.Activity.DayKey,
 		); err != nil {
 			return nil, err
 		}
@@ -287,8 +247,7 @@ func (q *Queries) ListWorkoutIntervalsRange(ctx context.Context, arg ListWorkout
 }
 
 const listWorkoutSessionsOverlapping = `-- name: ListWorkoutSessionsOverlapping :many
-SELECT started_at, ended_at, sport_type, sport_name, calories, avg_hr, max_hr,
-       min_hr, steps, has_detail, observed_at, session_id
+SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
 FROM activities
 WHERE kind = 'workout'
   AND started_at < $1 AND ended_at > $2
@@ -301,18 +260,7 @@ type ListWorkoutSessionsOverlappingParams struct {
 }
 
 type ListWorkoutSessionsOverlappingRow struct {
-	StartedAt  pgtype.Timestamptz `json:"started_at"`
-	EndedAt    pgtype.Timestamptz `json:"ended_at"`
-	SportType  int16              `json:"sport_type"`
-	SportName  string             `json:"sport_name"`
-	Calories   pgtype.Int2        `json:"calories"`
-	AvgHr      pgtype.Int2        `json:"avg_hr"`
-	MaxHr      pgtype.Int2        `json:"max_hr"`
-	MinHr      pgtype.Int2        `json:"min_hr"`
-	Steps      pgtype.Int4        `json:"steps"`
-	HasDetail  bool               `json:"has_detail"`
-	ObservedAt pgtype.Timestamptz `json:"observed_at"`
-	SessionID  string             `json:"session_id"`
+	Activity Activity `json:"activity"`
 }
 
 func (q *Queries) ListWorkoutSessionsOverlapping(ctx context.Context, arg ListWorkoutSessionsOverlappingParams) ([]ListWorkoutSessionsOverlappingRow, error) {
@@ -325,18 +273,20 @@ func (q *Queries) ListWorkoutSessionsOverlapping(ctx context.Context, arg ListWo
 	for rows.Next() {
 		var i ListWorkoutSessionsOverlappingRow
 		if err := rows.Scan(
-			&i.StartedAt,
-			&i.EndedAt,
-			&i.SportType,
-			&i.SportName,
-			&i.Calories,
-			&i.AvgHr,
-			&i.MaxHr,
-			&i.MinHr,
-			&i.Steps,
-			&i.HasDetail,
-			&i.ObservedAt,
-			&i.SessionID,
+			&i.Activity.StartedAt,
+			&i.Activity.Kind,
+			&i.Activity.EndedAt,
+			&i.Activity.SportType,
+			&i.Activity.SportName,
+			&i.Activity.Calories,
+			&i.Activity.AvgHr,
+			&i.Activity.MaxHr,
+			&i.Activity.MinHr,
+			&i.Activity.Steps,
+			&i.Activity.HasDetail,
+			&i.Activity.ObservedAt,
+			&i.Activity.SessionID,
+			&i.Activity.DayKey,
 		); err != nil {
 			return nil, err
 		}

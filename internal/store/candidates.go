@@ -28,7 +28,6 @@ type candidateTable[R any] struct {
 	bySession func(context.Context, *db.Queries, string) ([]R, error)
 	insert    func(context.Context, *db.Queries, []R, string, time.Time) error
 	observed  func(context.Context, *db.Queries, time.Time, time.Time) ([]candidate[R], error)
-	spans     func(context.Context, *db.Queries, time.Time, time.Time) ([]health.InstantInterval, error)
 	current   func(context.Context, *db.Queries, time.Time, time.Time) ([]candidate[R], error)
 	deleteIn  func(context.Context, *db.Queries, []pgtype.Timestamptz) error
 	upsert    func(context.Context, *db.Queries, candidate[R]) error
@@ -109,12 +108,13 @@ func reconcileComponents[R any](ctx context.Context, q *db.Queries, t candidateT
 		grew := false
 		next := make([]health.InstantInterval, 0, len(components))
 		for _, c := range components {
-			spans, err := t.spans(ctx, q, c.From, c.To)
+			overlapping, err := t.observed(ctx, q, c.From, c.To)
 			if err != nil {
 				return err
 			}
 			from, to := c.From, c.To
-			for _, s := range spans {
+			for _, o := range overlapping {
+				s := t.span(o.row)
 				if s.From.Before(from) {
 					from = s.From
 				}
@@ -182,7 +182,7 @@ func applyWinners[R any](ctx context.Context, q *db.Queries, t candidateTable[R]
 	for _, w := range winners {
 		prior, exists := current[t.span(w.row).From.UnixNano()]
 		same := exists && t.equal(prior.row, w.row)
-		if same && !tupleAfter(w.observedAt, w.sessionID, prior.observedAt, prior.sessionID) {
+		if same && cmpTuple(w.observedAt, w.sessionID, prior.observedAt, prior.sessionID) <= 0 {
 			continue
 		}
 		if !same {
@@ -205,11 +205,8 @@ func selectWinners[R any](t candidateTable[R], candidates []candidate[R]) []cand
 	copy(ordered, candidates)
 	sort.Slice(ordered, func(i, j int) bool {
 		a, b := ordered[i], ordered[j]
-		if !a.observedAt.Equal(b.observedAt) {
-			return a.observedAt.After(b.observedAt)
-		}
-		if a.sessionID != b.sessionID {
-			return a.sessionID > b.sessionID
+		if c := cmpTuple(a.observedAt, a.sessionID, b.observedAt, b.sessionID); c != 0 {
+			return c > 0
 		}
 		as, bs := t.span(a.row), t.span(b.row)
 		if !as.From.Equal(bs.From) {
@@ -265,8 +262,7 @@ var sleepTable = candidateTable[health.SleepRow]{
 		}
 		out := make([]health.SleepRow, 0, len(rows))
 		for _, r := range rows {
-			row, err := sleepRowOf(r.StartedAt.Time, r.EndedAt.Time, r.DayKey, r.IsNap, r.Score,
-				r.TotalMins, r.DeepMins, r.RemMins, r.LightMins, r.WakeMins, r.Stages, r.StagesTruncated)
+			row, err := sleepRowOf(db.SleepSession(r.SleepObservation))
 			if err != nil {
 				return nil, err
 			}
@@ -284,25 +280,12 @@ var sleepTable = candidateTable[health.SleepRow]{
 		}
 		out := make([]candidate[health.SleepRow], 0, len(rows))
 		for _, r := range rows {
-			row, err := sleepRowOf(r.StartedAt.Time, r.EndedAt.Time, r.DayKey, r.IsNap, r.Score,
-				r.TotalMins, r.DeepMins, r.RemMins, r.LightMins, r.WakeMins, r.Stages, r.StagesTruncated)
+			s := db.SleepSession(r.SleepObservation)
+			row, err := sleepRowOf(s)
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, candidate[health.SleepRow]{row, r.SessionID, r.ObservedAt.Time})
-		}
-		return out, nil
-	},
-	spans: func(ctx context.Context, q *db.Queries, from, to time.Time) ([]health.InstantInterval, error) {
-		rows, err := q.ListSleepObservationsOverlapping(ctx, db.ListSleepObservationsOverlappingParams{
-			FromAt: tsAt(from), ToAt: tsAt(to),
-		})
-		if err != nil {
-			return nil, err
-		}
-		out := make([]health.InstantInterval, 0, len(rows))
-		for _, r := range rows {
-			out = append(out, health.InstantInterval{From: r.StartedAt.Time, To: r.EndedAt.Time})
+			out = append(out, candidate[health.SleepRow]{row, s.SessionID, s.ObservedAt.Time})
 		}
 		return out, nil
 	},
@@ -315,12 +298,11 @@ var sleepTable = candidateTable[health.SleepRow]{
 		}
 		out := make([]candidate[health.SleepRow], 0, len(rows))
 		for _, r := range rows {
-			row, err := sleepRowOf(r.StartedAt.Time, r.EndedAt.Time, r.DayKey, r.IsNap, r.Score,
-				r.TotalMins, r.DeepMins, r.RemMins, r.LightMins, r.WakeMins, r.Stages, r.StagesTruncated)
+			row, err := sleepRowOf(r.SleepSession)
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, candidate[health.SleepRow]{row, r.SessionID, r.ObservedAt.Time})
+			out = append(out, candidate[health.SleepRow]{row, r.SleepSession.SessionID, r.SleepSession.ObservedAt.Time})
 		}
 		return out, nil
 	},
@@ -355,13 +337,7 @@ var workoutTable = candidateTable[health.ActivityRow]{
 	noun:  "workout",
 	table: "workout_observations",
 	normalize: func(r health.ActivityRow) (health.ActivityRow, error) {
-		if err := validateActivityRow(r, "workout_observations"); err != nil {
-			return r, err
-		}
-		r.Kind = health.KindWorkout
-		r.StartedAt = normInstant(r.StartedAt)
-		r.EndedAt = normInstant(r.EndedAt)
-		return r, nil
+		return normalizeActivityRow(r, "workout_observations", health.KindWorkout)
 	},
 	span:  activitySpan,
 	day:   func(r health.ActivityRow) time.Time { return health.DayOf(r.StartedAt) },
@@ -373,8 +349,7 @@ var workoutTable = candidateTable[health.ActivityRow]{
 		}
 		out := make([]health.ActivityRow, 0, len(rows))
 		for _, r := range rows {
-			out = append(out, workoutOf(r.StartedAt, r.EndedAt, r.SportType, r.SportName,
-				r.Calories, r.AvgHr, r.MaxHr, r.MinHr, r.Steps, r.HasDetail))
+			out = append(out, activityRowOf(db.Activity(r.WorkoutObservation)))
 		}
 		return out, nil
 	},
@@ -388,22 +363,8 @@ var workoutTable = candidateTable[health.ActivityRow]{
 		}
 		out := make([]candidate[health.ActivityRow], 0, len(rows))
 		for _, r := range rows {
-			row := workoutOf(r.StartedAt, r.EndedAt, r.SportType, r.SportName,
-				r.Calories, r.AvgHr, r.MaxHr, r.MinHr, r.Steps, r.HasDetail)
-			out = append(out, candidate[health.ActivityRow]{row, r.SessionID, r.ObservedAt.Time})
-		}
-		return out, nil
-	},
-	spans: func(ctx context.Context, q *db.Queries, from, to time.Time) ([]health.InstantInterval, error) {
-		rows, err := q.ListWorkoutObservationsOverlapping(ctx, db.ListWorkoutObservationsOverlappingParams{
-			FromAt: tsAt(from), ToAt: tsAt(to),
-		})
-		if err != nil {
-			return nil, err
-		}
-		out := make([]health.InstantInterval, 0, len(rows))
-		for _, r := range rows {
-			out = append(out, health.InstantInterval{From: r.StartedAt.Time, To: r.EndedAt.Time})
+			a := db.Activity(r.WorkoutObservation)
+			out = append(out, candidate[health.ActivityRow]{activityRowOf(a), a.SessionID, a.ObservedAt.Time})
 		}
 		return out, nil
 	},
@@ -416,9 +377,8 @@ var workoutTable = candidateTable[health.ActivityRow]{
 		}
 		out := make([]candidate[health.ActivityRow], 0, len(rows))
 		for _, r := range rows {
-			row := workoutOf(r.StartedAt, r.EndedAt, r.SportType, r.SportName,
-				r.Calories, r.AvgHr, r.MaxHr, r.MinHr, r.Steps, r.HasDetail)
-			out = append(out, candidate[health.ActivityRow]{row, r.SessionID, r.ObservedAt.Time})
+			a := r.Activity
+			out = append(out, candidate[health.ActivityRow]{activityRowOf(a), a.SessionID, a.ObservedAt.Time})
 		}
 		return out, nil
 	},
@@ -441,27 +401,4 @@ var workoutTable = candidateTable[health.ActivityRow]{
 			SessionID:  w.sessionID,
 		})
 	},
-}
-
-func workoutOf(start, end pgtype.Timestamptz, sportType int16, sportName string,
-	calories, avgHR, maxHR, minHR pgtype.Int2, steps pgtype.Int4, hasDetail bool) health.ActivityRow {
-	return activityOf(start, end, health.KindWorkout, sportType, sportName,
-		calories, avgHR, maxHR, minHR, steps, hasDetail)
-}
-
-func activityOf(start, end pgtype.Timestamptz, kind string, sportType int16, sportName string,
-	calories, avgHR, maxHR, minHR pgtype.Int2, steps pgtype.Int4, hasDetail bool) health.ActivityRow {
-	return health.ActivityRow{
-		StartedAt: start.Time,
-		EndedAt:   end.Time,
-		Kind:      kind,
-		SportType: int(sportType),
-		SportName: sportName,
-		Calories:  int2Val(calories),
-		AvgHR:     int2Val(avgHR),
-		MaxHR:     int2Val(maxHR),
-		MinHR:     int2Val(minHR),
-		Steps:     int4Val(steps),
-		HasDetail: hasDetail,
-	}
 }

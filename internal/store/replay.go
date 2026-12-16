@@ -36,6 +36,7 @@ var schemaRelations = []string{
 	"daily_resting_hr", "daily_max_hr",
 	"canonical_day_keys", "heart_rate_minute_mean", "goals",
 	"strap_auth_info", "strap_connection_size",
+	"battery_readings", "battery_module_info", "live_activity_snapshots",
 }
 
 const databaseIdentitySQL = `SELECT system_identifier, database_oid, database_name

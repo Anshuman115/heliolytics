@@ -111,42 +111,14 @@ func (q *Queries) MaxStepSampleAt(ctx context.Context, sessionID pgtype.Text) (p
 	return sampled_at, err
 }
 
-const stepDayBounds = `-- name: StepDayBounds :many
-(SELECT day_key FROM step_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
-UNION ALL
-(SELECT day_key FROM step_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
-`
-
-func (q *Queries) StepDayBounds(ctx context.Context) ([]pgtype.Date, error) {
-	rows, err := q.db.Query(ctx, stepDayBounds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []pgtype.Date{}
-	for rows.Next() {
-		var day_key pgtype.Date
-		if err := rows.Scan(&day_key); err != nil {
-			return nil, err
-		}
-		items = append(items, day_key)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const upsertStepSamples = `-- name: UpsertStepSamples :exec
 INSERT INTO step_samples (sampled_at, steps, session_id, observed_at, out_of_range)
-SELECT v.sampled_at, v.steps, v.session_id, v.observed_at, v.out_of_range
+SELECT v.sampled_at, v.steps, $1::text, $2::timestamptz, v.out_of_range
 FROM ROWS FROM (
-  unnest($1::timestamptz[]),
-  unnest($2::smallint[]),
-  unnest($3::text[]),
-  unnest($4::timestamptz[]),
+  unnest($3::timestamptz[]),
+  unnest($4::smallint[]),
   unnest($5::boolean[])
-) AS v(sampled_at, steps, session_id, observed_at, out_of_range)
+) AS v(sampled_at, steps, out_of_range)
 ON CONFLICT (sampled_at, flag_key) DO UPDATE SET
   steps = EXCLUDED.steps,
   session_id = EXCLUDED.session_id,
@@ -157,19 +129,19 @@ WHERE NOT step_samples.out_of_range
 `
 
 type UpsertStepSamplesParams struct {
+	SessionID  string               `json:"session_id"`
+	ObservedAt pgtype.Timestamptz   `json:"observed_at"`
 	SampledAt  []pgtype.Timestamptz `json:"sampled_at"`
 	Steps      []int16              `json:"steps"`
-	SessionID  []string             `json:"session_id"`
-	ObservedAt []pgtype.Timestamptz `json:"observed_at"`
 	OutOfRange []bool               `json:"out_of_range"`
 }
 
 func (q *Queries) UpsertStepSamples(ctx context.Context, arg UpsertStepSamplesParams) error {
 	_, err := q.db.Exec(ctx, upsertStepSamples,
-		arg.SampledAt,
-		arg.Steps,
 		arg.SessionID,
 		arg.ObservedAt,
+		arg.SampledAt,
+		arg.Steps,
 		arg.OutOfRange,
 	)
 	return err

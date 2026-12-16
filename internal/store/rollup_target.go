@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -67,38 +68,11 @@ func (t *Tx) NormalizeDailyDomain(ctx context.Context, days []time.Time) ([]time
 }
 
 func (t *Tx) CanonicalDayBounds(ctx context.Context) (*time.Time, *time.Time, error) {
-	queries := []func(context.Context) ([]pgtype.Date, error){
-		t.q.HeartRateDayBounds,
-		t.q.StepDayBounds,
-		t.q.TemperatureDayBounds,
-		t.q.HrvDayBounds,
-		t.q.StressDayBounds,
-		t.q.RespDayBounds,
-		t.q.Spo2DayBounds,
-		t.q.SleepDayBounds,
-		t.q.ActivityDayBounds,
-		t.q.PaiDayBounds,
+	row, err := t.q.CanonicalDayBounds(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
-	var first, last *time.Time
-	for _, query := range queries {
-		days, err := query(ctx)
-		if err != nil {
-			return nil, nil, err
-		}
-		if len(days) == 0 {
-			continue
-		}
-		candidates := []time.Time{dateOf(days[0]), dateOf(days[len(days)-1])}
-		for _, d := range candidates {
-			if first == nil || d.Before(*first) {
-				first = new(d)
-			}
-			if last == nil || d.After(*last) {
-				last = new(d)
-			}
-		}
-	}
-	return first, last, nil
+	return dateVal(row.FirstDay), dateVal(row.LastDay), nil
 }
 
 func (t *Tx) ReadRollupInputs(ctx context.Context, fromDay, toDay time.Time) (RollupInputs, error) {
@@ -115,8 +89,7 @@ func (t *Tx) ReadRollupInputs(ctx context.Context, fromDay, toDay time.Time) (Ro
 	sleep := make([]health.SleepRow, 0, len(sleepRows))
 	readFrom := fromAt
 	for _, r := range sleepRows {
-		row, err := sleepRowOf(r.StartedAt.Time, r.EndedAt.Time, r.DayKey, r.IsNap, r.Score,
-			r.TotalMins, r.DeepMins, r.RemMins, r.LightMins, r.WakeMins, r.Stages, r.StagesTruncated)
+		row, err := sleepRowOf(r.SleepSession)
 		if err != nil {
 			return RollupInputs{}, err
 		}
@@ -167,8 +140,7 @@ func listActivities(ctx context.Context, q *db.Queries, fromDay, toDay time.Time
 	}
 	out := make([]health.ActivityRow, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, activityOf(r.StartedAt, r.EndedAt, r.Kind, r.SportType, r.SportName,
-			r.Calories, r.AvgHr, r.MaxHr, r.MinHr, r.Steps, r.HasDetail))
+		out = append(out, activityRowOf(r.Activity))
 	}
 	return out, nil
 }
@@ -222,127 +194,77 @@ func (t *Tx) supportedSet(ctx context.Context, days []time.Time) (map[int64]stru
 	return out, nil
 }
 
-func (t *Tx) WriteDailyAggregates(ctx context.Context, rows []DailyAggregate) error {
-	if len(rows) == 0 {
-		return nil
-	}
+// supportedDays rejects a batch that repeats a day and returns the set of
+// its days that are canonical-supported.
+func supportedDays[R any](ctx context.Context, t *Tx, rows []R, dayOf func(R) time.Time) (map[int64]struct{}, error) {
 	days := make([]time.Time, 0, len(rows))
 	for _, r := range rows {
-		days = append(days, health.DayOf(r.DayKey))
+		days = append(days, dayOf(r))
 	}
 	if err := rejectDuplicateDays(days); err != nil {
-		return err
+		return nil, err
 	}
-	supported, err := t.supportedSet(ctx, days)
+	return t.supportedSet(ctx, days)
+}
+
+// numCols appends daily_metrics numeric columns and keeps the first float that
+// cannot be represented.
+type numCols struct{ err error }
+
+func (c *numCols) float(dst *[]pgtype.Numeric, name string, v *float64) {
+	n, err := numericPtr(v)
+	if err != nil && c.err == nil {
+		c.err = invalidRow("daily_metrics", "%s not representable", name)
+	}
+	*dst = append(*dst, n)
+}
+
+func (c *numCols) int(dst *[]pgtype.Numeric, v *int) {
+	*dst = append(*dst, numericIntPtr(v))
+}
+
+func (t *Tx) WriteDailyAggregates(ctx context.Context, rows []DailyAggregate) error {
+	dayOf := func(r DailyAggregate) time.Time { return health.DayOf(r.DayKey) }
+	supported, err := supportedDays(ctx, t, rows, dayOf)
 	if err != nil {
 		return err
 	}
-
-	params := db.WriteDailyAggregatesParams{
-		DayKey:             make([]pgtype.Date, 0, len(rows)),
-		Steps:              make([]pgtype.Numeric, 0, len(rows)),
-		AvgHr:              make([]pgtype.Numeric, 0, len(rows)),
-		RestingHr:          make([]pgtype.Numeric, 0, len(rows)),
-		HrvRmssdMs:         make([]pgtype.Numeric, 0, len(rows)),
-		RespRate:           make([]pgtype.Numeric, 0, len(rows)),
-		Spo2Avg:            make([]pgtype.Numeric, 0, len(rows)),
-		Spo2Min:            make([]pgtype.Numeric, 0, len(rows)),
-		Spo2SleepAvg:       make([]pgtype.Numeric, 0, len(rows)),
-		Spo2SleepMin:       make([]pgtype.Numeric, 0, len(rows)),
-		Spo2N:              make([]int32, 0, len(rows)),
-		StressAvg:          make([]pgtype.Numeric, 0, len(rows)),
-		SkinTempNightC:     make([]pgtype.Numeric, 0, len(rows)),
-		SleepScore:         make([]pgtype.Numeric, 0, len(rows)),
-		SleepMins:          make([]pgtype.Numeric, 0, len(rows)),
-		SleepDeepMins:      make([]pgtype.Numeric, 0, len(rows)),
-		SleepRemMins:       make([]pgtype.Numeric, 0, len(rows)),
-		SleepLightMins:     make([]pgtype.Numeric, 0, len(rows)),
-		SleepWakeMins:      make([]pgtype.Numeric, 0, len(rows)),
-		TimeInBedMins:      make([]pgtype.Numeric, 0, len(rows)),
-		SleepEfficiencyPct: make([]pgtype.Numeric, 0, len(rows)),
-		NapCount:           make([]pgtype.Numeric, 0, len(rows)),
-		WorkoutCount:       make([]pgtype.Numeric, 0, len(rows)),
-		AutoActivityCount:  make([]pgtype.Numeric, 0, len(rows)),
-		WorkoutCalories:    make([]pgtype.Numeric, 0, len(rows)),
-		PaiScore:           make([]pgtype.Numeric, 0, len(rows)),
-	}
+	var params db.WriteDailyAggregatesParams
 	for _, r := range rows {
-		day := health.DayOf(r.DayKey)
+		day := dayOf(r)
 		if _, ok := supported[day.UnixNano()]; !ok {
 			continue
 		}
-		steps := numericIntPtr(r.Steps)
-		avgHR, err := numericPtr(r.AvgHR)
-		if err != nil {
-			return invalidRow("daily_metrics", "avg_hr not representable")
+		var c numCols
+		c.int(&params.Steps, r.Steps)
+		c.float(&params.AvgHr, "avg_hr", r.AvgHR)
+		c.float(&params.RestingHr, "resting_hr", r.RestingHR)
+		c.float(&params.HrvRmssdMs, "hrv_rmssd_ms", r.HRVRMSSDMS)
+		c.float(&params.RespRate, "resp_rate", r.RespRate)
+		c.float(&params.Spo2Avg, "spo2_avg", r.SpO2Avg)
+		c.int(&params.Spo2Min, r.SpO2Min)
+		c.float(&params.Spo2SleepAvg, "spo2_sleep_avg", r.SpO2SleepAvg)
+		c.int(&params.Spo2SleepMin, r.SpO2SleepMin)
+		c.float(&params.StressAvg, "stress_avg", r.StressAvg)
+		c.float(&params.SkinTempNightC, "skin_temp_night_c", r.SkinTempNightC)
+		c.int(&params.SleepScore, r.SleepScore)
+		c.int(&params.SleepMins, r.SleepMins)
+		c.int(&params.SleepDeepMins, r.SleepDeepMins)
+		c.int(&params.SleepRemMins, r.SleepRemMins)
+		c.int(&params.SleepLightMins, r.SleepLightMins)
+		c.int(&params.SleepWakeMins, r.SleepWakeMins)
+		c.int(&params.TimeInBedMins, r.TimeInBedMins)
+		c.int(&params.SleepEfficiencyPct, r.SleepEfficiencyPct)
+		c.int(&params.WorkoutCalories, r.WorkoutCalories)
+		c.int(&params.PaiScore, r.PAIScore)
+		if c.err != nil {
+			return c.err
 		}
-		restingHR, err := numericPtr(r.RestingHR)
-		if err != nil {
-			return invalidRow("daily_metrics", "resting_hr not representable")
-		}
-		hrv, err := numericPtr(r.HRVRMSSDMS)
-		if err != nil {
-			return invalidRow("daily_metrics", "hrv_rmssd_ms not representable")
-		}
-		resp, err := numericPtr(r.RespRate)
-		if err != nil {
-			return invalidRow("daily_metrics", "resp_rate not representable")
-		}
-		spo2Avg, err := numericPtr(r.SpO2Avg)
-		if err != nil {
-			return invalidRow("daily_metrics", "spo2_avg not representable")
-		}
-		spo2Min := numericIntPtr(r.SpO2Min)
-		spo2SleepAvg, err := numericPtr(r.SpO2SleepAvg)
-		if err != nil {
-			return invalidRow("daily_metrics", "spo2_sleep_avg not representable")
-		}
-		spo2SleepMin := numericIntPtr(r.SpO2SleepMin)
-		stress, err := numericPtr(r.StressAvg)
-		if err != nil {
-			return invalidRow("daily_metrics", "stress_avg not representable")
-		}
-		skinTemp, err := numericPtr(r.SkinTempNightC)
-		if err != nil {
-			return invalidRow("daily_metrics", "skin_temp_night_c not representable")
-		}
-		sleepScore := numericIntPtr(r.SleepScore)
-		sleepMins := numericIntPtr(r.SleepMins)
-		deepMins := numericIntPtr(r.SleepDeepMins)
-		remMins := numericIntPtr(r.SleepRemMins)
-		lightMins := numericIntPtr(r.SleepLightMins)
-		wakeMins := numericIntPtr(r.SleepWakeMins)
-		timeInBed := numericIntPtr(r.TimeInBedMins)
-		efficiency := numericIntPtr(r.SleepEfficiencyPct)
-		ops := []struct {
-			dst *[]pgtype.Numeric
-			val pgtype.Numeric
-		}{
-			{&params.Steps, steps}, {&params.AvgHr, avgHR}, {&params.RestingHr, restingHR},
-			{&params.HrvRmssdMs, hrv}, {&params.RespRate, resp}, {&params.Spo2Avg, spo2Avg},
-			{&params.Spo2Min, spo2Min}, {&params.Spo2SleepAvg, spo2SleepAvg},
-			{&params.Spo2SleepMin, spo2SleepMin}, {&params.StressAvg, stress},
-			{&params.SkinTempNightC, skinTemp}, {&params.SleepScore, sleepScore},
-			{&params.SleepMins, sleepMins}, {&params.SleepDeepMins, deepMins},
-			{&params.SleepRemMins, remMins}, {&params.SleepLightMins, lightMins},
-			{&params.SleepWakeMins, wakeMins}, {&params.TimeInBedMins, timeInBed},
-			{&params.SleepEfficiencyPct, efficiency},
-		}
-		for _, op := range ops {
-			*op.dst = append(*op.dst, op.val)
-		}
-		nap := numericFromInt(r.NapCount)
-		workout := numericFromInt(r.WorkoutCount)
-		auto := numericFromInt(r.AutoActivityCount)
-		calories := numericIntPtr(r.WorkoutCalories)
-		pai := numericIntPtr(r.PAIScore)
 		params.DayKey = append(params.DayKey, pgDate(day))
 		params.Spo2N = append(params.Spo2N, int32(r.SpO2N))
-		params.NapCount = append(params.NapCount, nap)
-		params.WorkoutCount = append(params.WorkoutCount, workout)
-		params.AutoActivityCount = append(params.AutoActivityCount, auto)
-		params.WorkoutCalories = append(params.WorkoutCalories, calories)
-		params.PaiScore = append(params.PaiScore, pai)
+		params.NapCount = append(params.NapCount, numericFromInt(r.NapCount))
+		params.WorkoutCount = append(params.WorkoutCount, numericFromInt(r.WorkoutCount))
+		params.AutoActivityCount = append(params.AutoActivityCount, numericFromInt(r.AutoActivityCount))
 	}
 	if len(params.DayKey) == 0 {
 		return nil
@@ -351,35 +273,23 @@ func (t *Tx) WriteDailyAggregates(ctx context.Context, rows []DailyAggregate) er
 }
 
 func (t *Tx) WriteLoad(ctx context.Context, rows []LoadUpdate) error {
-	if len(rows) == 0 {
-		return nil
-	}
-	days := make([]time.Time, 0, len(rows))
-	for _, r := range rows {
-		days = append(days, health.DayOf(r.DayKey))
-	}
-	if err := rejectDuplicateDays(days); err != nil {
-		return err
-	}
-	supported, err := t.supportedSet(ctx, days)
+	dayOf := func(r LoadUpdate) time.Time { return health.DayOf(r.DayKey) }
+	supported, err := supportedDays(ctx, t, rows, dayOf)
 	if err != nil {
 		return err
 	}
-	params := db.WriteDailyLoadParams{
-		DayKey: make([]pgtype.Date, 0, len(rows)),
-		Trimp:  make([]pgtype.Numeric, 0, len(rows)),
-	}
+	var params db.WriteDailyLoadParams
 	for _, r := range rows {
-		day := health.DayOf(r.DayKey)
+		day := dayOf(r)
 		if _, ok := supported[day.UnixNano()]; !ok {
 			continue
 		}
-		trimp, err := numericPtr(r.TRIMP)
-		if err != nil {
-			return invalidRow("daily_metrics", "trimp not representable")
+		var c numCols
+		c.float(&params.Trimp, "trimp", r.TRIMP)
+		if c.err != nil {
+			return c.err
 		}
 		params.DayKey = append(params.DayKey, pgDate(day))
-		params.Trimp = append(params.Trimp, trimp)
 	}
 	if len(params.DayKey) == 0 {
 		return nil
@@ -388,44 +298,29 @@ func (t *Tx) WriteLoad(ctx context.Context, rows []LoadUpdate) error {
 }
 
 func (t *Tx) WriteReadiness(ctx context.Context, rows []ReadinessUpdate) error {
-	if len(rows) == 0 {
-		return nil
-	}
-	days := make([]time.Time, 0, len(rows))
-	for _, r := range rows {
-		days = append(days, health.DayOf(r.DayKey))
-	}
-	if err := rejectDuplicateDays(days); err != nil {
-		return err
-	}
-	supported, err := t.supportedSet(ctx, days)
+	dayOf := func(r ReadinessUpdate) time.Time { return health.DayOf(r.DayKey) }
+	supported, err := supportedDays(ctx, t, rows, dayOf)
 	if err != nil {
 		return err
 	}
-	params := db.WriteDailyReadinessParams{
-		DayKey:       make([]pgtype.Date, 0, len(rows)),
-		Readiness:    make([]pgtype.Numeric, 0, len(rows)),
-		Components:   make([][]byte, 0, len(rows)),
-		SkinTempDevC: make([]pgtype.Numeric, 0, len(rows)),
-	}
+	var params db.WriteDailyReadinessParams
 	for _, r := range rows {
-		day := health.DayOf(r.DayKey)
+		day := dayOf(r)
 		if _, ok := supported[day.UnixNano()]; !ok {
 			continue
 		}
-		score := numericIntPtr(r.Score)
-		dev, err := numericPtr(r.TempDeviationC)
-		if err != nil {
-			return invalidRow("daily_metrics", "skin_temp_dev_c not representable")
+		var c numCols
+		c.int(&params.Readiness, r.Score)
+		c.float(&params.SkinTempDevC, "skin_temp_dev_c", r.TempDeviationC)
+		if c.err != nil {
+			return c.err
 		}
 		components := []byte(nil)
 		if len(r.Components) > 0 {
 			components = []byte(r.Components)
 		}
 		params.DayKey = append(params.DayKey, pgDate(day))
-		params.Readiness = append(params.Readiness, score)
 		params.Components = append(params.Components, components)
-		params.SkinTempDevC = append(params.SkinTempDevC, dev)
 	}
 	if len(params.DayKey) == 0 {
 		return nil
@@ -528,8 +423,7 @@ func (t *Tx) ListAutoActivitiesOverlapping(ctx context.Context, from, to time.Ti
 	}
 	out := make([]health.ActivityRow, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, activityOf(r.StartedAt, r.EndedAt, health.KindAuto, r.SportType, r.SportName,
-			r.Calories, r.AvgHr, r.MaxHr, r.MinHr, r.Steps, r.HasDetail))
+		out = append(out, activityRowOf(r.Activity))
 	}
 	return out, nil
 }
@@ -552,13 +446,11 @@ func (t *Tx) ReplaceAutoActivities(ctx context.Context, from, to time.Time,
 
 	normalized := make([]health.ActivityRow, 0, len(rows))
 	for _, r := range rows {
-		if err := validateActivityRow(r, "activities"); err != nil {
+		n, err := normalizeActivityRow(r, "activities", health.KindAuto)
+		if err != nil {
 			return Mutation{}, err
 		}
-		r.Kind = health.KindAuto
-		r.StartedAt = normInstant(r.StartedAt)
-		r.EndedAt = normInstant(r.EndedAt)
-		normalized = append(normalized, r)
+		normalized = append(normalized, n)
 	}
 	sort.Slice(normalized, func(i, j int) bool { return normalized[i].StartedAt.Before(normalized[j].StartedAt) })
 	if err := validateBatch(normalized, activitySpan, activityRowsEqual, "activities"); err != nil {
@@ -576,64 +468,45 @@ func (t *Tx) ReplaceAutoActivities(ctx context.Context, from, to time.Time,
 		return Mutation{}, err
 	}
 
-	if len(normalized) > 0 {
-		params := db.InsertAutoActivitiesParams{
-			StartedAt:  make([]pgtype.Timestamptz, 0, len(normalized)),
-			EndedAt:    make([]pgtype.Timestamptz, 0, len(normalized)),
-			SportType:  make([]int16, 0, len(normalized)),
-			SportName:  make([]string, 0, len(normalized)),
-			Calories:   make([]pgtype.Numeric, 0, len(normalized)),
-			AvgHr:      make([]pgtype.Numeric, 0, len(normalized)),
-			MaxHr:      make([]pgtype.Numeric, 0, len(normalized)),
-			MinHr:      make([]pgtype.Numeric, 0, len(normalized)),
-			Steps:      make([]pgtype.Numeric, 0, len(normalized)),
-			HasDetail:  make([]bool, 0, len(normalized)),
-			ObservedAt: make([]pgtype.Timestamptz, 0, len(normalized)),
-			SessionID:  make([]string, 0, len(normalized)),
-		}
-		for _, r := range normalized {
-			m := activityMetricsOf(r)
-			params.StartedAt = append(params.StartedAt, tsAt(r.StartedAt))
-			params.EndedAt = append(params.EndedAt, tsAt(r.EndedAt))
-			params.SportType = append(params.SportType, int16(r.SportType))
-			params.SportName = append(params.SportName, r.SportName)
-			params.Calories = append(params.Calories, m.calories)
-			params.AvgHr = append(params.AvgHr, m.avgHR)
-			params.MaxHr = append(params.MaxHr, m.maxHR)
-			params.MinHr = append(params.MinHr, m.minHR)
-			params.Steps = append(params.Steps, m.steps)
-			params.HasDetail = append(params.HasDetail, r.HasDetail)
-			params.ObservedAt = append(params.ObservedAt, tsAt(observedAt))
-			params.SessionID = append(params.SessionID, sessionID)
-		}
-		if err := t.q.InsertAutoActivities(ctx, params); err != nil {
+	if n := len(normalized); n > 0 {
+		c := activityColumnsOf(normalized)
+		if err := t.q.InsertAutoActivities(ctx, db.InsertAutoActivitiesParams{
+			StartedAt:  c.startedAt,
+			EndedAt:    c.endedAt,
+			SportType:  c.sportType,
+			SportName:  c.sportName,
+			Calories:   c.calories,
+			AvgHr:      c.avgHR,
+			MaxHr:      c.maxHR,
+			MinHr:      c.minHR,
+			Steps:      c.steps,
+			HasDetail:  c.hasDetail,
+			ObservedAt: slices.Repeat([]pgtype.Timestamptz{tsAt(observedAt)}, n),
+			SessionID:  slices.Repeat([]string{sessionID}, n),
+		}); err != nil {
 			return Mutation{}, err
 		}
 	}
 
-	newByStart := make(map[int64]health.ActivityRow, len(normalized))
-	for _, r := range normalized {
-		newByStart[r.StartedAt.UnixNano()] = r
-	}
-	for _, old := range current {
-		if next, ok := newByStart[old.StartedAt.UnixNano()]; ok && activityRowsEqual(old, next) {
-			continue
-		}
-		b.addDay(health.DayOf(old.StartedAt))
-		b.addSpan(old.StartedAt, old.EndedAt)
-	}
-	oldByStart := make(map[int64]health.ActivityRow, len(current))
-	for _, old := range current {
-		oldByStart[old.StartedAt.UnixNano()] = old
-	}
-	for _, next := range normalized {
-		if old, ok := oldByStart[next.StartedAt.UnixNano()]; ok && activityRowsEqual(old, next) {
-			continue
-		}
-		b.addDay(health.DayOf(next.StartedAt))
-		b.addSpan(next.StartedAt, next.EndedAt)
-	}
+	touchUnmatched(b, current, normalized)
+	touchUnmatched(b, normalized, current)
 	return b.result(), nil
+}
+
+// touchUnmatched marks the days and spans of rows that have no equal row
+// with the same start in other.
+func touchUnmatched(b *mutationBuilder, rows, other []health.ActivityRow) {
+	byStart := make(map[int64]health.ActivityRow, len(other))
+	for _, r := range other {
+		byStart[r.StartedAt.UnixNano()] = r
+	}
+	for _, r := range rows {
+		if match, ok := byStart[r.StartedAt.UnixNano()]; ok && activityRowsEqual(r, match) {
+			continue
+		}
+		b.addDay(health.DayOf(r.StartedAt))
+		b.addSpan(r.StartedAt, r.EndedAt)
+	}
 }
 
 func (t *Tx) SessionTypeDataThrough(ctx context.Context, sessionID string,

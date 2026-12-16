@@ -1,13 +1,11 @@
 -- name: ListActivitiesRange :many
-SELECT started_at, kind, ended_at, sport_type, sport_name, calories, avg_hr,
-       max_hr, min_hr, steps, has_detail
+SELECT sqlc.embed(activities)
 FROM activities
 WHERE day_key >= sqlc.arg(from_day) AND day_key <= sqlc.arg(to_day)
 ORDER BY started_at ASC, kind COLLATE "C" ASC;
 
 -- name: ListWorkoutSessionsOverlapping :many
-SELECT started_at, ended_at, sport_type, sport_name, calories, avg_hr, max_hr,
-       min_hr, steps, has_detail, observed_at, session_id
+SELECT sqlc.embed(activities)
 FROM activities
 WHERE kind = 'workout'
   AND started_at < sqlc.arg(to_at) AND ended_at > sqlc.arg(from_at)
@@ -21,8 +19,7 @@ WHERE kind = 'workout'
 ORDER BY started_at ASC;
 
 -- name: ListAutoActivities :many
-SELECT started_at, ended_at, sport_type, sport_name, calories, avg_hr, max_hr,
-       min_hr, steps, has_detail
+SELECT sqlc.embed(activities)
 FROM activities
 WHERE kind = 'auto'
   AND started_at < sqlc.arg(to_at) AND ended_at > sqlc.arg(from_at)
@@ -100,8 +97,3 @@ WHERE kind = 'workout'
   AND (sqlc.narg(session_id)::text IS NULL OR session_id = sqlc.narg(session_id)::text)
 ORDER BY ended_at DESC
 LIMIT 1;
-
--- name: ActivityDayBounds :many
-(SELECT day_key FROM activities ORDER BY day_key ASC LIMIT 1)
-UNION ALL
-(SELECT day_key FROM activities ORDER BY day_key DESC LIMIT 1);

@@ -262,42 +262,14 @@ func (q *Queries) TemperatureCompact(ctx context.Context, arg TemperatureCompact
 	return items, nil
 }
 
-const temperatureDayBounds = `-- name: TemperatureDayBounds :many
-(SELECT day_key FROM temperature_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
-UNION ALL
-(SELECT day_key FROM temperature_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
-`
-
-func (q *Queries) TemperatureDayBounds(ctx context.Context) ([]pgtype.Date, error) {
-	rows, err := q.db.Query(ctx, temperatureDayBounds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []pgtype.Date{}
-	for rows.Next() {
-		var day_key pgtype.Date
-		if err := rows.Scan(&day_key); err != nil {
-			return nil, err
-		}
-		items = append(items, day_key)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const upsertTemperatureSamples = `-- name: UpsertTemperatureSamples :exec
 INSERT INTO temperature_samples (sampled_at, celsius, on_wrist, session_id, observed_at, out_of_range)
-SELECT v.sampled_at, v.celsius, false, v.session_id, v.observed_at, v.out_of_range
+SELECT v.sampled_at, v.celsius, false, $1::text, $2::timestamptz, v.out_of_range
 FROM ROWS FROM (
-  unnest($1::timestamptz[]),
-  unnest($2::numeric[]),
-  unnest($3::text[]),
-  unnest($4::timestamptz[]),
+  unnest($3::timestamptz[]),
+  unnest($4::numeric[]),
   unnest($5::boolean[])
-) AS v(sampled_at, celsius, session_id, observed_at, out_of_range)
+) AS v(sampled_at, celsius, out_of_range)
 ON CONFLICT (sampled_at, flag_key) DO UPDATE SET
   celsius = EXCLUDED.celsius,
   session_id = EXCLUDED.session_id,
@@ -308,10 +280,10 @@ WHERE NOT temperature_samples.out_of_range
 `
 
 type UpsertTemperatureSamplesParams struct {
+	SessionID  string               `json:"session_id"`
+	ObservedAt pgtype.Timestamptz   `json:"observed_at"`
 	SampledAt  []pgtype.Timestamptz `json:"sampled_at"`
 	Celsius    []pgtype.Numeric     `json:"celsius"`
-	SessionID  []string             `json:"session_id"`
-	ObservedAt []pgtype.Timestamptz `json:"observed_at"`
 	OutOfRange []bool               `json:"out_of_range"`
 }
 
@@ -319,10 +291,10 @@ type UpsertTemperatureSamplesParams struct {
 // refresh has its own maintenance statement.
 func (q *Queries) UpsertTemperatureSamples(ctx context.Context, arg UpsertTemperatureSamplesParams) error {
 	_, err := q.db.Exec(ctx, upsertTemperatureSamples,
-		arg.SampledAt,
-		arg.Celsius,
 		arg.SessionID,
 		arg.ObservedAt,
+		arg.SampledAt,
+		arg.Celsius,
 		arg.OutOfRange,
 	)
 	return err

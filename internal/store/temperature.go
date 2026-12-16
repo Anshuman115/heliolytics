@@ -38,12 +38,7 @@ func (s *Store) ListTemperatureCompact(ctx context.Context, from, to string) ([]
 	}
 	out := make([]CompactDay, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, CompactDay{
-			DayKey:    r.DayKey.Time.Format(health.DateLayout),
-			StartTime: r.StartTime.Time,
-			Offsets:   r.Offsets,
-			Values:    r.Values,
-		})
+		out = append(out, compactDay(r.DayKey, r.StartTime, r.Offsets, r.Values))
 	}
 	return out, nil
 }
@@ -65,9 +60,20 @@ func (t *Tx) RecomputeTemperatureWear(ctx context.Context, from, to time.Time) (
 
 // WearChangedMinutes lists the usable 0x01 minutes whose off-wrist flag differs
 // from the stored row, so the upload can refresh the affected wear and rollups.
-func (t *Tx) WearChangedMinutes(ctx context.Context, rows []health.ActivityMinute, from, to time.Time) ([]time.Time, error) {
+func (t *Tx) WearChangedMinutes(ctx context.Context, rows []health.ActivityMinute) ([]time.Time, error) {
 	if len(rows) == 0 {
 		return nil, nil
+	}
+	from := normInstant(rows[0].At)
+	to := from.Add(time.Minute)
+	for _, r := range rows[1:] {
+		at := normInstant(r.At)
+		if at.Before(from) {
+			from = at
+		}
+		if end := at.Add(time.Minute); end.After(to) {
+			to = end
+		}
 	}
 	stored, err := t.q.ListActivityMinutesForWear(ctx, db.ListActivityMinutesForWearParams{
 		FromAt: tsAt(from),

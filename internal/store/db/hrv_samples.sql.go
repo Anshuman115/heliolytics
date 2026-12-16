@@ -11,32 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const hrvDayBounds = `-- name: HrvDayBounds :many
-(SELECT day_key FROM hrv_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
-UNION ALL
-(SELECT day_key FROM hrv_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
-`
-
-func (q *Queries) HrvDayBounds(ctx context.Context) ([]pgtype.Date, error) {
-	rows, err := q.db.Query(ctx, hrvDayBounds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []pgtype.Date{}
-	for rows.Next() {
-		var day_key pgtype.Date
-		if err := rows.Scan(&day_key); err != nil {
-			return nil, err
-		}
-		items = append(items, day_key)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listHrvSamples = `-- name: ListHrvSamples :many
 SELECT sampled_at, rmssd_ms::float8 AS rmssd
 FROM hrv_samples
@@ -139,14 +113,12 @@ func (q *Queries) MaxHrvSampleAt(ctx context.Context, sessionID pgtype.Text) (pg
 
 const upsertHrvSamples = `-- name: UpsertHrvSamples :exec
 INSERT INTO hrv_samples (sampled_at, rmssd_ms, session_id, observed_at, out_of_range)
-SELECT v.sampled_at, v.rmssd, v.session_id, v.observed_at, v.out_of_range
+SELECT v.sampled_at, v.rmssd, $1::text, $2::timestamptz, v.out_of_range
 FROM ROWS FROM (
-  unnest($1::timestamptz[]),
-  unnest($2::real[]),
-  unnest($3::text[]),
-  unnest($4::timestamptz[]),
+  unnest($3::timestamptz[]),
+  unnest($4::real[]),
   unnest($5::boolean[])
-) AS v(sampled_at, rmssd, session_id, observed_at, out_of_range)
+) AS v(sampled_at, rmssd, out_of_range)
 ON CONFLICT (sampled_at, flag_key) DO UPDATE SET
   rmssd_ms = EXCLUDED.rmssd_ms,
   session_id = EXCLUDED.session_id,
@@ -157,19 +129,19 @@ WHERE NOT hrv_samples.out_of_range
 `
 
 type UpsertHrvSamplesParams struct {
+	SessionID  string               `json:"session_id"`
+	ObservedAt pgtype.Timestamptz   `json:"observed_at"`
 	SampledAt  []pgtype.Timestamptz `json:"sampled_at"`
 	Rmssd      []float32            `json:"rmssd"`
-	SessionID  []string             `json:"session_id"`
-	ObservedAt []pgtype.Timestamptz `json:"observed_at"`
 	OutOfRange []bool               `json:"out_of_range"`
 }
 
 func (q *Queries) UpsertHrvSamples(ctx context.Context, arg UpsertHrvSamplesParams) error {
 	_, err := q.db.Exec(ctx, upsertHrvSamples,
-		arg.SampledAt,
-		arg.Rmssd,
 		arg.SessionID,
 		arg.ObservedAt,
+		arg.SampledAt,
+		arg.Rmssd,
 		arg.OutOfRange,
 	)
 	return err

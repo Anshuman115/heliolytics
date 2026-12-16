@@ -50,16 +50,14 @@ var recoveryHRTable = sampleTable[health.RecoveryHRBlock, recoveryValue]{
 			TrackID:    make([]pgtype.Timestamptz, 0, n),
 			Count:      make([]int32, 0, n),
 			Bpm:        make([][]byte, 0, n),
-			SessionID:  make([]string, 0, n),
-			ObservedAt: make([]pgtype.Timestamptz, 0, n),
+			SessionID:  sessionID,
+			ObservedAt: tsAt(observedAt),
 			OutOfRange: make([]bool, 0, n),
 		}
 		for _, r := range rows {
 			p.TrackID = append(p.TrackID, tsAt(r.TrackID))
 			p.Count = append(p.Count, int32(r.Count))
 			p.Bpm = append(p.Bpm, r.BPM)
-			p.SessionID = append(p.SessionID, sessionID)
-			p.ObservedAt = append(p.ObservedAt, tsAt(observedAt))
 			p.OutOfRange = append(p.OutOfRange, r.OutOfRange)
 		}
 		return q.UpsertWorkoutRecoveryHR(ctx, p)

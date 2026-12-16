@@ -1,14 +1,11 @@
 -- name: ListSleepSessions :many
-SELECT started_at, ended_at, day_key, is_nap, score, total_mins, deep_mins,
-       rem_mins, light_mins, wake_mins, stages, stages_truncated
+SELECT sqlc.embed(sleep_sessions)
 FROM sleep_sessions
 WHERE day_key >= sqlc.arg(from_day) AND day_key <= sqlc.arg(to_day)
 ORDER BY day_key ASC, started_at ASC;
 
 -- name: ListSleepSessionsOverlapping :many
-SELECT started_at, ended_at, day_key, is_nap, score, total_mins, deep_mins,
-       rem_mins, light_mins, wake_mins, stages, stages_truncated, observed_at,
-       session_id
+SELECT sqlc.embed(sleep_sessions)
 FROM sleep_sessions
 WHERE started_at < sqlc.arg(to_at) AND ended_at > sqlc.arg(from_at)
 ORDER BY started_at ASC;
@@ -46,8 +43,3 @@ SELECT ended_at FROM sleep_sessions
 WHERE (sqlc.narg(session_id)::text IS NULL OR session_id = sqlc.narg(session_id)::text)
 ORDER BY ended_at DESC
 LIMIT 1;
-
--- name: SleepDayBounds :many
-(SELECT day_key FROM sleep_sessions ORDER BY day_key ASC LIMIT 1)
-UNION ALL
-(SELECT day_key FROM sleep_sessions ORDER BY day_key DESC LIMIT 1);

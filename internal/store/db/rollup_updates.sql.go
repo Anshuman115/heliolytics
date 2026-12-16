@@ -11,6 +11,64 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const canonicalDayBounds = `-- name: CanonicalDayBounds :one
+SELECT min(b.day_key)::date AS first_day, max(b.day_key)::date AS last_day
+FROM (
+  (SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM step_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM step_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM temperature_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM temperature_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM hrv_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM hrv_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM stress_samples WHERE source = '0x13' AND NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM stress_samples WHERE source = '0x13' AND NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM resp_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM resp_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM spo2_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM spo2_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM sleep_sessions ORDER BY day_key ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM sleep_sessions ORDER BY day_key DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM activities ORDER BY day_key ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM activities ORDER BY day_key DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM pai_scores ORDER BY day_key ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM pai_scores ORDER BY day_key DESC LIMIT 1)
+) AS b
+`
+
+type CanonicalDayBoundsRow struct {
+	FirstDay pgtype.Date `json:"first_day"`
+	LastDay  pgtype.Date `json:"last_day"`
+}
+
+// First and last supported day: each table contributes its two end probes.
+func (q *Queries) CanonicalDayBounds(ctx context.Context) (CanonicalDayBoundsRow, error) {
+	row := q.db.QueryRow(ctx, canonicalDayBounds)
+	var i CanonicalDayBoundsRow
+	err := row.Scan(&i.FirstDay, &i.LastDay)
+	return i, err
+}
+
 const deleteUnsupportedDailyRows = `-- name: DeleteUnsupportedDailyRows :many
 DELETE FROM daily_metrics
 WHERE day_key = ANY($1::date[])

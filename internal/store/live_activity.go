@@ -6,19 +6,14 @@ import (
 
 	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store/db"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func (t *Tx) writeLiveActivity(ctx context.Context, meta SessionMeta, snapshots []health.LiveActivitySnapshot) error {
 	observedAt := tsAt(meta.EndedAt)
 	for _, row := range snapshots {
-		var status pgtype.Int2
-		if row.Status != nil {
-			status = pgtype.Int2{Int16: int16(*row.Status), Valid: true}
-		}
 		if err := t.q.InsertLiveActivitySnapshot(ctx, db.InsertLiveActivitySnapshotParams{
 			SessionID: meta.ID, EntryIndex: int32(row.EntryIndex), ReceivedAt: tsAt(row.ReceivedAt),
-			Source: row.Source, Status: status, Flags: int16(row.Flags), Steps: row.Steps,
+			Source: row.Source, Status: int2Ptr(row.Status), Flags: int16(row.Flags), Steps: row.Steps,
 			Running: int8Ptr(row.Running), Walking: int8Ptr(row.Walking),
 			DistanceM: int8Ptr(row.DistanceM), CaloriesKcal: int8Ptr(row.CaloriesKcal),
 			GaitRaw: row.GaitRaw, Raw: row.Raw, ObservedAt: observedAt,
@@ -27,20 +22,6 @@ func (t *Tx) writeLiveActivity(ctx context.Context, meta SessionMeta, snapshots 
 		}
 	}
 	return nil
-}
-
-func int8Ptr(v *int64) pgtype.Int8 {
-	if v == nil {
-		return pgtype.Int8{}
-	}
-	return pgtype.Int8{Int64: *v, Valid: true}
-}
-
-func int8Val(v pgtype.Int8) *int64 {
-	if !v.Valid {
-		return nil
-	}
-	return new(v.Int64)
 }
 
 // LiveActivitySnapshot is one stored live-activity entry.

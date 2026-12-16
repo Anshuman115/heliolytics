@@ -61,15 +61,13 @@ func (q *Queries) ListWorkoutRecoveryHRByKeys(ctx context.Context, arg ListWorko
 
 const upsertWorkoutRecoveryHR = `-- name: UpsertWorkoutRecoveryHR :exec
 INSERT INTO workout_recovery_hr (track_id, count, bpm, session_id, observed_at, out_of_range)
-SELECT v.track_id, v.count::int, v.bpm, v.session_id, v.observed_at, v.out_of_range
+SELECT v.track_id, v.count::int, v.bpm, $1::text, $2::timestamptz, v.out_of_range
 FROM ROWS FROM (
-  unnest($1::timestamptz[]),
-  unnest($2::int[]),
-  unnest($3::bytea[]),
-  unnest($4::text[]),
-  unnest($5::timestamptz[]),
+  unnest($3::timestamptz[]),
+  unnest($4::int[]),
+  unnest($5::bytea[]),
   unnest($6::boolean[])
-) AS v(track_id, count, bpm, session_id, observed_at, out_of_range)
+) AS v(track_id, count, bpm, out_of_range)
 ON CONFLICT (track_id, flag_key) DO UPDATE SET
   count = EXCLUDED.count,
   bpm = EXCLUDED.bpm,
@@ -81,21 +79,21 @@ WHERE NOT workout_recovery_hr.out_of_range
 `
 
 type UpsertWorkoutRecoveryHRParams struct {
+	SessionID  string               `json:"session_id"`
+	ObservedAt pgtype.Timestamptz   `json:"observed_at"`
 	TrackID    []pgtype.Timestamptz `json:"track_id"`
 	Count      []int32              `json:"count"`
 	Bpm        [][]byte             `json:"bpm"`
-	SessionID  []string             `json:"session_id"`
-	ObservedAt []pgtype.Timestamptz `json:"observed_at"`
 	OutOfRange []bool               `json:"out_of_range"`
 }
 
 func (q *Queries) UpsertWorkoutRecoveryHR(ctx context.Context, arg UpsertWorkoutRecoveryHRParams) error {
 	_, err := q.db.Exec(ctx, upsertWorkoutRecoveryHR,
+		arg.SessionID,
+		arg.ObservedAt,
 		arg.TrackID,
 		arg.Count,
 		arg.Bpm,
-		arg.SessionID,
-		arg.ObservedAt,
 		arg.OutOfRange,
 	)
 	return err

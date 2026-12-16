@@ -2,6 +2,7 @@ package store
 
 import (
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -140,24 +141,10 @@ func keyOfFlag(at time.Time, source string, flagged bool) sampleKey {
 	return sampleKey{at: at.UTC().UnixNano(), source: source, flagged: flagged}
 }
 
-// tupleGE compares observation tuples; equal tuples stay writable so an exact
-// retry is idempotent and deterministic.
-func tupleGE(observedAt time.Time, sessionID string, storedAt time.Time, storedSessionID string) bool {
-	if observedAt.After(storedAt) {
-		return true
+// cmpTuple orders observation tuples by time, then session ID.
+func cmpTuple(aAt time.Time, aSession string, bAt time.Time, bSession string) int {
+	if c := aAt.Compare(bAt); c != 0 {
+		return c
 	}
-	if observedAt.Before(storedAt) {
-		return false
-	}
-	return sessionID >= storedSessionID
-}
-
-func tupleAfter(observedAt time.Time, sessionID string, storedAt time.Time, storedSessionID string) bool {
-	if observedAt.After(storedAt) {
-		return true
-	}
-	if observedAt.Before(storedAt) {
-		return false
-	}
-	return sessionID > storedSessionID
+	return strings.Compare(aSession, bSession)
 }

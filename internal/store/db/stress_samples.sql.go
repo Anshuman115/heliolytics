@@ -114,43 +114,15 @@ func (q *Queries) MaxStressSampleAt(ctx context.Context, sessionID pgtype.Text) 
 	return sampled_at, err
 }
 
-const stressDayBounds = `-- name: StressDayBounds :many
-(SELECT day_key FROM stress_samples WHERE source = '0x13' AND NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
-UNION ALL
-(SELECT day_key FROM stress_samples WHERE source = '0x13' AND NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
-`
-
-func (q *Queries) StressDayBounds(ctx context.Context) ([]pgtype.Date, error) {
-	rows, err := q.db.Query(ctx, stressDayBounds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []pgtype.Date{}
-	for rows.Next() {
-		var day_key pgtype.Date
-		if err := rows.Scan(&day_key); err != nil {
-			return nil, err
-		}
-		items = append(items, day_key)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const upsertStressSamples = `-- name: UpsertStressSamples :exec
 INSERT INTO stress_samples (sampled_at, source, stress, session_id, observed_at, out_of_range)
-SELECT v.sampled_at, v.source, v.stress, v.session_id, v.observed_at, v.out_of_range
+SELECT v.sampled_at, v.source, v.stress, $1::text, $2::timestamptz, v.out_of_range
 FROM ROWS FROM (
-  unnest($1::timestamptz[]),
-  unnest($2::text[]),
-  unnest($3::smallint[]),
+  unnest($3::timestamptz[]),
   unnest($4::text[]),
-  unnest($5::timestamptz[]),
+  unnest($5::smallint[]),
   unnest($6::boolean[])
-) AS v(sampled_at, source, stress, session_id, observed_at, out_of_range)
+) AS v(sampled_at, source, stress, out_of_range)
 ON CONFLICT (sampled_at, source, flag_key) DO UPDATE SET
   stress = EXCLUDED.stress,
   session_id = EXCLUDED.session_id,
@@ -161,21 +133,21 @@ WHERE NOT stress_samples.out_of_range
 `
 
 type UpsertStressSamplesParams struct {
+	SessionID  string               `json:"session_id"`
+	ObservedAt pgtype.Timestamptz   `json:"observed_at"`
 	SampledAt  []pgtype.Timestamptz `json:"sampled_at"`
 	Source     []string             `json:"source"`
 	Stress     []int16              `json:"stress"`
-	SessionID  []string             `json:"session_id"`
-	ObservedAt []pgtype.Timestamptz `json:"observed_at"`
 	OutOfRange []bool               `json:"out_of_range"`
 }
 
 func (q *Queries) UpsertStressSamples(ctx context.Context, arg UpsertStressSamplesParams) error {
 	_, err := q.db.Exec(ctx, upsertStressSamples,
+		arg.SessionID,
+		arg.ObservedAt,
 		arg.SampledAt,
 		arg.Source,
 		arg.Stress,
-		arg.SessionID,
-		arg.ObservedAt,
 		arg.OutOfRange,
 	)
 	return err
