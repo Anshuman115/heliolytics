@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -240,6 +241,30 @@ func TestIdenticalRetryAndNewerSessionKeepsLineage(t *testing.T) {
 	}
 }
 
+func TestIdenticalRetryReturnsSameBody(t *testing.T) {
+	s := newStack(t)
+	blobs := realBlobs(t)
+	first := s.upload(t, phoneKid, realSession(t), realCatalog(t), blobs)
+	if first.Code != http.StatusOK {
+		t.Fatalf("first upload status %d: %s", first.Code, first.Body.String())
+	}
+	tables := []string{"sync_sessions", "raw_blobs", "step_samples", "heart_rate_samples", "activity_minutes", "daily_metrics"}
+	before := make(map[string]int, len(tables))
+	for _, table := range tables {
+		before[table] = s.count(t, table)
+	}
+
+	retry := s.upload(t, phoneKid, realSession(t), realCatalog(t), blobs)
+	if retry.Code != first.Code || !bytes.Equal(retry.Body.Bytes(), first.Body.Bytes()) {
+		t.Fatalf("retry reply %d %s, want %d %s", retry.Code, retry.Body.String(), first.Code, first.Body.String())
+	}
+	for _, table := range tables {
+		if got := s.count(t, table); got != before[table] {
+			t.Fatalf("%s = %d after a retry, want %d", table, got, before[table])
+		}
+	}
+}
+
 func TestNewerEqualValueAdvancesObservationWithoutRegressing(t *testing.T) {
 	s := newStack(t)
 	minute := time.Date(2026, time.September, 22, 1, 0, 0, 0, time.UTC)
@@ -286,6 +311,12 @@ func TestSessionConflictKeepsOriginalState(t *testing.T) {
 	s := newStack(t)
 	blobs := realBlobs(t)
 	s.uploadOK(t, realSession(t), realCatalog(t), blobs)
+	tables := []string{"step_samples", "heart_rate_samples", "activity_minutes", "daily_metrics"}
+	before := make(map[string]int, len(tables))
+	for _, table := range tables {
+		before[table] = s.count(t, table)
+	}
+	beforeDay := s.daily(t, "2026-06-21")
 
 	changed := make(map[string][]byte, len(blobs))
 	for code, payload := range blobs {
@@ -307,6 +338,14 @@ func TestSessionConflictKeepsOriginalState(t *testing.T) {
 	}
 	if raw := s.count(t, "raw_blobs"); raw != len(fixtureCodes) {
 		t.Fatalf("raw_blobs = %d, want %d", raw, len(fixtureCodes))
+	}
+	for _, table := range tables {
+		if got := s.count(t, table); got != before[table] {
+			t.Fatalf("%s = %d after a conflict, want %d", table, got, before[table])
+		}
+	}
+	if afterDay := s.daily(t, "2026-06-21"); !beforeDay.UpdatedAt.Equal(afterDay.UpdatedAt) {
+		t.Fatalf("a conflict recomputed the day: %s then %s", beforeDay.UpdatedAt, afterDay.UpdatedAt)
 	}
 	hexPayloads := s.rawHex(t, "fixture-dumpp-2026-06-22")
 	if hexPayloads["0x46"] == fmt.Sprintf("%x", mutated) {
