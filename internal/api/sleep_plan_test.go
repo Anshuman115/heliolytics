@@ -73,6 +73,49 @@ func TestSleepPlanResultForDaysAndMidnight(t *testing.T) {
 	}
 }
 
+func TestSleepPlanBedtimeUsesTomorrowsWake(t *testing.T) {
+	cases := []struct {
+		name string
+		now  time.Time
+		mask string
+		need bool
+		want *string
+	}{
+		{"tomorrow weekday", time.Date(2026, 12, 3, 12, 0, 0, 0, health.IST), "1111111", true, new("22:30")},
+		{"tomorrow Saturday", time.Date(2026, 12, 4, 12, 0, 0, 0, health.IST), "1111111", true, new("23:30")},
+		{"tomorrow disabled", time.Date(2026, 12, 4, 12, 0, 0, 0, health.IST), "1111100", true, nil},
+		{"target missing", time.Date(2026, 12, 3, 12, 0, 0, 0, health.IST), "1111111", false, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := testStore(t)
+			if tc.need {
+				seed(t, st, `INSERT INTO profile (singleton, sleep_need_min) VALUES (true, 480)`)
+			}
+			if err := st.PutSleepPlan(t.Context(), store.SleepPlan{
+				WakeWeekday: "06:30", WakeWeekend: "07:30", DaysMask: tc.mask,
+				UpdatedAt: tc.now.UTC(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			h := &sleepPlanHandler{st: st, now: func() time.Time { return tc.now }}
+			rec := httptest.NewRecorder()
+			h.get(rec, httptest.NewRequest(http.MethodGet, "/api/sleep-plan", nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
+			}
+			var body sleepPlanResponse
+			decodeJSON(t, rec, &body)
+			switch {
+			case tc.want == nil && body.Bedtime != nil:
+				t.Fatalf("bedtime = %q, want null", *body.Bedtime)
+			case tc.want != nil && (body.Bedtime == nil || *body.Bedtime != *tc.want):
+				t.Fatalf("bedtime = %v, want %q", body.Bedtime, *tc.want)
+			}
+		})
+	}
+}
+
 func TestSleepPlanEmptyAndPopulatedShapes(t *testing.T) {
 	st := testStore(t)
 	h := &sleepPlanHandler{st: st, now: func() time.Time { return time.Now() }}
@@ -133,7 +176,7 @@ func TestSleepPlanEmptyAndPopulatedShapes(t *testing.T) {
 	if body.SleepNeedMin == nil || *body.SleepNeedMin != 480 ||
 		body.TargetMin == nil || *body.TargetMin != 480 ||
 		body.TargetSource == nil || *body.TargetSource != "need" ||
-		body.Bedtime == nil || *body.Bedtime != "22:30" ||
+		body.Bedtime == nil || *body.Bedtime != "23:30" ||
 		body.WindDownLeadMin == nil || *body.WindDownLeadMin != 45 ||
 		body.NightsWorn == nil || body.NightsWorn.N != 4 || body.NightsWorn.Of != 14 {
 		t.Fatalf("populated plan = %+v", body)

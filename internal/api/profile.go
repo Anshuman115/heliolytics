@@ -136,6 +136,21 @@ func hrZonesResponseOf(p store.Profile, today time.Time) hrZonesResponse {
 	return hrZonesResponse{}
 }
 
+// sleepTarget is the goals sleep target, else the profile sleep need.
+func sleepTarget(goals *health.Goals[int32], profile store.Profile, today time.Time) (*int, *string) {
+	if goals != nil {
+		target := int(goals.SleepMin)
+		source := "goal"
+		return &target, &source
+	}
+	if need := profileSleepNeed(profile, today); need != nil {
+		target := *need
+		source := "need"
+		return &target, &source
+	}
+	return nil, nil
+}
+
 // profileSleepNeed is the explicit sleep need, else the age guideline midpoint.
 func profileSleepNeed(p store.Profile, today time.Time) *int {
 	if p.SleepNeedMin != nil {

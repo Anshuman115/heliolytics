@@ -1,5 +1,16 @@
 package health
 
+// Heart-rate reserve thresholds as fractions of max minus resting heart rate.
+const (
+	HRReserveModerate = 0.4
+	HRReserveVigorous = 0.6
+)
+
+// HRReserveFraction is the heart-rate reserve fraction of hr between rest and max.
+func HRReserveFraction(hr int, rest, max float64) float64 {
+	return (float64(hr) - rest) / (max - rest)
+}
+
 // Intensity is the intensity level of one eligible minute.
 type Intensity int
 
@@ -14,11 +25,11 @@ const (
 // steps; otherwise steps decide.
 func MinuteIntensity(hr *int, steps int, rest, max *float64) Intensity {
 	if hr != nil && rest != nil && max != nil && *max > *rest {
-		fraction := (float64(*hr) - *rest) / (*max - *rest)
+		fraction := HRReserveFraction(*hr, *rest, *max)
 		switch {
-		case fraction >= 0.6:
+		case fraction >= HRReserveVigorous:
 			return IntensityVigorous
-		case fraction >= 0.4:
+		case fraction >= HRReserveModerate:
 			return IntensityModerate
 		default:
 			return IntensityLight

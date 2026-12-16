@@ -42,8 +42,8 @@ type regularityResponse struct {
 	Series30   []regularityNightScore `json:"series30"`
 }
 
-// regularity serves the Sleep Regularity Index for the seven completed sleep
-// days ending on date, with the seven nights and the thirty-night score strip.
+// regularity serves the Sleep Regularity Index for the seven sleep days ending
+// on date, with the seven nights and the thirty-night score strip.
 func (h *metricsHandler) regularity(w http.ResponseWriter, r *http.Request) {
 	day, failure := optionalDay(r, h.now())
 	if failure != nil {
@@ -68,7 +68,7 @@ func (h *metricsHandler) regularity(w http.ResponseWriter, r *http.Request) {
 	for d := windowStart; !d.After(day); d = d.AddDate(0, 0, 1) {
 		key := formatDay(d)
 		entry := regularityNight{DayKey: key, Score: nightly[key]}
-		if row, ok := mainByDay[key]; ok && d.Before(today) {
+		if row, ok := mainByDay[key]; ok && !d.After(today) {
 			onset := clockIST(row.StartedAt)
 			wake := clockIST(row.EndedAt)
 			entry.Onset = &onset
@@ -121,7 +121,7 @@ type regularityScores struct {
 	mainByDay map[string]health.SleepRow
 }
 
-// regularityScores builds each completed day's minute states and nightly
+// regularityScores builds each counted day's minute states and nightly
 // regularity scores for from..to inclusive.
 func (h *metricsHandler) regularityScores(ctx context.Context, from, to, today time.Time) (regularityScores, error) {
 	stateStart := from.AddDate(0, 0, -1)
@@ -139,14 +139,14 @@ func (h *metricsHandler) regularityScores(ctx context.Context, from, to, today t
 
 	mainByDay := make(map[string]health.SleepRow)
 	for key, main := range mainSleepByDay(sleeps) {
-		if health.DayOf(main.Row.DayKey).Before(today) {
+		if !health.DayOf(main.Row.DayKey).After(today) {
 			mainByDay[key] = main.Row
 		}
 	}
 
 	states := make(map[string][]health.RegularityState, daysInclusive(stateStart, to))
 	for d := stateStart; !d.After(to); d = d.AddDate(0, 0, 1) {
-		if !d.Before(today) {
+		if d.After(today) {
 			continue
 		}
 		states[formatDay(d)] = make([]health.RegularityState, health.MinutesPerDay)
@@ -156,7 +156,7 @@ func (h *metricsHandler) regularityScores(ctx context.Context, from, to, today t
 			continue
 		}
 		d := health.DayOf(minute.At)
-		if !d.Before(today) {
+		if d.After(today) {
 			continue
 		}
 		arr, ok := states[formatDay(d)]
@@ -174,7 +174,7 @@ func (h *metricsHandler) regularityScores(ctx context.Context, from, to, today t
 
 	nightly := make(map[string]*int, daysInclusive(from, to))
 	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
-		if !d.Before(today) {
+		if d.After(today) {
 			continue
 		}
 		previous := states[formatDay(d.AddDate(0, 0, -1))]

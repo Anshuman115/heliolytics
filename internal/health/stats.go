@@ -1,6 +1,14 @@
 package health
 
-import "slices"
+import (
+	"math"
+	"slices"
+)
+
+// RoundHalfUp rounds x to the nearest integer with halves rounded up.
+func RoundHalfUp(x float64) int {
+	return int(math.Floor(x + 0.5))
+}
 
 // Median is the middle value, or the mean of the two middle values for an
 // even count. It is 0 for no values. The input is not changed.

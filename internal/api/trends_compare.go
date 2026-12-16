@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -315,7 +314,7 @@ func buildYearTrend(from, to time.Time, valueOf, readinessOf func(string) *float
 		}
 		points = append(points, point)
 		if readinessDays > 0 {
-			mean := int(math.Floor(readinessSum/float64(readinessDays) + 0.5))
+			mean := health.RoundHalfUp(readinessSum / float64(readinessDays))
 			switch readiness.Band(mean) {
 			case readiness.BandGood:
 				counts.Good++

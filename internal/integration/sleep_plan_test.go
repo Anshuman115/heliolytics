@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
@@ -224,12 +225,17 @@ func TestSleepPlanMorningSummaryBedtimeWeekendAndDisabled(t *testing.T) {
 		t.Fatalf("PUT status = %d: %s", rec.Code, rec.Body.String())
 	}
 
+	tomorrow := health.DayOf(time.Now()).AddDate(0, 0, 1)
+	wantBed, wantGoalBed := "22:30", "22:00"
+	if tomorrow.Weekday() == time.Saturday || tomorrow.Weekday() == time.Sunday {
+		wantBed, wantGoalBed = "23:30", "23:00"
+	}
 	plan := sleepPlanOf(t, s, webKid)
 	if plan.SleepNeedMin == nil || *plan.SleepNeedMin != 480 ||
 		plan.TargetMin == nil || *plan.TargetMin != 480 ||
 		plan.TargetSource == nil || *plan.TargetSource != "need" ||
-		plan.Bedtime == nil || *plan.Bedtime != "22:30" {
-		t.Fatalf("plan = %+v, want need 480 and bedtime 22:30", plan)
+		plan.Bedtime == nil || *plan.Bedtime != wantBed {
+		t.Fatalf("plan = %+v, want need 480 and bedtime %s", plan, wantBed)
 	}
 
 	sunday := morningSummaryOf(t, s, webKid, "2026-12-06")
@@ -269,8 +275,8 @@ func TestSleepPlanMorningSummaryBedtimeWeekendAndDisabled(t *testing.T) {
 	if goalPlan.TargetMin == nil || *goalPlan.TargetMin != 510 ||
 		goalPlan.TargetSource == nil || *goalPlan.TargetSource != "goal" ||
 		goalPlan.SleepNeedMin == nil || *goalPlan.SleepNeedMin != 480 ||
-		goalPlan.Bedtime == nil || *goalPlan.Bedtime != "22:00" {
-		t.Fatalf("goal plan = %+v, want target 510 from goal, profile need 480 and bed 22:00", goalPlan)
+		goalPlan.Bedtime == nil || *goalPlan.Bedtime != wantGoalBed {
+		t.Fatalf("goal plan = %+v, want target 510 from goal, profile need 480 and bed %s", goalPlan, wantGoalBed)
 	}
 }
 

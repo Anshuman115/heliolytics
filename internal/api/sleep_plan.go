@@ -14,7 +14,6 @@ import (
 
 const (
 	maxSleepPlanBody        int64 = 1 << 10
-	sleepPlanDayMinutes           = 24 * 60
 	sleepPlanWeekNights           = 7
 	sleepPlanSettleNights         = 14
 	sleepPlanHitMin               = 15
@@ -24,10 +23,7 @@ const (
 	sleepPlanStreakLookback       = maxDailyRangeDays
 )
 
-var (
-	sleepPlanClockPattern = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
-	sleepPlanMaskPattern  = regexp.MustCompile(`^[01]{7}$`)
-)
+var sleepPlanMaskPattern = regexp.MustCompile(`^[01]{7}$`)
 
 type sleepPlanHandler struct {
 	st  *store.Store
@@ -144,8 +140,8 @@ func prepareSleepPlan(_ *http.Request, body []byte) (any, error) {
 
 func (p *sleepPlanPayload) validate() *middleware.Error {
 	invalid := middleware.Fail(http.StatusUnprocessableEntity, middleware.CodeInvalidSleepPlan)
-	if !sleepPlanClockPattern.MatchString(p.wakeWeekday) ||
-		!sleepPlanClockPattern.MatchString(p.wakeWeekend) ||
+	if !clockPattern.MatchString(p.wakeWeekday) ||
+		!clockPattern.MatchString(p.wakeWeekend) ||
 		!sleepPlanMaskPattern.MatchString(p.daysMask) {
 		return invalid
 	}
@@ -213,7 +209,7 @@ func (h *sleepPlanHandler) planResponse(ctx context.Context, now time.Time) (sle
 	}
 	today := health.DayOf(now)
 	need := profileSleepNeed(profile, today)
-	target, source := sleepPlanTarget(need, goals)
+	target, source := sleepTarget(goals, profile, today)
 
 	out := sleepPlanResponse{
 		SleepNeedMin:    need,
@@ -226,7 +222,7 @@ func (h *sleepPlanHandler) planResponse(ctx context.Context, now time.Time) (sle
 		UpdatedAt:       new(formatInstant(plan.UpdatedAt)),
 		Nights:          []sleepPlanNight{},
 	}
-	if wake, ok := clockMinutes(plan.WakeWeekday); ok && target != nil {
+	if wake, ok := sleepPlanWake(plan, today.AddDate(0, 0, 1)); ok && target != nil {
 		bed := new(formatClock(plannedBedMinutes(wake, *target)))
 		out.Bedtime = bed
 	}
@@ -282,8 +278,9 @@ func (h *sleepPlanHandler) morningSummary(w http.ResponseWriter, r *http.Request
 		writeStoreFailure(w, "/api/morning-summary", err, "")
 		return
 	}
-	need := profileSleepNeed(profile, health.DayOf(now))
-	target, _ := sleepPlanTarget(need, goals)
+	today := health.DayOf(now)
+	need := profileSleepNeed(profile, today)
+	target, _ := sleepTarget(goals, profile, today)
 
 	out := morningSummaryResponse{
 		DayKey: dayKey,
@@ -329,20 +326,6 @@ func (h *sleepPlanHandler) morningSummary(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, out)
 }
 
-func sleepPlanTarget(need *int, goals *health.Goals[int32]) (*int, *string) {
-	if goals != nil {
-		target := int(goals.SleepMin)
-		source := "goal"
-		return &target, &source
-	}
-	if need != nil {
-		target := *need
-		source := "need"
-		return &target, &source
-	}
-	return nil, nil
-}
-
 func sleepPlanWake(plan *store.SleepPlan, day time.Time) (int, bool) {
 	if plan == nil || len(plan.DaysMask) != 7 {
 		return 0, false
@@ -359,14 +342,6 @@ func sleepPlanWake(plan *store.SleepPlan, day time.Time) (int, bool) {
 	return clockMinutes(text)
 }
 
-func plannedBedMinutes(wake, target int) int {
-	bed := (wake - target) % sleepPlanDayMinutes
-	if bed < 0 {
-		bed += sleepPlanDayMinutes
-	}
-	return bed
-}
-
 func sleepPlanResult(plan *store.SleepPlan, target *int, day time.Time, onset time.Time) (string, bool) {
 	if target == nil {
 		return "", false
@@ -376,7 +351,8 @@ func sleepPlanResult(plan *store.SleepPlan, target *int, day time.Time, onset ti
 		return "", false
 	}
 	bed := plannedBedMinutes(wake, *target)
-	diff := absInt(shortestClockDelta(bed, clockMinute(onset)))
+	delta := shortestClockDelta(bed, clockMinute(onset))
+	diff := max(delta, -delta)
 	switch {
 	case diff <= sleepPlanHitMin:
 		return "hit", true
@@ -405,33 +381,4 @@ func sleepPlanStreak(plan *store.SleepPlan, target *int, day time.Time, mainByDa
 		streak++
 	}
 	return streak
-}
-
-func clockMinutes(value string) (int, bool) {
-	if !sleepPlanClockPattern.MatchString(value) {
-		return 0, false
-	}
-	hour, _ := strconv.Atoi(value[:2])
-	minute, _ := strconv.Atoi(value[3:])
-	return hour*60 + minute, true
-}
-
-// shortestClockDelta is target − from on the 24-hour wall clock, in
-// [-720, 720].
-func shortestClockDelta(from, to int) int {
-	diff := (to - from) % sleepPlanDayMinutes
-	if diff > sleepPlanDayMinutes/2 {
-		diff -= sleepPlanDayMinutes
-	}
-	if diff <= -sleepPlanDayMinutes/2 {
-		diff += sleepPlanDayMinutes
-	}
-	return diff
-}
-
-func absInt(value int) int {
-	if value < 0 {
-		return -value
-	}
-	return value
 }

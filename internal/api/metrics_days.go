@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
-	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
@@ -118,7 +117,8 @@ func (h *metricsHandler) days(w http.ResponseWriter, r *http.Request) {
 		writeStoreFailure(w, "days", err, "")
 		return
 	}
-	ctx := newDaysContext(rows, sleeps, sleepTarget(goals, profile, health.DayOf(h.now())))
+	target, _ := sleepTarget(goals, profile, health.DayOf(h.now()))
+	ctx := newDaysContext(rows, sleeps, target)
 	sdnnByDay := make(map[string]store.SdnnDay, len(sdnnDays))
 	for _, day := range sdnnDays {
 		sdnnByDay[day.DayKey] = day
@@ -247,14 +247,6 @@ func readinessOf(row store.DayMetric) dayReadiness {
 	return info
 }
 
-func sleepTarget(goals *health.Goals[int32], profile store.Profile, today time.Time) *int {
-	if goals != nil {
-		target := int(goals.SleepMin)
-		return &target
-	}
-	return profileResponseOf(profile, today).SleepNeedMin
-}
-
 func (c daysContext) sleepDebt(dayKey string) *int {
 	if c.sleepTarget == nil || !c.hasSleep[dayKey] {
 		return nil
@@ -291,7 +283,7 @@ func recoveryBaselineOf(dayKey string, byDay map[string]dayReadiness) recoveryBa
 	}
 	out := recoveryBaselineJSON{NightsScored: nights}
 	if nights > 0 {
-		average := int(math.Floor(float64(sum)/float64(nights) + 0.5))
+		average := health.RoundHalfUp(float64(sum) / float64(nights))
 		out.Average = &average
 	}
 	return out

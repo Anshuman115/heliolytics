@@ -147,7 +147,7 @@ A `PUT /api/profile` that changes `birthDate`, `sex`, `heightCm`, `weightKg` or 
 
 ## Sleep plan and morning summary
 
-`GET /api/sleep-plan` returns every key: `sleepNeedMin`, `targetMin`, `targetSource`, `wakeWeekday`, `wakeWeekend`, `daysMask`, `windDownLeadMin`, `bedtime`, `nightsWorn`, `nights` and `updatedAt`. Without a stored plan every field is null. `sleepNeedMin` is the profile sleep need (explicit or from the age guideline when the profile has a birth date). `targetMin` is the goals sleep target with `targetSource` `goal`, else the profile need with `need`; both are null when neither is known. `bedtime` is `wakeWeekday` minus `targetMin` on the 24-hour clock. `nights` lists the finished nights of the last seven IST days, newest last, each `{dayKey,result}` with `result` `hit` within 15 minutes of the planned bedtime, `near` within 45 and `miss` otherwise. `nightsWorn` is `{n,of}`: main-sleep nights in the last 14 IST days over the 14 nights that settle the plan. `updatedAt` is the stored instant in RFC 3339 UTC.
+`GET /api/sleep-plan` returns every key: `sleepNeedMin`, `targetMin`, `targetSource`, `wakeWeekday`, `wakeWeekend`, `daysMask`, `windDownLeadMin`, `bedtime`, `nightsWorn`, `nights` and `updatedAt`. Without a stored plan every field is null. `sleepNeedMin` is the profile sleep need (explicit or from the age guideline when the profile has a birth date). `targetMin` is the goals sleep target with `targetSource` `goal`, else the profile need with `need`; both are null when neither is known. `bedtime` is tonight's planned lights-out: the wake that applies to the night ending tomorrow IST (`wakeWeekend` when tomorrow is Saturday or Sunday) minus `targetMin` on the 24-hour clock, null when tomorrow is disabled in `daysMask` or `targetMin` is null. `nights` lists the finished nights of the last seven IST days, newest last, each `{dayKey,result}` with `result` `hit` within 15 minutes of the planned bedtime, `near` within 45 and `miss` otherwise. `nightsWorn` is `{n,of}`: main-sleep nights in the last 14 IST days over the 14 nights that settle the plan. `updatedAt` is the stored instant in RFC 3339 UTC.
 
 `PUT /api/sleep-plan` accepts a strict JSON object with `wakeWeekday` and `wakeWeekend` as local `HH:MM` clock times, `daysMask` as seven Monday-first `0`/`1` flags, and an optional integer `windDownLeadMin` from 0 to 1440. An omitted lead keeps the stored one. Malformed JSON, missing, extra or wrong-type keys get 400 `invalid_body`. An invalid time, mask or lead gets 422 `invalid_sleep_plan` and changes nothing. Success returns 200 with the full `sleep-plan`.
 
@@ -199,16 +199,16 @@ Each day has `dayKey`, `wornMin`, `partial`, `thresholdMin` (600) and `segments`
 
 ## Regularity
 
-`GET /api/regularity?date=YYYY-MM-DD` serves the requested IST day, today when `date` is absent. A repeated or malformed `date` gets 400 `invalid_date`. Only completed sleep days strictly before today IST count. Every key is present:
+`GET /api/regularity?date=YYYY-MM-DD` serves the requested IST day, today when `date` is absent. A repeated or malformed `date` gets 400 `invalid_date`. Sleep days and state days up to and including today IST count; days after today do not. Minutes of today later than the request have no wear data and stay unknown, so they are not compared. Every key is present:
 
 - `dayKey` is the requested date.
-- `index` is the Sleep Regularity Index for the last seven completed sleep days, or null with fewer than `minNights` (always 5) main sleeps in those seven days or with no comparable minutes. Naps and deleted sessions never count.
+- `index` is the Sleep Regularity Index for the last seven sleep days ending on `date`, ignoring days after today, or null with fewer than `minNights` (always 5) main sleeps in those seven days or with no comparable minutes. Naps and deleted sessions never count.
 - `nightsUsed` is the number of main sleeps in the last seven days.
 - `usual` holds the circular median onset and wake in IST `HH:MM` over the last thirty nights, or null without a main sleep.
 - `nights` has one entry per calendar day of the last seven ending on `date`, oldest first, with `dayKey`, nullable `onset`, `wake` and `score`.
 - `series30` has one entry per calendar day of the last thirty ending on `date`, oldest first, with `dayKey` and nullable `score`.
 
-Each IST minute of a completed day is asleep inside a served main sleep interval, awake when worn outside sleep, and unknown otherwise. The index and nightly scores compare asleep and awake minutes at the same IST minute 24 hours apart on consecutive days; unknown minutes are skipped. A nightly score uses the pair ending that night and is null without comparable minutes. A score is round half up of `max(0, 200 * matches / compared - 100)`. The band thresholds are regular at 70 or more, fair at 50 to 69, and irregular below 50; the route does not send a band field.
+Each IST minute of a counted day is asleep inside a served main sleep interval, awake when worn outside sleep, and unknown otherwise. The index and nightly scores compare asleep and awake minutes at the same IST minute 24 hours apart on consecutive days; unknown minutes are skipped. A nightly score uses the pair ending that night and is null without comparable minutes. A score is round half up of `max(0, 200 * matches / compared - 100)`. The band thresholds are regular at 70 or more, fair at 50 to 69, and irregular below 50; the route does not send a band field.
 
 ## Year trend
 

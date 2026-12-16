@@ -189,7 +189,7 @@ func EnergyForDay(in EnergyDayInput) *EnergyResult {
 					break
 				}
 				m := minutes[keys[j]]
-				if !m.hasHR || (float64(m.hr)-*rest)/(*maxHR-*rest) < 0.4 {
+				if !m.hasHR || health.HRReserveFraction(m.hr, *rest, float64(*maxHR)) < health.HRReserveModerate {
 					break
 				}
 				j++
@@ -251,14 +251,14 @@ func EnergyForDay(in EnergyDayInput) *EnergyResult {
 		}
 		if m.workout == nil && awake && steps < 20 && m.hasHR && hrRun[i] &&
 			rest != nil && maxHR != nil && *maxHR > *rest {
-			hrr := (float64(m.hr) - *rest) / (*maxHR - *rest)
+			hrr := health.HRReserveFraction(m.hr, *rest, float64(*maxHR))
 			met := math.Min(6, 1+hrr*(35/3.5-1))
 			value = math.Max(value, b+NetKcal(met, w))
 		}
 		total += value
 	}
 	return &EnergyResult{
-		TotalKcal:       int(math.Floor(total + 0.5)),
+		TotalKcal:       health.RoundHalfUp(total),
 		MinutesWithData: len(keys),
 		rawTotal:        total,
 	}

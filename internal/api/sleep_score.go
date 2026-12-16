@@ -100,15 +100,12 @@ func (h *metricsHandler) sleepNeed(ctx context.Context) (*int, error) {
 	if err != nil {
 		return nil, err
 	}
-	if goals != nil {
-		need := int(goals.SleepMin)
-		return &need, nil
-	}
 	profile, err := h.st.GetProfile(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return profileSleepNeed(profile, health.DayOf(h.now())), nil
+	target, _ := sleepTarget(goals, profile, health.DayOf(h.now()))
+	return target, nil
 }
 
 func sleepScoreOf(dayKey string, row *health.SleepRow, need *int) sleepScoreResponse {
