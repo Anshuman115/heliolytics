@@ -18,6 +18,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `POST /api/sleep/{id}/restore` | `phone` only | none | 204 with an empty body |
 | `GET /api/sleep/deleted` | signed | none | `{count, items}` of soft deleted sessions |
 | `GET /api/activities` | signed | 366 days | `activities`: workouts and auto activities |
+| `GET /api/week-summary` | signed | none | Seven days from a Monday `weekStart`, last week's totals and the busiest day |
 | `GET /api/metrics/hr` | signed | 31 days | `days`: compact heart rate blocks; single-day reads add `latest`, `minuteSummary`, `secondBySecond`, `spotReadings` |
 | `GET /api/metrics/temperature` | signed | 31 days | `days`: compact temperature blocks |
 | `GET /api/metrics/series` | signed | 31 days | `days`: compact blocks with a `metric` key (`hrv`, `stress`, `resp`, `spo2`, `sdnn`) |
@@ -145,6 +146,14 @@ The reference window is the 30 nights before `date`; the target night never ente
 
 The four signals, in order, are `hrv` (`HRV`, `hrv_rmssd_ms`), `rhr` (`Resting HR`, `resting_hr`), `breath` (`Breath`, `resp_rate`) and `temp` (`Skin temperature`, `skin_temp_dev_c`). With no stored data, `baseline.nights` is 0 and `signals` is `[]`.
 
+## Week summary
+
+`GET /api/week-summary?weekStart=YYYY-MM-DD` requires a Monday and echoes it. A missing, repeated or malformed date, or a date that is not a Monday, gets 400 `invalid_date`. `days` always has seven entries oldest first, each with `dayKey`, `recorded`, `steps`, `goalMet`, `activeMin`, `workouts` and `asleepAfter`. A day with canonical data is `recorded` true; an unrecorded day has null measurements. A recorded zero-step day stays `recorded` true with `steps` 0. `goalMet` compares steps with the saved steps goal and is null without steps or a goal.
+
+`activeMin` counts moderate and vigorous minutes. An eligible minute is an observed usable `activity_minutes` minute outside served sleep and not off-wrist. With a valid heart-rate reserve (minute heart rate from `0x57`, `0x4C`, `0x55` then `0x01`; rest is the median `daily_resting_hr` in `[D-90, D)`; max is the profile `maxHr` or `208 - 0.7 * age`; max above rest), a minute at 40 per cent or more of the reserve is moderate and 60 per cent or more is vigorous; a valid heart rate wins over steps. Without a valid reserve, 100 steps or more is moderate and 130 or more is vigorous. Minutes below the moderate threshold are light and not counted.
+
+`workouts` counts the finished `workout` rows from `/api/activities` for the day. `asleepAfter` is the IST `HH:MM` onset of the main sleep of sleep day `D+1`, null when the night has no main sleep. `lastWeek` gives the sums of `steps`, `activeMin` and `workouts` over the seven days before `weekStart`; it is null when no prior day is recorded, and `steps` is null when none of those days has a steps total. `busiestDay` is the day with the most steps, earliest on ties, null when no day has steps.
+
 ## Wear segments
 
 `GET /api/wear-segments?date=YYYY-MM-DD` serves one IST day. `from` and `to` instead return `{"days":[...]}` oldest first, with the same 30-day default and 31-day cap as `/api/metrics/hr`. `date` with `from` or `to` gets 400 `invalid_date`. Every day is present in a range, including a day with no data.
@@ -199,5 +208,6 @@ Then the handler runs.
 - `internal/api/steps.go` and `internal/steps/steps.go`: the steps day, its buckets and its pure derivation.
 - `internal/api/ingest.go` and `internal/api/profile.go`: the write bodies.
 - `internal/store/metrics_list.go`: stored rows to models.
+- `internal/api/week_summary.go` and `internal/health/intensity.go`: the week summary and minute intensity.
 
 See [the request walkthrough](go-request-walkthrough.md) for a step-by-step example.
