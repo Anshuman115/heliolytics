@@ -34,19 +34,13 @@ func parseDeviceInfo(entries []probeEntry) ([]health.StrapAuthInfo, []health.Str
 		if len(raw) == 0 {
 			continue
 		}
-		malformed := func() error {
-			err := newError(errCodeDeviceInfoMalformed, health.TypeProbe, entry.offset,
-				"probe entry %d is a truncated %s reply", i, entry.Kind)
-			err.entryIndex = new(i)
-			return err
-		}
 		switch entry.Kind {
 		case "auth_info":
 			if raw[0] != 0x10 || len(raw) > 1 && raw[1] != 0x00 {
 				continue
 			}
 			if len(raw) < 3 {
-				return nil, nil, nil, malformed()
+				return nil, nil, nil, truncatedEntry(errCodeDeviceInfoMalformed, i, entry)
 			}
 			row := health.StrapAuthInfo{EntryIndex: i, ReceivedAt: entry.ReceivedAt, Status: int(raw[2]), Raw: raw}
 			if raw[2] != 0x01 {
@@ -54,7 +48,7 @@ func parseDeviceInfo(entries []probeEntry) ([]health.StrapAuthInfo, []health.Str
 				continue
 			}
 			if len(raw) < 8 {
-				return nil, nil, nil, malformed()
+				return nil, nil, nil, truncatedEntry(errCodeDeviceInfoMalformed, i, entry)
 			}
 			row.Version = new(int(raw[3]))
 			row.APILevel = new(int(binary.LittleEndian.Uint16(raw[4:6])))
@@ -62,8 +56,8 @@ func parseDeviceInfo(entries []probeEntry) ([]health.StrapAuthInfo, []health.Str
 			row.SupportsPrepareBind = new(int(raw[7]))
 			switch feature {
 			case featureSet, featureClear:
-				if err := decodeAuthTail(&row, raw[8:], feature == featureSet); err != nil {
-					return nil, nil, nil, malformed()
+				if !decodeAuthTail(&row, raw[8:], feature == featureSet) {
+					return nil, nil, nil, truncatedEntry(errCodeDeviceInfoMalformed, i, entry)
 				}
 			default:
 				warnings = append(warnings, Warning{Code: authInfoTailUnparsed, ByteOffset: entry.offset})
@@ -74,7 +68,7 @@ func parseDeviceInfo(entries []probeEntry) ([]health.StrapAuthInfo, []health.Str
 				continue
 			}
 			if len(raw) < 3 {
-				return nil, nil, nil, malformed()
+				return nil, nil, nil, truncatedEntry(errCodeDeviceInfoMalformed, i, entry)
 			}
 			sizes = append(sizes, health.StrapConnectionSize{
 				EntryIndex: i, ReceivedAt: entry.ReceivedAt,
@@ -85,19 +79,18 @@ func parseDeviceInfo(entries []probeEntry) ([]health.StrapAuthInfo, []health.Str
 	return auth, sizes, warnings, nil
 }
 
-// decodeAuthTail fills the layout fields. With ids it reads count, ids,
-// device-ready and up to two optionals; without ids it reads device-ready and
-// the optionals. A missing required byte is an error; a longer suffix is kept
-// only in raw.
-func decodeAuthTail(row *health.StrapAuthInfo, tail []byte, ids bool) error {
+// decodeAuthTail fills the layout fields: with ids, count and ids first, then
+// device-ready and up to two optionals. It reports false when a required byte
+// is missing; a longer suffix is kept only in raw.
+func decodeAuthTail(row *health.StrapAuthInfo, tail []byte, ids bool) bool {
 	if ids {
 		if len(tail) < 1 {
-			return errShortTail
+			return false
 		}
 		count := int(tail[0])
 		tail = tail[1:]
 		if len(tail) < count {
-			return errShortTail
+			return false
 		}
 		row.BoundAppIDs = make([]int, count)
 		for j, id := range tail[:count] {
@@ -106,7 +99,7 @@ func decodeAuthTail(row *health.StrapAuthInfo, tail []byte, ids bool) error {
 		tail = tail[count:]
 	}
 	if len(tail) < 1 {
-		return errShortTail
+		return false
 	}
 	row.SupportsDeviceReady = new(int(tail[0]))
 	tail = tail[1:]
@@ -116,10 +109,8 @@ func decodeAuthTail(row *health.StrapAuthInfo, tail []byte, ids bool) error {
 	if len(tail) >= 2 {
 		row.UnbindToSystemCleanPage = new(int(tail[1]))
 	}
-	return nil
+	return true
 }
-
-var errShortTail = newError(errCodeDeviceInfoMalformed, health.TypeProbe, 0, "auth_info tail is truncated")
 
 // channelFeatureBit reads bit 0 of group 1's first byte from every usable
 // feature_blob entry. No entry, an omitted group 1, or disagreement leaves the

@@ -23,8 +23,8 @@ func parseTemperature(raw []byte, catalog Catalog, window Window) ([]health.Temp
 		flagged := !window.contains(record.at) || value < 0 || value > health.MaxCentiC
 		set.put(record.at, flagged, health.TemperatureSample{At: record.at, CentiC: int(value), OutOfRange: flagged})
 	}
-	out := set.sorted(func(r health.TemperatureSample) time.Time { return r.At })
-	return out, summarize(out, 0,
+	out, result := set.finish(0,
 		func(r health.TemperatureSample) time.Time { return r.At },
-		func(r health.TemperatureSample) bool { return r.OutOfRange }), nil
+		func(r health.TemperatureSample) bool { return r.OutOfRange })
+	return out, result, nil
 }

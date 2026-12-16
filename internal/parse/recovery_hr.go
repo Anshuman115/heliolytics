@@ -34,8 +34,8 @@ func parseRecoveryHR(raw []byte, window Window) ([]health.RecoveryHRBlock, TypeR
 		})
 		pos += recoveryHRHeaderSize + count
 	}
-	out := set.sorted(func(r health.RecoveryHRBlock) time.Time { return r.TrackID })
-	return out, summarize(out, 0,
+	out, result := set.finish(0,
 		func(r health.RecoveryHRBlock) time.Time { return r.TrackID },
-		func(r health.RecoveryHRBlock) bool { return r.OutOfRange }), nil
+		func(r health.RecoveryHRBlock) bool { return r.OutOfRange })
+	return out, result, nil
 }

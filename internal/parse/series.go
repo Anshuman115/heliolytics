@@ -51,10 +51,8 @@ func parseStress(raw []byte, catalog Catalog, window Window) ([]health.StressSam
 		flagged := !window.contains(record.at) || value > health.MaxStress
 		set.put(record.at, flagged, health.StressSample{At: record.at, Source: health.TypeStress, Stress: int(value), OutOfRange: flagged})
 	}
-	out := set.sorted(func(r health.StressSample) time.Time { return r.At })
-	return out, summarize(out, 0,
-		func(r health.StressSample) time.Time { return r.At },
-		func(r health.StressSample) bool { return r.OutOfRange }), nil
+	out, result := set.finish(0, stressSpotSpec.at, stressSpotSpec.flagged)
+	return out, result, nil
 }
 
 var stressSpotSpec = scalarSpec[health.StressSample]{
@@ -82,6 +80,6 @@ func parseScalarRecords[T any](spec scalarSpec[T], raw []byte, window Window) ([
 		flagged := !window.contains(at) || !spec.inRange(int(value))
 		set.put(at, flagged, spec.row(at, int(value), flagged))
 	}
-	out := set.sorted(spec.at)
-	return out, summarize(out, 0, spec.at, spec.flagged), nil
+	out, result := set.finish(0, spec.at, spec.flagged)
+	return out, result, nil
 }

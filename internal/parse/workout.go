@@ -7,6 +7,8 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
+const warningWorkoutStatOutOfRange = "workout_stat_out_of_range"
+
 var workoutVersionMarker = []byte{0x0a, 0x03, 0x32, 0x2e}
 
 // parseWorkoutSummaries splits 0x05 payloads on the version marker. Only a
@@ -57,7 +59,7 @@ func parseWorkoutSummaries(raw []byte, window Window) ([]health.ActivityRow, Typ
 	result := newResult(len(out), droppedRecords+droppedStats, through)
 	if droppedStats > 0 {
 		result.Warnings = append(result.Warnings, Warning{
-			Code: "workout_stat_out_of_range", ByteOffset: firstStatsOffset, Count: droppedStats,
+			Code: warningWorkoutStatOutOfRange, ByteOffset: firstStatsOffset, Count: droppedStats,
 		})
 	}
 	return out, result, nil

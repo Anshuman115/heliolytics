@@ -51,7 +51,11 @@ func FuzzParseBlobs(f *testing.F) {
 			}
 			return window.contains(at)
 		}
+		// Flagged rows are retained on purpose; the domain rules bind eligible rows.
 		for _, row := range batch.Observations.HeartRate {
+			if row.OutOfRange {
+				continue
+			}
 			if !kept(row.At) {
 				t.Fatalf("%s HR row outside the window: %s", code, formatFixtureTime(row.At))
 			}
@@ -60,6 +64,9 @@ func FuzzParseBlobs(f *testing.F) {
 			}
 		}
 		for _, row := range batch.Observations.Steps {
+			if row.OutOfRange {
+				continue
+			}
 			if !kept(row.At) {
 				t.Fatalf("%s step row outside the window", code)
 			}
@@ -68,11 +75,17 @@ func FuzzParseBlobs(f *testing.F) {
 			}
 		}
 		for _, row := range batch.Observations.Temperature {
+			if row.OutOfRange {
+				continue
+			}
 			if row.CentiC < 0 || row.CentiC > health.MaxCentiC {
 				t.Fatalf("%s temperature outside the domain: %d", code, row.CentiC)
 			}
 		}
 		for _, row := range batch.Observations.SpO2 {
+			if row.OutOfRange {
+				continue
+			}
 			if row.Pct < health.MinSpO2Pct || row.Pct > health.MaxSpO2Pct {
 				t.Fatalf("%s SpO2 outside the domain: %d", code, row.Pct)
 			}

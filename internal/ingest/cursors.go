@@ -32,10 +32,7 @@ func confirmedCursors(catalog parse.Catalog, types map[string]parse.TypeResult,
 		default:
 			continue
 		}
-		at, err := time.Parse(time.RFC3339, entry.Cursor)
-		if err != nil {
-			continue
-		}
+		at, _ := time.Parse(time.RFC3339, entry.Cursor) // ParseCatalog rejected a bad cursor
 		out[entry.Code] = at
 	}
 	summary, hasSummary := out[health.TypeWorkout]

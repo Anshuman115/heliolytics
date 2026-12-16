@@ -9,6 +9,13 @@ TMP="${RUNNER_TEMP:-/tmp}"
 step() { printf '\n##### %s\n' "$1"; }
 fail() { printf 'ERROR: %s\n' "$1" >&2; exit 1; }
 
+# ipv6_hint fails with the loopback advice when a docker error is an IPv6 publish failure.
+ipv6_hint() {
+  if grep -Eqi 'ipv6|ip6|cannot assign|address not available|address family' <<<"$1"; then
+    fail "the [::1]:5445:5432 publish failed: enable IPv6 loopback in the Docker daemon"
+  fi
+}
+
 created=
 cleanup() {
   local rc=$?
@@ -79,9 +86,7 @@ if ! err=$(docker create --name "$DB_CONTAINER" \
   -v /var/lib/postgresql/data \
   "$HELIOLYTICS_TEST_DB_IMAGE" 2>&1 >/dev/null); then
   printf '%s\n' "$err" >&2
-  if grep -Eqi 'ipv6|ip6|cannot assign|address not available|address family' <<<"$err"; then
-    fail "the [::1]:5445:5432 publish failed: enable IPv6 loopback in the Docker daemon"
-  fi
+  ipv6_hint "$err"
   fail "docker create failed (see the daemon error above)"
 fi
 created=1
@@ -89,9 +94,7 @@ created=1
 docker cp schema.sql "$DB_CONTAINER:/docker-entrypoint-initdb.d/01_schema.sql" || fail "docker cp schema.sql failed"
 if ! err=$(docker start "$DB_CONTAINER" 2>&1); then
   printf '%s\n' "$err" >&2
-  if grep -Eqi 'ipv6|ip6|cannot assign|address not available|address family' <<<"$err"; then
-    fail "the [::1]:5445:5432 publish failed: enable IPv6 loopback in the Docker daemon"
-  fi
+  ipv6_hint "$err"
   fail "docker start failed (see the daemon error above)"
 fi
 
@@ -119,7 +122,8 @@ python3 -c 'import socket; socket.create_connection(("::1", 5445), 5).close()' |
   fail "nothing accepts connections on [::1]:5445: enable IPv6 loopback in the Docker daemon"
 
 export TEST_DATABASE_URL="$DB_URL"
-export HELIOLYTICS_TEST_DB_CONTAINER_ID="$(docker inspect --format '{{.Id}}' "$DB_CONTAINER")"
+HELIOLYTICS_TEST_DB_CONTAINER_ID=$(docker inspect --format '{{.Id}}' "$DB_CONTAINER")
+export HELIOLYTICS_TEST_DB_CONTAINER_ID
 
 step "2 sqlc generate and diff"
 go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1

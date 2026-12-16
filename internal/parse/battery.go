@@ -25,19 +25,13 @@ func parseBattery(entries []probeEntry) ([]health.BatteryReading, []health.Batte
 		if len(raw) == 0 {
 			continue
 		}
-		malformed := func() error {
-			err := newError(errCodeBatteryEntryMalformed, health.TypeProbe, entry.offset,
-				"probe entry %d is a truncated %s reply", i, entry.Kind)
-			err.entryIndex = new(i)
-			return err
-		}
 		switch entry.Kind {
 		case "battery":
 			if raw[0] != 4 && raw[0] != 5 {
 				continue
 			}
 			if len(raw) < 3 {
-				return nil, nil, malformed()
+				return nil, nil, truncatedEntry(errCodeBatteryEntryMalformed, i, entry)
 			}
 			flags := raw[1]
 			if flags&0xc0 != 0 {
@@ -50,7 +44,7 @@ func parseBattery(entries []probeEntry) ([]health.BatteryReading, []health.Batte
 					continue
 				}
 				if len(rest) < size {
-					return nil, nil, malformed()
+					return nil, nil, truncatedEntry(errCodeBatteryEntryMalformed, i, entry)
 				}
 				fields[bit], rest = rest[:size], rest[size:]
 			}
@@ -84,7 +78,7 @@ func parseBattery(entries []probeEntry) ([]health.BatteryReading, []health.Batte
 				continue
 			}
 			if len(raw) < 2 {
-				return nil, nil, malformed()
+				return nil, nil, truncatedEntry(errCodeBatteryEntryMalformed, i, entry)
 			}
 			if len(raw) > 4 {
 				continue

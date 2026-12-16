@@ -8,10 +8,9 @@ import (
 
 const hrMissing = 0xFF
 
-// heartRateRows emits one row per 0x01 minute that carries a BPM reading. A
-// blank minute and the wire values 0 and 0xff are missing readings and are
-// dropped. A reading outside the health domain, or dated before the kept floor,
-// is retained flagged.
+// heartRateRows emits one row per 0x01 minute with a BPM reading. A blank
+// minute and the wire values 0 and 0xff are dropped. A reading outside the
+// health domain or before the kept floor is retained flagged.
 func heartRateRows(records []health.ActivityMinute) ([]health.HeartRateSample, int) {
 	set := newObservationSet[health.HeartRateSample](len(records))
 	dropped := 0

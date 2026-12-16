@@ -9,20 +9,14 @@ import (
 
 const hrBlockHeaderSize = 6
 
-// parseHRBlocks decodes 0x57 per-second heart-rate blocks inside each catalog
-// page: a u32 start timestamp, a u16 sample count, and count bpm bytes (one per
-// second, no timezone). Trailing 0xFF slots inside each counted block are
-// trimmed as padding; interior 0xFF bytes and out-of-range values remain
-// flagged. Blocks must not span catalog pages.
+// parseHRBlocks decodes 0x57 blocks within each catalog page: u32 start, u16
+// count, then count bpm bytes. Trailing 0xFF padding is trimmed; interior 0xFF
+// and out-of-range values stay flagged. A block never spans pages.
 func parseHRBlocks(raw []byte, catalog Catalog, window Window) ([]health.HeartRateSample, TypeResult, error) {
-	pageSlices, err := pages(health.TypeHRBlocks, raw, findEntry(catalog, health.TypeHRBlocks))
-	if err != nil {
-		return nil, TypeResult{}, err
-	}
 	set := newObservationSet[health.HeartRateSample](0)
 	dropped := 0
 	pageOffset := 0
-	for _, page := range pageSlices {
+	for _, page := range pages(raw, findEntry(catalog, health.TypeHRBlocks)) {
 		pos := 0
 		for pos < len(page) {
 			if len(page)-pos < hrBlockHeaderSize {
@@ -57,8 +51,8 @@ func parseHRBlocks(raw []byte, catalog Catalog, window Window) ([]health.HeartRa
 		}
 		pageOffset += len(page)
 	}
-	out := set.sorted(func(r health.HeartRateSample) time.Time { return r.At })
-	return out, summarize(out, dropped,
+	out, result := set.finish(dropped,
 		func(r health.HeartRateSample) time.Time { return r.At },
-		func(r health.HeartRateSample) bool { return r.OutOfRange }), nil
+		func(r health.HeartRateSample) bool { return r.OutOfRange })
+	return out, result, nil
 }

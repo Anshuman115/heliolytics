@@ -88,7 +88,7 @@ func Persist(ctx context.Context, tx *store.Tx, meta store.SessionMeta,
 	for _, blob := range blobs {
 		payloads[blob.TypeCode] = blob.Payload
 	}
-	_, _, mutation, err := write(ctx, tx, meta.Normalized(), catalog, payloads, blobs)
+	_, _, mutation, err := write(ctx, tx, meta, catalog, payloads, blobs)
 	return mutation, err
 }
 

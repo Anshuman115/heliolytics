@@ -1,6 +1,7 @@
 package parse
 
 import (
+	"slices"
 	"sort"
 	"time"
 )
@@ -50,8 +51,14 @@ func (s observationSet[T]) sorted(at func(T) time.Time) []T {
 	for _, row := range s.flagged {
 		out = append(out, row)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return at(out[i]).Before(at(out[j])) })
+	slices.SortStableFunc(out, func(a, b T) int { return at(a).Compare(at(b)) })
 	return out
+}
+
+// finish sorts the set and summarizes it in one step.
+func (s observationSet[T]) finish(dropped int, at func(T) time.Time, outOfRange func(T) bool) ([]T, TypeResult) {
+	rows := s.sorted(at)
+	return rows, summarize(rows, dropped, at, outOfRange)
 }
 
 // tally counts eligible and flagged rows and the latest eligible time. A

@@ -9,13 +9,9 @@ import (
 
 func parseDailyHR(code string, raw []byte, catalog Catalog, window Window, maxBPM int16) ([]health.DailyHRSample, TypeResult, error) {
 	const stride = 6
-	pageSlices, err := pages(code, raw, findEntry(catalog, code))
-	if err != nil {
-		return nil, TypeResult{}, err
-	}
 	set := newObservationSet[health.DailyHRSample](0)
 	offset := 0
-	for _, page := range pageSlices {
+	for _, page := range pages(raw, findEntry(catalog, code)) {
 		if remainder := len(page) % stride; remainder != 0 {
 			return nil, TypeResult{}, newError(ErrCodeInvalidFraming, code, offset+len(page)-remainder, "incomplete %d-byte record", stride)
 		}
@@ -28,6 +24,6 @@ func parseDailyHR(code string, raw []byte, catalog Catalog, window Window, maxBP
 		offset += len(page)
 	}
 	at := func(row health.DailyHRSample) time.Time { return row.At }
-	rows := set.sorted(at)
-	return rows, summarize(rows, 0, at, func(row health.DailyHRSample) bool { return row.OutOfRange }), nil
+	rows, result := set.finish(0, at, func(row health.DailyHRSample) bool { return row.OutOfRange })
+	return rows, result, nil
 }

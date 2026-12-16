@@ -12,6 +12,9 @@ const (
 	spo2Stride        = 65
 	spo2SleepStride   = 30
 	spo2ModeAutomatic = 0x80
+
+	warningSpO2SleepPlaceholder = "spo2_sleep_placeholder"
+	warningSpO2SleepUnvalidated = "spo2_sleep_unvalidated"
 )
 
 // spO2SleepPlaceholder is the payload every 0x26 record carries on this
@@ -29,11 +32,7 @@ var spO2SleepPlaceholder = []byte{
 // bit seven records an automatic measurement.
 func parseSpO2(raw []byte, catalog Catalog, window Window) ([]health.SpO2Sample, TypeResult, error) {
 	entry := findEntry(catalog, health.TypeSpO2)
-	pageSlices, err := pages(health.TypeSpO2, raw, entry)
-	if err != nil {
-		return nil, TypeResult{}, err
-	}
-	records, err := headeredRecords(health.TypeSpO2, pageSlices, entry, spo2Stride)
+	records, err := headeredRecords(health.TypeSpO2, pages(raw, entry), entry, spo2Stride)
 	if err != nil {
 		return nil, TypeResult{}, err
 	}
@@ -53,21 +52,17 @@ func parseSpO2(raw []byte, catalog Catalog, window Window) ([]health.SpO2Sample,
 			At: at, Source: health.TypeSpO2, Mode: mode, Pct: pct, OutOfRange: flagged,
 		})
 	}
-	out := set.sorted(func(r health.SpO2Sample) time.Time { return r.At })
-	return out, summarize(out, 0,
+	out, result := set.finish(0,
 		func(r health.SpO2Sample) time.Time { return r.At },
-		func(r health.SpO2Sample) bool { return r.OutOfRange }), nil
+		func(r health.SpO2Sample) bool { return r.OutOfRange })
+	return out, result, nil
 }
 
 // parseSpO2Sleep classifies 0x26 records. Every record stays raw: placeholders
 // are firmware constants and unvalidated payloads have no confirmed meaning.
 func parseSpO2Sleep(raw []byte, catalog Catalog) (TypeResult, error) {
 	entry := findEntry(catalog, health.TypeSpO2Sleep)
-	pageSlices, err := pages(health.TypeSpO2Sleep, raw, entry)
-	if err != nil {
-		return TypeResult{}, err
-	}
-	records, err := headeredRecords(health.TypeSpO2Sleep, pageSlices, entry, spo2SleepStride)
+	records, err := headeredRecords(health.TypeSpO2Sleep, pages(raw, entry), entry, spo2SleepStride)
 	if err != nil {
 		return TypeResult{}, err
 	}
@@ -93,12 +88,12 @@ func parseSpO2Sleep(raw []byte, catalog Catalog) (TypeResult, error) {
 	}
 	if placeholders > 0 {
 		result.Warnings = append(result.Warnings, Warning{
-			Code: "spo2_sleep_placeholder", ByteOffset: firstPlaceholder, Count: placeholders,
+			Code: warningSpO2SleepPlaceholder, ByteOffset: firstPlaceholder, Count: placeholders,
 		})
 	}
 	if unvalidated > 0 {
 		result.Warnings = append(result.Warnings, Warning{
-			Code: "spo2_sleep_unvalidated", ByteOffset: firstUnvalidated, Count: unvalidated,
+			Code: warningSpO2SleepUnvalidated, ByteOffset: firstUnvalidated, Count: unvalidated,
 		})
 	}
 	return result, nil

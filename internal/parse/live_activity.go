@@ -16,11 +16,9 @@ const (
 	liveActivityFlagGait           = 1 << 4
 )
 
-// parseLiveActivity decodes live_activity probe entries: a reply (04, status
-// then record) or a push (07, record). Totals count from local midnight, so
-// each row is a snapshot of the day. Empty and unrecognized markers stay
-// raw-only; a recognized marker too short for its known fields rejects the
-// probe type atomically. Gait bytes are kept raw, never inferred.
+// parseLiveActivity decodes live_activity entries: a reply (04, status, record)
+// or a push (07, record). Unrecognized markers stay raw-only; a recognized one
+// too short rejects the probe type. Gait bytes stay raw.
 func parseLiveActivity(entries []probeEntry) ([]health.LiveActivitySnapshot, error) {
 	var out []health.LiveActivitySnapshot
 	for i, entry := range entries {
@@ -31,18 +29,12 @@ func parseLiveActivity(entries []probeEntry) ([]health.LiveActivitySnapshot, err
 		if len(raw) == 0 {
 			continue
 		}
-		malformed := func() error {
-			err := newError(errCodeLiveActivityMalformed, health.TypeProbe, entry.offset,
-				"probe entry %d is a truncated live_activity reply", i)
-			err.entryIndex = new(i)
-			return err
-		}
 		row := health.LiveActivitySnapshot{EntryIndex: i, ReceivedAt: entry.ReceivedAt, Raw: raw}
 		var record []byte
 		switch raw[0] {
 		case 4:
 			if len(raw) < 2 {
-				return nil, malformed()
+				return nil, truncatedEntry(errCodeLiveActivityMalformed, i, entry)
 			}
 			row.Source = "reply"
 			row.Status = new(int(raw[1]))
@@ -54,7 +46,7 @@ func parseLiveActivity(entries []probeEntry) ([]health.LiveActivitySnapshot, err
 			continue
 		}
 		if len(record) < 1 {
-			return nil, malformed()
+			return nil, truncatedEntry(errCodeLiveActivityMalformed, i, entry)
 		}
 		row.Flags = int(record[0])
 		rest := record[1:]
@@ -68,20 +60,20 @@ func parseLiveActivity(entries []probeEntry) ([]health.LiveActivitySnapshot, err
 		}
 		steps, ok := take()
 		if !ok {
-			return nil, malformed()
+			return nil, truncatedEntry(errCodeLiveActivityMalformed, i, entry)
 		}
 		row.Steps = int64(binary.LittleEndian.Uint32(steps))
 		if row.Flags&liveActivityFlagRunning != 0 {
 			field, ok := take()
 			if !ok {
-				return nil, malformed()
+				return nil, truncatedEntry(errCodeLiveActivityMalformed, i, entry)
 			}
 			row.Running = new(int64(binary.LittleEndian.Uint32(field)))
 		}
 		if row.Flags&liveActivityFlagWalking != 0 {
 			field, ok := take()
 			if !ok {
-				return nil, malformed()
+				return nil, truncatedEntry(errCodeLiveActivityMalformed, i, entry)
 			}
 			row.Walking = new(int64(binary.LittleEndian.Uint32(field)))
 		}
@@ -90,11 +82,11 @@ func parseLiveActivity(entries []probeEntry) ([]health.LiveActivitySnapshot, err
 		if hasDistance && hasCalories {
 			distance, ok := take()
 			if !ok {
-				return nil, malformed()
+				return nil, truncatedEntry(errCodeLiveActivityMalformed, i, entry)
 			}
 			calories, ok := take()
 			if !ok {
-				return nil, malformed()
+				return nil, truncatedEntry(errCodeLiveActivityMalformed, i, entry)
 			}
 			row.DistanceM = new(int64(binary.LittleEndian.Uint32(distance)))
 			row.CaloriesKcal = new(int64(binary.LittleEndian.Uint32(calories)))

@@ -8,11 +8,6 @@ import (
 )
 
 func parseHRFlat(source string, raw []byte, catalog Catalog, window Window) ([]health.HeartRateSample, TypeResult, error) {
-	entry := findEntry(catalog, source)
-	pageSlices, err := pages(source, raw, entry)
-	if err != nil {
-		return nil, TypeResult{}, err
-	}
 	stride := 5
 	minBPM, maxBPM := health.MinPerSecondBPM, health.MaxPerSecondBPM
 	if source == health.TypeHRManual {
@@ -22,7 +17,7 @@ func parseHRFlat(source string, raw []byte, catalog Catalog, window Window) ([]h
 
 	set := newObservationSet[health.HeartRateSample](len(raw) / stride)
 	offset := 0
-	for _, page := range pageSlices {
+	for _, page := range pages(raw, findEntry(catalog, source)) {
 		if tail := len(page) % stride; tail != 0 {
 			return nil, TypeResult{}, newError(ErrCodeInvalidFraming, source, offset+len(page)-tail,
 				"incomplete %d-byte heart rate record", stride)
@@ -39,8 +34,8 @@ func parseHRFlat(source string, raw []byte, catalog Catalog, window Window) ([]h
 		}
 		offset += len(page)
 	}
-	out := set.sorted(func(r health.HeartRateSample) time.Time { return r.At })
-	return out, summarize(out, 0,
+	out, result := set.finish(0,
 		func(r health.HeartRateSample) time.Time { return r.At },
-		func(r health.HeartRateSample) bool { return r.OutOfRange }), nil
+		func(r health.HeartRateSample) bool { return r.OutOfRange })
+	return out, result, nil
 }
