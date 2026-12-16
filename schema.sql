@@ -452,6 +452,13 @@ CREATE TABLE daily_metrics (
 );
 
 
+CREATE TABLE daily_energy (
+  day_key           DATE PRIMARY KEY,
+  total_kcal        INT NOT NULL CHECK (total_kcal >= 0),
+  minutes_with_data INT NOT NULL CHECK (minutes_with_data BETWEEN 0 AND 1440)
+);
+
+
 CREATE TABLE coverage (
   type_code     TEXT PRIMARY KEY CHECK (type_code ~ '^(0x[0-9A-F]{2}|ch[0-9a-f]{4}_[0-9a-f]{2}|probe)$'),
   data_through  TIMESTAMPTZ NOT NULL,
@@ -633,7 +640,7 @@ BEGIN
     sleep_oxygen_nights, sleep_oxygen_events,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
     pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces,
-    goals, check_ins, notes, sleep_edits, sleep_plan
+    goals, check_ins, notes, sleep_edits, sleep_plan, daily_energy
     TO heliolytics_app;
 
   GRANT SELECT, INSERT ON
@@ -643,7 +650,7 @@ BEGIN
     TO heliolytics_app;
 
   GRANT DELETE ON
-    auth_nonces, sleep_sessions, activities, coverage, daily_metrics, sleep_edits
+    auth_nonces, sleep_sessions, activities, coverage, daily_metrics, sleep_edits, daily_energy
     TO heliolytics_app;
 
   GRANT SELECT ON canonical_day_keys, heart_rate_minute_mean TO heliolytics_app;

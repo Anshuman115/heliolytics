@@ -62,6 +62,7 @@ type dayMetric struct {
 	WorkoutCount        int                  `json:"workoutCount"`
 	AutoActivityCount   int                  `json:"autoActivityCount"`
 	WorkoutCalories     *int                 `json:"workoutCalories"`
+	DayCaloriesKcal     *int                 `json:"dayCaloriesKcal"`
 	TrainingLoad        *float64             `json:"trainingLoad"`
 	PaiScore            *int                 `json:"paiScore"`
 	Readiness           *int                 `json:"readiness"`
@@ -123,12 +124,25 @@ func (h *metricsHandler) days(w http.ResponseWriter, r *http.Request) {
 		sdnnByDay[day.DayKey] = day
 	}
 	fromKey, toKey := formatDay(from), formatDay(to)
+	energyDays, err := h.st.ListDailyEnergy(r.Context(), fromKey, toKey)
+	if err != nil {
+		writeStoreFailure(w, "days", err, "")
+		return
+	}
+	energyByDay := make(map[string]int, len(energyDays))
+	for _, day := range energyDays {
+		energyByDay[day.DayKey] = day.TotalKcal
+	}
 	out := make([]dayMetric, 0, len(rows))
 	for _, row := range rows {
 		if row.DayKey < fromKey || row.DayKey > toKey {
 			continue
 		}
-		out = append(out, dayMetricOf(row, sdnnByDay, ctx))
+		metric := dayMetricOf(row, sdnnByDay, ctx)
+		if kcal, ok := energyByDay[row.DayKey]; ok {
+			metric.DayCaloriesKcal = new(kcal)
+		}
+		out = append(out, metric)
 	}
 	writeJSON(w, http.StatusOK, daysResponse{Days: out})
 }

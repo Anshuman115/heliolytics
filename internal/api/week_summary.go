@@ -175,6 +175,10 @@ func (h *metricsHandler) activeMinutesByDay(ctx context.Context, from, to time.T
 	if err != nil {
 		return nil, err
 	}
+	servedRestingRows, err := h.st.ServedRestingHR(ctx, from.AddDate(0, 0, -90), to.AddDate(0, 0, -1))
+	if err != nil {
+		return nil, err
+	}
 
 	stepsByMinute := make(map[int64]int, len(stepMinutes))
 	for _, row := range stepMinutes {
@@ -188,8 +192,8 @@ func (h *metricsHandler) activeMinutesByDay(ctx context.Context, from, to time.T
 	maxByDay := make(map[string]*float64, weekSummaryDays*2)
 	for day := from; day.Before(to); day = day.AddDate(0, 0, 1) {
 		key := formatDay(day)
-		restByDay[key] = restingHRMedian(restingRows, day)
-		maxByDay[key] = maxHRForDay(day, profile)
+		restByDay[key] = health.RestingHRMedian(restingRows, servedRestingRows, day)
+		maxByDay[key] = health.MaxHRForDay(day, profile.MaxHR, profile.BirthDate)
 	}
 
 	active := make(map[string]int, len(restByDay))
@@ -218,32 +222,6 @@ func withinSleep(intervals []health.InstantInterval, at time.Time) bool {
 		return intervals[i].To.After(at)
 	})
 	return i < len(intervals) && !intervals[i].From.After(at)
-}
-
-func restingHRMedian(rows []store.DailyHRValue, day time.Time) *float64 {
-	from := day.AddDate(0, 0, -90)
-	values := make([]float64, 0, len(rows))
-	for _, row := range rows {
-		if !row.Day.Before(from) && row.Day.Before(day) {
-			values = append(values, float64(row.BPM))
-		}
-	}
-	if len(values) == 0 {
-		return nil
-	}
-	return new(health.Median(values))
-}
-
-func maxHRForDay(day time.Time, profile store.Profile) *float64 {
-	if profile.MaxHR != nil {
-		return new(float64(*profile.MaxHR))
-	}
-	if profile.BirthDate != nil {
-		if age := health.CompletedAge(day, *profile.BirthDate); age >= 0 {
-			return new(208 - 0.7*float64(age))
-		}
-	}
-	return nil
 }
 
 func lastWeekTotals(weekStart time.Time, daysByKey map[string]store.DayMetric,

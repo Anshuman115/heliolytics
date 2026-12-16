@@ -10,10 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-type DailyHRValue struct {
-	Day time.Time
-	BPM int
-}
+type DailyHRValue = health.DailyHR
 
 func (s *Store) DailyRestingHr(ctx context.Context, from, to time.Time) ([]DailyHRValue, error) {
 	rows, err := s.q.DailyRestingHr(ctx, db.DailyRestingHrParams{FromDay: pgDate(health.DayOf(from)), ToDay: pgDate(health.DayOf(to))})
@@ -22,7 +19,33 @@ func (s *Store) DailyRestingHr(ctx context.Context, from, to time.Time) ([]Daily
 	}
 	out := make([]DailyHRValue, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, DailyHRValue{Day: dateOf(row.DayKey), BPM: int(row.Bpm)})
+		out = append(out, DailyHRValue{Day: dateOf(row.DayKey), BPM: float64(row.Bpm)})
+	}
+	return out, nil
+}
+
+func (t *Tx) DailyRestingHr(ctx context.Context, from, to time.Time) ([]DailyHRValue, error) {
+	rows, err := t.q.DailyRestingHr(ctx, db.DailyRestingHrParams{FromDay: pgDate(health.DayOf(from)), ToDay: pgDate(health.DayOf(to))})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DailyHRValue, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, DailyHRValue{Day: dateOf(row.DayKey), BPM: float64(row.Bpm)})
+	}
+	return out, nil
+}
+
+func (s *Store) ServedRestingHR(ctx context.Context, from, to time.Time) ([]DailyHRValue, error) {
+	rows, err := s.q.ListServedRestingHr(ctx, db.ListServedRestingHrParams{
+		FromDay: pgDate(health.DayOf(from)), ToDay: pgDate(health.DayOf(to)),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DailyHRValue, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, DailyHRValue{Day: dateOf(row.DayKey), BPM: float64(row.RestingHr.Float32)})
 	}
 	return out, nil
 }
@@ -34,7 +57,7 @@ func (s *Store) DailyMaxHr(ctx context.Context, from, to time.Time) ([]DailyHRVa
 	}
 	out := make([]DailyHRValue, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, DailyHRValue{Day: dateOf(row.DayKey), BPM: int(row.Bpm)})
+		out = append(out, DailyHRValue{Day: dateOf(row.DayKey), BPM: float64(row.Bpm)})
 	}
 	return out, nil
 }

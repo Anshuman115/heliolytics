@@ -89,6 +89,12 @@ type Coverage struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type DailyEnergy struct {
+	DayKey          pgtype.Date `json:"day_key"`
+	TotalKcal       int32       `json:"total_kcal"`
+	MinutesWithData int32       `json:"minutes_with_data"`
+}
+
 type DailyMaxHr struct {
 	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
 	TzQuarterHours int16              `json:"tz_quarter_hours"`

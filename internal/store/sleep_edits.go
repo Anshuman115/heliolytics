@@ -141,13 +141,37 @@ func listSleepViews(ctx context.Context, q *db.Queries, fromDay, toDay time.Time
 		return nil, err
 	}
 	sessions := make([]health.SleepRow, 0, len(rows))
-	ids := make([]string, 0, len(rows))
 	for _, r := range rows {
 		row, err := sleepRowOf(r.SleepSession)
 		if err != nil {
 			return nil, err
 		}
 		sessions = append(sessions, row)
+	}
+	return applySleepEdits(ctx, q, sessions)
+}
+
+func listSleepViewsOverlapping(ctx context.Context, q *db.Queries, from, to time.Time) ([]SleepView, error) {
+	rows, err := q.ListSleepSessionsOverlapping(ctx, db.ListSleepSessionsOverlappingParams{
+		FromAt: tsAt(from), ToAt: tsAt(to),
+	})
+	if err != nil {
+		return nil, err
+	}
+	sessions := make([]health.SleepRow, 0, len(rows))
+	for _, r := range rows {
+		row, err := sleepRowOf(r.SleepSession)
+		if err != nil {
+			return nil, err
+		}
+		sessions = append(sessions, row)
+	}
+	return applySleepEdits(ctx, q, sessions)
+}
+
+func applySleepEdits(ctx context.Context, q *db.Queries, sessions []health.SleepRow) ([]SleepView, error) {
+	ids := make([]string, 0, len(sessions))
+	for _, row := range sessions {
 		ids = append(ids, health.SleepSessionID(row, row.IsNap))
 	}
 	edits := make(map[string]*SleepEdit, len(ids))

@@ -58,6 +58,8 @@ No other route exists. The API does not serve separate routes for workout lists,
 
 Every key is present. A metric that the store does not hold is null, never zero. `spo2Samples`, `napCount`, `workoutCount` and `autoActivityCount` are counts and are always numbers.
 
+`dayCaloriesKcal` is the rounded whole-day energy estimate for the IST day, null when the profile lacks weight, height or birth date or the day has no eligible energy minute. It is stored separately from `workoutCalories`; no other calorie key is served.
+
 `readiness` and `readinessComponents` come from the stored row. `readinessStatus` is the `status` field inside the components. `readinessBand` comes from the stored score: `good` at 67 or more, `fair` at 34 to 66, and `low` at 33 or less. Clients do not compute the band. A day with too few inputs keeps its status and has a null score.
 
 `verdict` is `Push` at 80 or more, `Train` from 67 to 79, `Easy` from 34 to 66 and `Rest` below 34, only when the day's readiness status is `scored`; otherwise null. `recoveryBaseline` is `{average,nightsScored}` over the scored readiness days in the 30 IST days before the row's day; `average` is rounded half up and null when `nightsScored` is 0. `sleepDebtMin` is `max(0, target - asleep minutes of the day's main sleep and naps)`, where `target` is the saved `sleep_min` goal, else the profile sleep need; it is null when the target or sleep is missing.
@@ -118,6 +120,8 @@ When `perHour` is null, `reason` is the first match: `no_night` (no unflagged ni
 `GET /api/profile` returns all 15 keys (`name`, `birthDate`, `sex`, `heightCm`, `weightKg`, `units`, `timeFormat`, `weekStart`, `activityLevel`, `onBetaBlockers`, `pregnant`, `sleepNeedMin`, `sleepNeedSource`, `sleepNeedAgeRangeMin`, `sleepNeedAgeRangeMax`). Absent fields stay null. When `sleepNeedMin` is stored, `sleepNeedSource` is `profile`. Otherwise, when `birthDate` is set, `sleepNeedMin` uses the age guideline midpoint, `sleepNeedSource` is `age`, and `sleepNeedAgeRangeMin`/`Max` carry the guideline bounds. Without either input, all four sleep-need fields stay null.
 
 `GET /api/hr-zones` returns `{"maxHr": ..., "source": ...}` in bpm. An explicit `maxHr` setting sets `source` to `profile`. Otherwise a valid `birthDate` yields the rounded `208 - 0.7 * age` estimate with `source` `age`. Without either input, both fields stay null.
+
+A `PUT /api/profile` that changes `birthDate`, `sex`, `heightCm`, `weightKg` or `maxHr` reruns the rollup for every stored day in the same transaction.
 
 ## Goals
 
@@ -181,7 +185,7 @@ The four signals, in order, are `hrv` (`HRV`, `hrv_rmssd_ms`), `rhr` (`Resting H
 
 `GET /api/week-summary?weekStart=YYYY-MM-DD` requires a Monday and echoes it. A missing, repeated or malformed date, or a date that is not a Monday, gets 400 `invalid_date`. `days` always has seven entries oldest first, each with `dayKey`, `recorded`, `steps`, `goalMet`, `activeMin`, `workouts` and `asleepAfter`. A day with canonical data is `recorded` true; an unrecorded day has null measurements. A recorded zero-step day stays `recorded` true with `steps` 0. `goalMet` compares steps with the saved steps goal and is null without steps or a goal.
 
-`activeMin` counts moderate and vigorous minutes. An eligible minute is an observed usable `activity_minutes` minute outside served sleep and not off-wrist. With a valid heart-rate reserve (minute heart rate from `0x57`, `0x4C`, `0x55` then `0x01`; rest is the median `daily_resting_hr` in `[D-90, D)`; max is the profile `maxHr` or `208 - 0.7 * age`; max above rest), a minute at 40 per cent or more of the reserve is moderate and 60 per cent or more is vigorous; a valid heart rate wins over steps. Without a valid reserve, 100 steps or more is moderate and 130 or more is vigorous. Minutes below the moderate threshold are light and not counted.
+`activeMin` counts moderate and vigorous minutes. An eligible minute is an observed usable `activity_minutes` minute outside served sleep and not off-wrist. With a valid heart-rate reserve (minute heart rate from `0x57`, `0x4C`, `0x55` then `0x01`; rest is the median `daily_resting_hr` in `[D-90, D)`, falling back to the median served `resting_hr` in that window when none exists; max is the profile `maxHr` or `208 - 0.7 * age`; max above rest), a minute at 40 per cent or more of the reserve is moderate and 60 per cent or more is vigorous; a valid heart rate wins over steps. Without a valid reserve, 100 steps or more is moderate and 130 or more is vigorous. Minutes below the moderate threshold are light and not counted.
 
 `workouts` counts the finished `workout` rows from `/api/activities` for the day. `asleepAfter` is the IST `HH:MM` onset of the main sleep of sleep day `D+1`, null when the night has no main sleep. `lastWeek` gives the sums of `steps`, `activeMin` and `workouts` over the seven days before `weekStart`; it is null when no prior day is recorded, and `steps` is null when none of those days has a steps total. `busiestDay` is the day with the most steps, earliest on ties, null when no day has steps.
 

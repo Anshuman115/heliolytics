@@ -28,6 +28,8 @@ func TestDailyMetricsKeepsNullsAndZeros(t *testing.T) {
 	seed(t, st, `INSERT INTO daily_metrics
 		(day_key, readiness, readiness_components)
 		VALUES ('2026-10-02', 42, '{"status":"scored","score":42,"raw":50,"baselineNights":20,"components":[],"flags":[]}'::jsonb)`)
+	seed(t, st, `INSERT INTO daily_energy (day_key, total_kcal, minutes_with_data)
+		VALUES ('2026-10-02', 1234, 100)`)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/daily-metrics?from=2026-10-01&to=2026-10-03", nil)
 	signRequest(t, keys, "web", req, nil)
@@ -74,8 +76,14 @@ func TestDailyMetricsKeepsNullsAndZeros(t *testing.T) {
 	if _, present := first["timeInBedMins"]; !present {
 		t.Fatal("timeInBedMins key missing")
 	}
+	if value, present := first["dayCaloriesKcal"]; !present || value != nil {
+		t.Fatalf("dayCaloriesKcal = %v (present=%v), want null", value, present)
+	}
 
 	second := body.Days[1]
+	if kcal, ok := second["dayCaloriesKcal"].(float64); !ok || kcal != 1234 {
+		t.Fatalf("dayCaloriesKcal = %v, want 1234", second["dayCaloriesKcal"])
+	}
 	if second["readinessStatus"] != "scored" {
 		t.Fatalf("readinessStatus = %v", second["readinessStatus"])
 	}
