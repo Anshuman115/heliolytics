@@ -25,6 +25,7 @@ const (
 	CodeForbidden          = "forbidden"
 	CodeRateLimited        = "rate_limited"
 	CodeNotFound           = "not_found"
+	CodeRestoreExpired     = "restore_expired"
 	CodeMethodNotAllowed   = "method_not_allowed"
 	CodeServerBusy         = "server_busy"
 	CodeRequestTimeout     = "request_timeout"
@@ -52,6 +53,7 @@ var errorMessages = map[string]string{
 	CodeForbidden:          "this credential cannot write",
 	CodeRateLimited:        "too many requests",
 	CodeNotFound:           "no such route",
+	CodeRestoreExpired:     "the restore window has passed",
 	CodeMethodNotAllowed:   "method not allowed for this route",
 	CodeServerBusy:         "the server is busy",
 	CodeRequestTimeout:     "the request timed out",

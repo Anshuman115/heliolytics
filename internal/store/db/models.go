@@ -291,6 +291,14 @@ type SdnnSample struct {
 	FlagKey        string             `json:"flag_key"`
 }
 
+type SleepEdit struct {
+	ID          string             `json:"id"`
+	EditedStart pgtype.Timestamptz `json:"edited_start"`
+	EditedEnd   pgtype.Timestamptz `json:"edited_end"`
+	DeletedAt   pgtype.Timestamptz `json:"deleted_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type SleepObservation struct {
 	StartedAt       pgtype.Timestamptz `json:"started_at"`
 	EndedAt         pgtype.Timestamptz `json:"ended_at"`

@@ -78,6 +78,10 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 		if err != nil {
 			return err
 		}
+		sleepEdits, err := src.ListSleepEdits(ctx)
+		if err != nil {
+			return err
+		}
 		return target.WithTx(ctx, func(dst *store.Tx) error {
 			fresh, err := dst.IsFreshTarget(ctx)
 			if err != nil {
@@ -101,6 +105,11 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 			}
 			for _, note := range notes {
 				if err := dst.PutNote(ctx, note.Day, note.Slot, note.Text); err != nil {
+					return err
+				}
+			}
+			for _, edit := range sleepEdits {
+				if err := dst.PutSleepEditRow(ctx, edit); err != nil {
 					return err
 				}
 			}

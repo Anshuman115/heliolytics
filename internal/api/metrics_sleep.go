@@ -1,7 +1,6 @@
 package api
 
 import (
-	"fmt"
 	"net/http"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -67,32 +66,32 @@ func (h *metricsHandler) sleep(w http.ResponseWriter, r *http.Request) {
 }
 
 func groupSleepDay(dayKey string, metrics []store.SleepMetric) sleepDay {
-	naps := make([]health.SleepRow, 0, len(metrics))
-	var main *health.SleepRow
+	naps := make([]store.SleepMetric, 0, len(metrics))
+	var main *store.SleepMetric
 	for i := range metrics {
-		row := metrics[i].Row
-		if row.IsNap {
-			naps = append(naps, row)
+		metric := metrics[i]
+		if metric.Row.IsNap {
+			naps = append(naps, metric)
 			continue
 		}
-		if main == nil || row.TotalMins > main.TotalMins ||
-			(row.TotalMins == main.TotalMins && row.StartedAt.Before(main.StartedAt)) {
-			main = &row
+		if main == nil || metric.Row.TotalMins > main.Row.TotalMins ||
+			(metric.Row.TotalMins == main.Row.TotalMins && metric.Row.StartedAt.Before(main.Row.StartedAt)) {
+			main = &metric
 		}
 	}
 
 	out := sleepDay{DayKey: dayKey, Naps: make([]sleepSession, 0, len(naps))}
 	if main != nil {
-		session := sleepSessionOf(*main, false)
+		session := sleepSessionOf(main.ID, main.Row, false)
 		out.Main = &session
 	}
 	for _, nap := range naps {
-		out.Naps = append(out.Naps, sleepSessionOf(nap, true))
+		out.Naps = append(out.Naps, sleepSessionOf(nap.ID, nap.Row, true))
 	}
 	return out
 }
 
-func sleepSessionOf(row health.SleepRow, isNap bool) sleepSession {
+func sleepSessionOf(id string, row health.SleepRow, isNap bool) sleepSession {
 	stages := make([]sleepStage, 0, len(row.Stages))
 	for _, stage := range row.Stages {
 		stages = append(stages, sleepStage{
@@ -102,7 +101,7 @@ func sleepSessionOf(row health.SleepRow, isNap bool) sleepSession {
 		})
 	}
 	session := sleepSession{
-		ID:              sleepSessionID(row, isNap),
+		ID:              id,
 		StartedAt:       formatInstant(row.StartedAt),
 		EndedAt:         formatInstant(row.EndedAt),
 		Score:           row.Score,
@@ -118,12 +117,4 @@ func sleepSessionOf(row health.SleepRow, isNap bool) sleepSession {
 		session.Score = nil
 	}
 	return session
-}
-
-func sleepSessionID(row health.SleepRow, isNap bool) string {
-	kind := "m"
-	if isNap {
-		kind = "n"
-	}
-	return fmt.Sprintf("s%s%s%d", health.DayOf(row.DayKey).Format("20060102"), kind, row.StartedAt.Unix())
 }

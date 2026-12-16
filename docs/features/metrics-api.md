@@ -12,6 +12,11 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /version` | public | none | `commit` and `builtAt`. Each is null when the build did not set it |
 | `GET /api/daily-metrics` | signed | 366 days | `days`: one row for each stored IST day |
 | `GET /api/sleep` | signed | 366 days | `days`: `dayKey`, `main`, `naps`; each session has `id` |
+| `GET /api/sleep/{id}` | signed | none | One session's served times, stage minutes and efficiency |
+| `PATCH /api/sleep/{id}` | `phone` only | none | 200 with the updated `sleep-id` session |
+| `DELETE /api/sleep/{id}` | `phone` only | none | 204 with an empty body |
+| `POST /api/sleep/{id}/restore` | `phone` only | none | 204 with an empty body |
+| `GET /api/sleep/deleted` | signed | none | `{count, items}` of soft deleted sessions |
 | `GET /api/activities` | signed | 366 days | `activities`: workouts and auto activities |
 | `GET /api/metrics/hr` | signed | 31 days | `days`: compact heart rate blocks; single-day reads add `latest`, `minuteSummary`, `secondBySecond`, `spotReadings` |
 | `GET /api/metrics/temperature` | signed | 31 days | `days`: compact temperature blocks |
@@ -67,6 +72,14 @@ A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A 
 `GET /api/sleep` returns one entry per stored IST sleep day, with `main` (or null) and `naps` (an array, empty when none). Every served main and nap carries an `id`: an opaque URL-safe string derived from the sleep day, the kind (`m` main, `n` nap) and the original start instant, for example `s20260621m1782066600`. The same session gets the same id after re-upload and rebuild. A nap's `score` is null.
 
 A sleep day is the IST date of the record's belong time (offset 4) plus 2 hours. Minute fields count from the IST midnight of that day minus 24 hours, so raw minute 1440 is that day's midnight and 1500 is 01:00 IST. An interval longer than 20 hours or ending at or before its start is not served. One eligible night record wins each sleep day as a group: the last eligible record in one upload, then the greatest `(observed_at, session_id)` across uploads. A winning group without naps removes the earlier naps, a valid nap-only group can win, and a record with no eligible session never replaces an earlier group.
+
+The served session is the strap row with its edit applied. `GET /api/sleep/{id}` returns `id`, `dayKey`, `nap`, `start`, `end`, `originalStart`, `originalEnd`, `edited`, `score`, `efficiencyPct` and `stageMin {deep,rem,light,wake}`. `start` and `end` are the served bounds and the original fields are the strap bounds. The id always derives from the strap row, never from edited bounds. A trimmed session clips its stages to the new bounds, recomputes stage minutes, `total = deep + rem + light` and efficiency, and has a null `score`; a session with no stages keeps its strap minute totals and only changes bounds. `efficiencyPct` is `round(100 * total / (total + wake))` and null when time in bed is zero.
+
+`PATCH /api/sleep/{id}` accepts a strict JSON object with only `start` and `end` as RFC 3339 UTC instants. Missing, extra or malformed fields get 400 `invalid_body`. `start` must be before `end`, and both must lie inside the original bounds; otherwise 422 `invalid_range` and nothing changes. Setting the original bounds clears the edit. A deleted session answers 404 `not_found`.
+
+`DELETE /api/sleep/{id}` soft deletes a session and `POST /api/sleep/{id}/restore` clears the delete within seven days. Both are idempotent 204 writes: a repeated delete keeps `deletedAt`, and restoring a session that is not deleted changes nothing. Restoring once `deletedAt + 7 days` has passed gets 409 `restore_expired`. Unknown or deleted ids answer 404 `not_found` on PATCH, and unknown ids answer 404 on DELETE and restore. Deleting removes the session from `GET /api/sleep` and from daily totals; restoring puts it back. Every write reruns the rollup for the session's sleep day in the same transaction.
+
+`GET /api/sleep/deleted` returns `count` and `items` for soft deleted sessions whose `deletedAt + 7 days` is still after now, ordered by `dayKey` descending then served `start` descending. Each item has `id`, `dayKey`, `start`, `end`, `nap`, `score`, `deletedAt` and `restoreUntil`. `start` and `end` are the served bounds, and `score` is null for naps or when absent.
 
 ## Coverage
 
@@ -168,7 +181,7 @@ Each request passes these layers in order: the access log, the request timeout, 
 3. It checks the MAC.
 4. It checks the permission.
 5. It applies the kid rate limit.
-6. On `PUT /api/profile`, `PUT /api/goals`, `PUT /api/check-ins/{date}` and `POST /api/ingest` only, it takes a body slot, reads the bounded body and checks its hash.
+6. On `PUT /api/profile`, `PUT /api/goals`, `PUT /api/check-ins/{date}`, `PATCH /api/sleep/{id}` and `POST /api/ingest` only, it takes a body slot, reads the bounded body and checks its hash.
 7. It runs the route preparation.
 8. It consumes the nonce.
 

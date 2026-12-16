@@ -218,8 +218,17 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/health":  {http.MethodGet: {handler: http.HandlerFunc(serveHealth)}},
 		"/version": {http.MethodGet: {handler: http.HandlerFunc(version.serve)}},
 
-		"/api/daily-metrics":   {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.days)}},
-		"/api/sleep":           {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.sleep)}},
+		"/api/daily-metrics": {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.days)}},
+		"/api/sleep":         {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.sleep)}},
+		"/api/sleep/deleted": {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.deletedSleep)}},
+		"/api/sleep/{id}": {
+			http.MethodGet:    {protected: true, handler: http.HandlerFunc(metrics.sleepSession)},
+			http.MethodPatch:  {protected: true, maxBody: maxSleepEditBody, prepare: prepareSleepEdit, handler: http.HandlerFunc(metrics.patchSleep)},
+			http.MethodDelete: {protected: true, handler: http.HandlerFunc(metrics.deleteSleep)},
+		},
+		"/api/sleep/{id}/restore": {
+			http.MethodPost: {protected: true, handler: http.HandlerFunc(metrics.restoreSleep)},
+		},
 		"/api/activities":      {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.activities)}},
 		"/api/battery-history": {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.batteryHistory)}},
 

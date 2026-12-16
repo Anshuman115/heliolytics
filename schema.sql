@@ -283,6 +283,16 @@ CREATE TABLE sleep_sessions (
 );
 CREATE INDEX sleep_sessions_day ON sleep_sessions (day_key);
 
+CREATE TABLE sleep_edits (
+  id           TEXT PRIMARY KEY,
+  edited_start TIMESTAMPTZ,
+  edited_end   TIMESTAMPTZ,
+  deleted_at   TIMESTAMPTZ,
+  updated_at   TIMESTAMPTZ NOT NULL,
+  CHECK ((edited_start IS NULL) = (edited_end IS NULL)),
+  CHECK (edited_start IS NULL OR edited_end > edited_start)
+);
+
 CREATE TABLE activities (
   started_at    TIMESTAMPTZ NOT NULL,
   kind          TEXT NOT NULL CHECK (kind IN ('workout', 'auto')),
@@ -582,7 +592,7 @@ BEGIN
     sdnn_samples, daily_resting_hr, daily_max_hr,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
     pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces,
-    goals, check_ins, notes
+    goals, check_ins, notes, sleep_edits
     TO heliolytics_app;
 
   GRANT SELECT, INSERT ON
@@ -592,7 +602,7 @@ BEGIN
     TO heliolytics_app;
 
   GRANT DELETE ON
-    auth_nonces, sleep_sessions, activities, coverage, daily_metrics
+    auth_nonces, sleep_sessions, activities, coverage, daily_metrics, sleep_edits
     TO heliolytics_app;
 
   GRANT SELECT ON canonical_day_keys, heart_rate_minute_mean TO heliolytics_app;
