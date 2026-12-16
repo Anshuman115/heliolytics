@@ -167,60 +167,135 @@ func sameNames(a, b map[string]bool) bool {
 	return true
 }
 
-func TestSleepOverlapChainKeepsEveryCandidateAndEndsAtAC(t *testing.T) {
+func latestChainName(uploaded []string) string {
+	latest := ""
+	for _, name := range uploaded {
+		if latest == "" || chainObservedAt(name).After(chainObservedAt(latest)) {
+			latest = name
+		}
+	}
+	return latest
+}
+
+func TestSleepDayGroupKeepsNewestObservation(t *testing.T) {
 	for _, order := range chainOrders {
 		t.Run(strings.Join(order, ""), func(t *testing.T) {
 			st := newTestStore(t)
 			for _, name := range []string{"a", "b", "c"} {
-				started := chainDay
-				seedSession(t, st, "chain-"+name, started, chainObservedAt(name))
+				seedSession(t, st, "chain-"+name, chainDay, chainObservedAt(name))
 			}
 
 			uploaded := make([]string, 0, len(order))
-			previous := map[string]bool{}
+			previous := ""
 			for step, name := range order {
 				uploaded = append(uploaded, name)
 				start, end := chainInterval(name)
 				mut := writeSleep(t, st, false, "chain-"+name, chainObservedAt(name), sleepCandidate(start, end))
-				want := chainWinners(uploaded)
-				wantChanged := !sameNames(want, previous)
+				latest := latestChainName(uploaded)
+				wantChanged := latest != previous
 				if mut.Changed != wantChanged {
 					t.Fatalf("step %d (%s) changed = %v, want %v", step, name, mut.Changed, wantChanged)
 				}
 				got := canonicalSleep(t, st)
-				gotNames := map[string]bool{}
-				for _, row := range got {
-					gotNames[nameForInterval(row.StartedAt)] = true
+				if len(got) != 1 || nameForInterval(got[0].StartedAt) != latest {
+					t.Fatalf("step %d canonical = %+v, want only %s", step, got, latest)
 				}
-				if !sameNames(gotNames, want) {
-					t.Fatalf("step %d canonical = %v, want %v", step, gotNames, want)
-				}
-				previous = want
+				previous = latest
 			}
 			if n := countRows(t, st, "sleep_observations"); n != 3 {
 				t.Fatalf("candidate rows = %d, want all three retained", n)
 			}
 
 			startC, endC := chainInterval("c")
-			startA, endA := chainInterval("a")
 			retry := writeSleep(t, st, true, "chain-c", chainObservedAt("c"), sleepCandidate(startC, endC))
 			if retry.Changed {
 				t.Fatalf("exact candidate retry reported a change: %+v", retry)
 			}
 			rows := canonicalSleep(t, st)
-			if len(rows) != 2 {
-				t.Fatalf("canonical rows = %d, want A and C", len(rows))
+			if len(rows) != 1 || !rows[0].StartedAt.Equal(startC) || !rows[0].EndedAt.Equal(endC) {
+				t.Fatalf("canonical sleep = %+v, want only C", rows)
 			}
-			if !rows[0].StartedAt.Equal(startA) || !rows[0].EndedAt.Equal(endA) {
-				t.Fatalf("first canonical sleep = %v", rows[0])
-			}
-			if !rows[1].StartedAt.Equal(startC) || !rows[1].EndedAt.Equal(endC) {
-				t.Fatalf("second canonical sleep = %v", rows[1])
-			}
-			if rows[0].TotalMins+rows[1].TotalMins != 120 {
-				t.Fatalf("canonical sleep minutes = %d, want 120", rows[0].TotalMins+rows[1].TotalMins)
+			if rows[0].TotalMins != 60 {
+				t.Fatalf("canonical sleep minutes = %d, want 60", rows[0].TotalMins)
 			}
 		})
+	}
+}
+
+func sleepNapCandidate(start, end time.Time) health.SleepRow {
+	row := sleepCandidate(start, end)
+	row.IsNap = true
+	row.Score = nil
+	mins := int(end.Sub(start) / time.Minute)
+	row.TotalMins = mins
+	row.LightMins = mins
+	return row
+}
+
+func TestSleepDayGroupAcrossUploads(t *testing.T) {
+	st := newTestStore(t)
+	t1 := chainDay.Add(12 * time.Hour)
+	t2 := chainDay.Add(14 * time.Hour)
+	t3 := chainDay.Add(13 * time.Hour)
+	t4 := chainDay.Add(15 * time.Hour)
+	t5 := chainDay.Add(16 * time.Hour)
+
+	startA, endA := chainDay.Add(time.Hour), chainDay.Add(2*time.Hour)
+	napStart, napEnd := chainDay.Add(5*time.Hour), chainDay.Add(5*time.Hour+30*time.Minute)
+	seedSession(t, st, "group-a", chainDay, t1)
+	if mut := writeSleep(t, st, false, "group-a", t1,
+		sleepCandidate(startA, endA), sleepNapCandidate(napStart, napEnd)); !mut.Changed {
+		t.Fatal("first sleep group reported no change")
+	}
+	if rows := canonicalSleep(t, st); len(rows) != 2 || !rows[1].IsNap {
+		t.Fatalf("initial canonical sleep = %+v, want main and nap", rows)
+	}
+
+	startB, endB := chainDay.Add(70*time.Minute), chainDay.Add(130*time.Minute)
+	seedSession(t, st, "group-b", chainDay, t2)
+	if mut := writeSleep(t, st, false, "group-b", t2, sleepCandidate(startB, endB)); !mut.Changed {
+		t.Fatal("newer correction reported no change")
+	}
+	rows := canonicalSleep(t, st)
+	if len(rows) != 1 || rows[0].IsNap || !rows[0].StartedAt.Equal(startB) || !rows[0].EndedAt.Equal(endB) {
+		t.Fatalf("canonical sleep after a main-only correction = %+v, want only the newer main", rows)
+	}
+	if n := countRows(t, st, "sleep_observations"); n != 3 {
+		t.Fatalf("sleep observations = %d, want the stale nap retained as a candidate", n)
+	}
+
+	startC, endC := chainDay.Add(80*time.Minute), chainDay.Add(140*time.Minute)
+	seedSession(t, st, "group-c", chainDay, t3)
+	if mut := writeSleep(t, st, false, "group-c", t3, sleepCandidate(startC, endC)); mut.Changed {
+		t.Fatalf("older correction changed the canonical sleep: %+v", mut)
+	}
+	if rows := canonicalSleep(t, st); len(rows) != 1 || !rows[0].StartedAt.Equal(startB) {
+		t.Fatalf("canonical sleep after an older correction = %+v, want the newer main", rows)
+	}
+	if n := countRows(t, st, "sleep_observations"); n != 4 {
+		t.Fatalf("sleep observations after an older correction = %d, want 4", n)
+	}
+
+	seedSession(t, st, "group-d", chainDay, t4)
+	if mut := writeSleep(t, st, false, "group-d", t4); mut.Changed {
+		t.Fatalf("an empty later record changed the canonical sleep: %+v", mut)
+	}
+	if rows := canonicalSleep(t, st); len(rows) != 1 || !rows[0].StartedAt.Equal(startB) {
+		t.Fatalf("canonical sleep after an ineligible record = %+v, want the newer main", rows)
+	}
+	if n := countRows(t, st, "sleep_observations"); n != 4 {
+		t.Fatalf("sleep observations after an ineligible record = %d, want 4", n)
+	}
+
+	napOnlyStart, napOnlyEnd := chainDay.Add(6*time.Hour), chainDay.Add(6*time.Hour+30*time.Minute)
+	seedSession(t, st, "group-e", chainDay, t5)
+	if mut := writeSleep(t, st, false, "group-e", t5,
+		sleepNapCandidate(napOnlyStart, napOnlyEnd)); !mut.Changed {
+		t.Fatal("a newer nap-only night reported no change")
+	}
+	rows = canonicalSleep(t, st)
+	if len(rows) != 1 || !rows[0].IsNap || !rows[0].StartedAt.Equal(napOnlyStart) || !rows[0].EndedAt.Equal(napOnlyEnd) {
+		t.Fatalf("canonical sleep after a nap-only night = %+v, want only the nap", rows)
 	}
 }
 

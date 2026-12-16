@@ -11,7 +11,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /health` | public | none | Text `ok`. It never reads the database |
 | `GET /version` | public | none | `commit` and `builtAt`. Each is null when the build did not set it |
 | `GET /api/daily-metrics` | signed | 366 days | `days`: one row for each stored IST day |
-| `GET /api/sleep` | signed | 366 days | `days`: `dayKey`, `main`, `naps` |
+| `GET /api/sleep` | signed | 366 days | `days`: `dayKey`, `main`, `naps`; each session has `id` |
 | `GET /api/activities` | signed | 366 days | `activities`: workouts and auto activities |
 | `GET /api/metrics/hr` | signed | 31 days | `days`: compact heart rate blocks; single-day reads add `latest`, `minuteSummary`, `secondBySecond`, `spotReadings` |
 | `GET /api/metrics/temperature` | signed | 31 days | `days`: compact temperature blocks |
@@ -59,6 +59,12 @@ A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A 
 - `secondBySecond`: only with paired `detailFrom`/`detailTo`. `{from,to,minBpm,maxBpm,points}`, each point `{sampledAt,bpm,source}`.
 
 `detailFrom` and `detailTo` are RFC3339 timestamps forming the half-open window `[detailFrom, detailTo)`. They must appear together, inside one requested IST day, and span at most 600 seconds; the exclusive next midnight is a valid end. Unpaired or unparseable values get 400 `invalid_date`. Reversed bounds, a multi-day range or a window outside the day get 400 `invalid_range`. A window over 600 seconds gets 400 `range_too_large`. Detail keeps one reading per exact second, preferring `0x57` then `0x4C` then `0x55`; an ineligible source never hides a valid lower-priority one. Gaps stay gaps. An empty window returns `points: []` with null `minBpm` and `maxBpm`. `0x02` is served only as a spot, and `0x46` is never served here.
+
+## Sleep
+
+`GET /api/sleep` returns one entry per stored IST sleep day, with `main` (or null) and `naps` (an array, empty when none). Every served main and nap carries an `id`: an opaque URL-safe string derived from the sleep day, the kind (`m` main, `n` nap) and the original start instant, for example `s20260621m1782066600`. The same session gets the same id after re-upload and rebuild. A nap's `score` is null.
+
+A sleep day is the IST date of the record's belong time (offset 4) plus 2 hours. Minute fields count from the IST midnight of that day minus 24 hours, so raw minute 1440 is that day's midnight and 1500 is 01:00 IST. An interval longer than 20 hours or ending at or before its start is not served. One eligible night record wins each sleep day as a group: the last eligible record in one upload, then the greatest `(observed_at, session_id)` across uploads. A winning group without naps removes the earlier naps, a valid nap-only group can win, and a record with no eligible session never replaces an earlier group.
 
 ## Coverage
 

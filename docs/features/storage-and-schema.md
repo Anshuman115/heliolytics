@@ -67,14 +67,16 @@ Duplicate keys inside one batch collapse when the values match. They fail with `
 
 ## Sleep and workout reconciliation
 
-Sleep and workout uploads insert their candidates into `sleep_observations` and `workout_observations`. Then the store reconciles each group of overlapping candidates:
+Sleep uploads insert their candidates into `sleep_observations`. The store reconciles sleep by `day_key` as one group: all observations of the winning session for that sleep day are the group. Among every session with an observation on that day, the greatest `(observed_at, session_id)` wins, even when the new group is a nap-only night. The canonical `sleep_sessions` rows for that day become the winning group, so stale rows such as removed naps are deleted and a moved day key reports both old and new days in the mutation. A session with no eligible observation for a day writes no rows for it and never erases an earlier group. A retried session whose candidates differ from the stored ones returns `ErrSessionConflict`.
+
+Workout uploads insert their candidates into `workout_observations`. Then the store reconciles each group of overlapping candidates:
 
 1. Grow the group over every stored candidate that overlaps it, including candidates that lost before.
 2. Sort the candidates by `observed_at` descending, then session ID bytewise descending, then start ascending, then end ascending.
 3. Keep a candidate when its half-open interval overlaps no candidate that is already kept.
 4. Delete the canonical rows that did not win, then upsert the winners.
 
-This keeps the rejected history and allows intervals that only touch at an endpoint. A newer candidate can bring back a candidate that lost before. A retried session whose candidates differ from the stored ones returns `ErrSessionConflict`. Auto activities are separate rows. Workout reconciliation never deletes them, and auto replacement never changes workouts.
+This keeps the rejected history and allows intervals that only touch at an endpoint. A newer candidate can bring back a candidate that lost before. Auto activities are separate rows. Workout reconciliation never deletes them, and auto replacement never changes workouts.
 
 ## Canonical change reporting
 

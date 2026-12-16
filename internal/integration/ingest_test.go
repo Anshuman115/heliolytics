@@ -444,28 +444,29 @@ func assertChainResult(t *testing.T, s *stack, firstStart, lastStart time.Time) 
 	if retained := s.count(t, "workout_observations"); retained != 3 {
 		t.Fatalf("workout_observations = %d, want 3", retained)
 	}
-	if canonical := s.count(t, "sleep_sessions"); canonical != 2 {
-		t.Fatalf("sleep_sessions = %d, want 2", canonical)
+	if canonical := s.count(t, "sleep_sessions"); canonical != 1 {
+		t.Fatalf("sleep_sessions = %d, want 1", canonical)
 	}
 	if canonical := s.count(t, "activities"); canonical != 2 {
 		t.Fatalf("activities = %d, want 2", canonical)
 	}
 
-	want := []string{
-		firstStart.UTC().Format(time.RFC3339),
-		lastStart.UTC().Format(time.RFC3339),
-	}
+	wantSleep := []string{lastStart.UTC().Format(time.RFC3339)}
 	gotSleep := s.queryStrings(t,
 		`SELECT to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
 		 FROM sleep_sessions ORDER BY started_at`)
-	if !equalStrings(gotSleep, want) {
-		t.Fatalf("canonical sleep = %v, want %v", gotSleep, want)
+	if !equalStrings(gotSleep, wantSleep) {
+		t.Fatalf("canonical sleep = %v, want %v", gotSleep, wantSleep)
+	}
+	wantWorkouts := []string{
+		firstStart.UTC().Format(time.RFC3339),
+		lastStart.UTC().Format(time.RFC3339),
 	}
 	gotWorkouts := s.queryStrings(t,
 		`SELECT to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
 		 FROM activities WHERE kind = 'workout' ORDER BY started_at`)
-	if !equalStrings(gotWorkouts, want) {
-		t.Fatalf("canonical workouts = %v, want %v", gotWorkouts, want)
+	if !equalStrings(gotWorkouts, wantWorkouts) {
+		t.Fatalf("canonical workouts = %v, want %v", gotWorkouts, wantWorkouts)
 	}
 
 	keys := s.dailyKeys(t)
@@ -473,8 +474,8 @@ func assertChainResult(t *testing.T, s *stack, firstStart, lastStart time.Time) 
 		t.Fatalf("daily keys = %v, want [2026-09-25]", keys)
 	}
 	row := s.daily(t, "2026-09-25")
-	if row.SleepMins == nil || *row.SleepMins != 120 {
-		t.Fatalf("sleepMins = %s, want 120", optionalIntText(row.SleepMins))
+	if row.SleepMins == nil || *row.SleepMins != 60 {
+		t.Fatalf("sleepMins = %s, want 60", optionalIntText(row.SleepMins))
 	}
 	if row.WorkoutCount != 2 {
 		t.Fatalf("workoutCount = %d, want 2", row.WorkoutCount)

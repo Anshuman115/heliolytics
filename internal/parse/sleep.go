@@ -18,6 +18,7 @@ const (
 	sleepMainStageOff   = 0x56
 	sleepMainStageMax   = 51
 	sleepTotalsOff      = 0x24a
+	sleepMaxSpan        = 20 * time.Hour
 )
 
 func parseSleep(raw []byte, window Window) ([]health.SleepRow, TypeResult, error) {
@@ -25,12 +26,26 @@ func parseSleep(raw []byte, window Window) ([]health.SleepRow, TypeResult, error
 	if err != nil {
 		return nil, TypeResult{}, err
 	}
-	var out []health.SleepRow
+	groups := make(map[int64][]health.SleepRow)
+	var days []int64
 	dropped := 0
 	for _, off := range offsets {
 		rows, recordDropped := parseSleepRecord(raw[off:off+sleepRecordSize], window)
-		out = append(out, rows...)
 		dropped += recordDropped
+		if len(rows) == 0 {
+			continue
+		}
+		key := health.DayOf(rows[0].DayKey).UnixNano()
+		if prev, ok := groups[key]; ok {
+			dropped += len(prev)
+		} else {
+			days = append(days, key)
+		}
+		groups[key] = rows
+	}
+	var out []health.SleepRow
+	for _, key := range days {
+		out = append(out, groups[key]...)
 	}
 	slices.SortStableFunc(out, func(a, b health.SleepRow) int {
 		if c := a.StartedAt.Compare(b.StartedAt); c != 0 {
@@ -49,12 +64,12 @@ func parseSleep(raw []byte, window Window) ([]health.SleepRow, TypeResult, error
 }
 
 func parseSleepRecord(record []byte, window Window) ([]health.SleepRow, int) {
-	midnight := int64(binary.LittleEndian.Uint32(record[4:]))
-	if !anchorPlausible(midnight) {
+	belong := int64(binary.LittleEndian.Uint32(record[4:]))
+	if !anchorPlausible(belong) {
 		return nil, 1
 	}
-	base := midnight - 86400
-	dayKey := health.DayOf(epochUTC(midnight))
+	dayKey := health.DayOf(epochUTC(belong).Add(2 * time.Hour))
+	base := dayKey.Unix() - 86400
 	var out []health.SleepRow
 	dropped := 0
 	if record[sleepFlagsOff] == 1 && record[sleepFlagsOff+1] == 1 {
@@ -64,7 +79,7 @@ func parseSleepRecord(record []byte, window Window) ([]health.SleepRow, int) {
 			dropped++
 		}
 	}
-	naps, napDropped := napSleepRows(record, base, window)
+	naps, napDropped := napSleepRows(record, base, dayKey, window)
 	out = append(out, naps...)
 	return out, dropped + napDropped
 }
@@ -85,7 +100,7 @@ func mainSleepRow(record []byte, base int64, dayKey time.Time, window Window) (h
 	}
 	start := epochUTC(base + int64(startMinute)*60)
 	end := epochUTC(base + int64(endMinute)*60)
-	if !window.containsInterval(start, end) {
+	if end.Sub(start) > sleepMaxSpan || !window.containsInterval(start, end) {
 		return health.SleepRow{}, false
 	}
 	stages, omitted := mainStages(record, base, count, start, end)

@@ -32,6 +32,12 @@ FROM sleep_observations
 WHERE session_id = sqlc.arg(session_id)
 ORDER BY started_at ASC;
 
+-- name: ListSleepObservationsByDay :many
+SELECT sqlc.embed(sleep_observations)
+FROM sleep_observations
+WHERE day_key = sqlc.arg(day_key)
+ORDER BY observed_at DESC, session_id DESC, started_at ASC;
+
 -- name: ListSleepObservationsOverlapping :many
 SELECT sqlc.embed(sleep_observations)
 FROM sleep_observations

@@ -110,7 +110,7 @@ Minute pages use `headerTime` (RFC3339) first, falling back to `roundStart` (off
 
 A minute type without an anchor fails with `missing_anchor`, and the other types in the upload still parse. The parser has no fallback anchor.
 
-A record timestamp is an absolute epoch inside the record, or a count of minutes after the anchor. Day keys use IST. A sleep row carries the IST day of the sleep midnight field in the device record.
+A record timestamp is an absolute epoch inside the record, or a count of minutes after the anchor. Day keys use IST. A `0x48` record's sleep day is the IST date of its belong time (offset 4) plus 2 hours; its minute fields count from that day's IST midnight minus 24 hours, so raw minute 1440 is midnight. The last eligible `0x48` record in payload order wins its sleep day with its eligible main and naps; a record with no eligible session does not replace it. An interval longer than 20 hours or ending at or before its start is not served. A truncated known `0x48` record rejects the type without advancing its cursor, and the raw bytes stay in `raw_blobs`.
 
 The `0x38` and `0x49` parsers read a signed quarter-hour timezone byte, and `0x0D` carries a u32 at offsets 5 to 8. Neither value is added to the record time or used to refuse a record. The `0x0D` value is stored as sent in `pai_records`.
 

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -16,6 +17,7 @@ type sleepStage struct {
 }
 
 type sleepSession struct {
+	ID              string       `json:"id"`
 	StartedAt       string       `json:"startedAt"`
 	EndedAt         string       `json:"endedAt"`
 	Score           *int         `json:"score"`
@@ -100,6 +102,7 @@ func sleepSessionOf(row health.SleepRow, isNap bool) sleepSession {
 		})
 	}
 	session := sleepSession{
+		ID:              sleepSessionID(row, isNap),
 		StartedAt:       formatInstant(row.StartedAt),
 		EndedAt:         formatInstant(row.EndedAt),
 		Score:           row.Score,
@@ -115,4 +118,12 @@ func sleepSessionOf(row health.SleepRow, isNap bool) sleepSession {
 		session.Score = nil
 	}
 	return session
+}
+
+func sleepSessionID(row health.SleepRow, isNap bool) string {
+	kind := "m"
+	if isNap {
+		kind = "n"
+	}
+	return fmt.Sprintf("s%s%s%d", health.DayOf(row.DayKey).Format("20060102"), kind, row.StartedAt.Unix())
 }
