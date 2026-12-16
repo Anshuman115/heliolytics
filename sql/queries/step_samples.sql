@@ -17,7 +17,7 @@ WHERE NOT step_samples.out_of_range
       >= (step_samples.observed_at, step_samples.session_id COLLATE "C");
 
 -- name: ListStepSamples :many
-SELECT sampled_at, steps, session_id, observed_at
+SELECT sampled_at, steps
 FROM step_samples
 WHERE sampled_at >= sqlc.arg(from_at) AND sampled_at < sqlc.arg(to_at)
   AND NOT out_of_range

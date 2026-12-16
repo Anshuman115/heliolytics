@@ -48,7 +48,7 @@ type caseWant struct {
 }
 
 func (p caseParams) toParams() Params {
-	return Params{CadenceMin: p.CadenceMin, GapMax: p.GapMax, DurationMin: p.DurationMin, RunCadence: p.RunCadence}
+	return Params(p)
 }
 
 func loadCases(t *testing.T) caseFile {

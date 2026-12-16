@@ -18,7 +18,7 @@ WHERE NOT stress_samples.out_of_range
       >= (stress_samples.observed_at, stress_samples.session_id COLLATE "C");
 
 -- name: ListStressSamples :many
-SELECT sampled_at, stress, session_id, observed_at
+SELECT sampled_at, stress
 FROM stress_samples
 WHERE sampled_at >= sqlc.arg(from_at) AND sampled_at < sqlc.arg(to_at)
   AND source = sqlc.arg(source)::text AND NOT out_of_range

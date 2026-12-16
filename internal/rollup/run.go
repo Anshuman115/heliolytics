@@ -87,7 +87,6 @@ func runAt(ctx context.Context, tx *store.Tx, in RunInput, today time.Time) erro
 	if err != nil {
 		return err
 	}
-	sort.Slice(supported, func(i, j int) bool { return supported[i].Before(supported[j]) })
 	if len(supported) == 0 {
 		_, err := tx.NormalizeDailyDomain(ctx, days)
 		return err
@@ -104,7 +103,6 @@ func runAt(ctx context.Context, tx *store.Tx, in RunInput, today time.Time) erro
 	if err != nil {
 		return err
 	}
-	sortInputs(&inputs)
 
 	history, err := tx.ReadReadinessHistory(ctx, start.AddDate(0, 0, -readinessHaloDays),
 		start.AddDate(0, 0, -1))
@@ -260,19 +258,6 @@ func inSpans[T any](rows []T, at func(T) time.Time, spans []span) []T {
 		out = append(out, between(rows, at, s.Start, s.End)...)
 	}
 	return out
-}
-
-func sortInputs(in *store.RollupInputs) {
-	sort.Slice(in.HR, func(i, j int) bool { return in.HR[i].At.Before(in.HR[j].At) })
-	sort.Slice(in.Steps, func(i, j int) bool { return in.Steps[i].At.Before(in.Steps[j].At) })
-	sort.Slice(in.Temperatures, func(i, j int) bool { return in.Temperatures[i].At.Before(in.Temperatures[j].At) })
-	sort.Slice(in.HRV, func(i, j int) bool { return in.HRV[i].At.Before(in.HRV[j].At) })
-	sort.Slice(in.Stress, func(i, j int) bool { return in.Stress[i].At.Before(in.Stress[j].At) })
-	sort.Slice(in.Resp, func(i, j int) bool { return in.Resp[i].At.Before(in.Resp[j].At) })
-	sort.Slice(in.SpO2, func(i, j int) bool { return in.SpO2[i].At.Before(in.SpO2[j].At) })
-	sort.Slice(in.Activities, func(i, j int) bool {
-		return in.Activities[i].StartedAt.Before(in.Activities[j].StartedAt)
-	})
 }
 
 func byActivityDay(rows []health.ActivityRow, day time.Time) []health.ActivityRow {

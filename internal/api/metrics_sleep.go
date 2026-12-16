@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"sort"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
@@ -58,7 +57,6 @@ func (h *metricsHandler) sleep(w http.ResponseWriter, r *http.Request) {
 		}
 		byDay[row.DayKey] = append(byDay[row.DayKey], row)
 	}
-	sort.Strings(days)
 	out := make([]sleepDay, 0, len(days))
 	for _, day := range days {
 		out = append(out, groupSleepDay(day, byDay[day]))
@@ -80,7 +78,6 @@ func groupSleepDay(dayKey string, metrics []store.SleepMetric) sleepDay {
 			main = &row
 		}
 	}
-	sort.Slice(naps, func(i, j int) bool { return naps[i].StartedAt.Before(naps[j].StartedAt) })
 
 	out := sleepDay{DayKey: dayKey, Naps: make([]sleepSession, 0, len(naps))}
 	if main != nil {

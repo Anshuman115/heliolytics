@@ -51,12 +51,12 @@ type Mutation struct {
 }
 
 type DataCoverage struct {
-	HasData      bool                  `json:"hasData"`
-	LastIngestAt *time.Time            `json:"lastIngestAt"`
-	DataThrough  *time.Time            `json:"dataThrough"`
-	Types        map[string]*time.Time `json:"types"`
+	HasData      bool
+	LastIngestAt *time.Time
+	DataThrough  *time.Time
+	Types        map[string]*time.Time
 	// Cursors are confirmed transfer marks, independent of Types.
-	Cursors map[string]time.Time `json:"cursors"`
+	Cursors map[string]time.Time
 }
 
 type mutationBuilder struct {

@@ -26,7 +26,7 @@ func activityRecords(raw []byte, catalog Catalog, now time.Time) ([]health.Activ
 		cut = cut || (blank && minute.at.After(now))
 		out[i] = health.ActivityMinute{
 			At: minute.at, Raw: record, Blank: blank,
-			OutOfRange: cut || !keepsMinute(minute.at, false),
+			OutOfRange: cut || !keepsMinute(minute.at),
 			OffWrist:   offWrist(record),
 		}
 	}

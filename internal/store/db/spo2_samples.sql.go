@@ -12,7 +12,7 @@ import (
 )
 
 const listSpo2Samples = `-- name: ListSpo2Samples :many
-SELECT sampled_at, source, pct, mode, session_id, observed_at
+SELECT sampled_at, source, pct, mode
 FROM spo2_samples
 WHERE sampled_at >= $1 AND sampled_at < $2
   AND NOT out_of_range
@@ -25,12 +25,10 @@ type ListSpo2SamplesParams struct {
 }
 
 type ListSpo2SamplesRow struct {
-	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
-	Source     string             `json:"source"`
-	Pct        int16              `json:"pct"`
-	Mode       string             `json:"mode"`
-	SessionID  string             `json:"session_id"`
-	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	SampledAt pgtype.Timestamptz `json:"sampled_at"`
+	Source    string             `json:"source"`
+	Pct       int16              `json:"pct"`
+	Mode      string             `json:"mode"`
 }
 
 func (q *Queries) ListSpo2Samples(ctx context.Context, arg ListSpo2SamplesParams) ([]ListSpo2SamplesRow, error) {
@@ -47,8 +45,6 @@ func (q *Queries) ListSpo2Samples(ctx context.Context, arg ListSpo2SamplesParams
 			&i.Source,
 			&i.Pct,
 			&i.Mode,
-			&i.SessionID,
-			&i.ObservedAt,
 		); err != nil {
 			return nil, err
 		}

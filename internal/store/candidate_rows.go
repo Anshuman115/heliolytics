@@ -84,10 +84,7 @@ func insertSleepObservations(ctx context.Context, q *db.Queries, rows []health.S
 		ObservedAt:      make([]pgtype.Timestamptz, 0, len(rows)),
 	}
 	for _, r := range rows {
-		score, err := numericIntPtr(r.Score)
-		if err != nil {
-			return invalidRow("sleep_observations", "score not representable")
-		}
+		score := numericIntPtr(r.Score)
 		stages, err := encodeSleepStages(r.Stages)
 		if err != nil {
 			return invalidRow("sleep_observations", "stages could not be encoded")
@@ -127,10 +124,7 @@ func insertWorkoutObservations(ctx context.Context, q *db.Queries, rows []health
 		ObservedAt: make([]pgtype.Timestamptz, 0, len(rows)),
 	}
 	for _, r := range rows {
-		m, err := activityMetricsOf(r, "workout_observations")
-		if err != nil {
-			return err
-		}
+		m := activityMetricsOf(r)
 		params.SessionID = append(params.SessionID, sessionID)
 		params.StartedAt = append(params.StartedAt, tsAt(r.StartedAt))
 		params.EndedAt = append(params.EndedAt, tsAt(r.EndedAt))
@@ -151,26 +145,14 @@ type activityMetrics struct {
 	calories, avgHR, maxHR, minHR, steps pgtype.Numeric
 }
 
-func activityMetricsOf(r health.ActivityRow, table string) (activityMetrics, error) {
-	var m activityMetrics
-	for _, f := range []struct {
-		name string
-		v    *int
-		out  *pgtype.Numeric
-	}{
-		{"calories", r.Calories, &m.calories},
-		{"avg_hr", r.AvgHR, &m.avgHR},
-		{"max_hr", r.MaxHR, &m.maxHR},
-		{"min_hr", r.MinHR, &m.minHR},
-		{"steps", r.Steps, &m.steps},
-	} {
-		n, err := numericIntPtr(f.v)
-		if err != nil {
-			return m, invalidRow(table, "%s not representable", f.name)
-		}
-		*f.out = n
+func activityMetricsOf(r health.ActivityRow) activityMetrics {
+	return activityMetrics{
+		calories: numericIntPtr(r.Calories),
+		avgHR:    numericIntPtr(r.AvgHR),
+		maxHR:    numericIntPtr(r.MaxHR),
+		minHR:    numericIntPtr(r.MinHR),
+		steps:    numericIntPtr(r.Steps),
 	}
-	return m, nil
 }
 
 func sleepRowOf(startedAt, endedAt time.Time, dayKey pgtype.Date, isNap bool, score pgtype.Int2,

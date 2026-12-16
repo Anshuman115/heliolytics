@@ -64,9 +64,7 @@ func DefaultParams() Params {
 func MinutesOf(steps []health.StepSample, hr []health.HeartRateSample) []Minute {
 	bpm := make(map[int64]int, len(hr))
 	for _, sample := range hr {
-		if sample.Source == health.TypeActivity {
-			bpm[sample.At.UTC().UnixNano()] = sample.BPM
-		}
+		bpm[sample.At.UTC().UnixNano()] = sample.BPM
 	}
 	minutes := make([]Minute, 0, len(steps))
 	for _, sample := range steps {

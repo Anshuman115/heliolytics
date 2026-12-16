@@ -12,7 +12,7 @@ import (
 )
 
 const listStressSamples = `-- name: ListStressSamples :many
-SELECT sampled_at, stress, session_id, observed_at
+SELECT sampled_at, stress
 FROM stress_samples
 WHERE sampled_at >= $1 AND sampled_at < $2
   AND source = $3::text AND NOT out_of_range
@@ -26,10 +26,8 @@ type ListStressSamplesParams struct {
 }
 
 type ListStressSamplesRow struct {
-	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
-	Stress     int16              `json:"stress"`
-	SessionID  string             `json:"session_id"`
-	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	SampledAt pgtype.Timestamptz `json:"sampled_at"`
+	Stress    int16              `json:"stress"`
 }
 
 func (q *Queries) ListStressSamples(ctx context.Context, arg ListStressSamplesParams) ([]ListStressSamplesRow, error) {
@@ -41,12 +39,7 @@ func (q *Queries) ListStressSamples(ctx context.Context, arg ListStressSamplesPa
 	items := []ListStressSamplesRow{}
 	for rows.Next() {
 		var i ListStressSamplesRow
-		if err := rows.Scan(
-			&i.SampledAt,
-			&i.Stress,
-			&i.SessionID,
-			&i.ObservedAt,
-		); err != nil {
+		if err := rows.Scan(&i.SampledAt, &i.Stress); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

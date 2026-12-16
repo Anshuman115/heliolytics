@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -262,7 +261,6 @@ func readBody(w http.ResponseWriter, r *http.Request, maxBody int64) ([]byte, *E
 	if int64(len(data)) > maxBody {
 		return nil, Fail(http.StatusRequestEntityTooLarge, CodePayloadTooLarge)
 	}
-	r.Body = io.NopCloser(bytes.NewReader(data))
 	return data, nil
 }
 

@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"net/http"
-	"sort"
 
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/store"
@@ -64,15 +63,10 @@ func (h *metricsHandler) days(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		out = append(out, dayMetricOf(row))
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].DayKey < out[j].DayKey })
 	writeJSON(w, http.StatusOK, daysResponse{Days: out})
 }
 
 func dayMetricOf(row store.DayMetric) dayMetric {
-	components := row.ReadinessComponents
-	if len(components) == 0 {
-		components = nil
-	}
 	return dayMetric{
 		DayKey:              row.DayKey,
 		Steps:               row.Steps,
@@ -105,7 +99,7 @@ func dayMetricOf(row store.DayMetric) dayMetric {
 		Readiness:           row.Readiness,
 		ReadinessStatus:     row.ReadinessStatus,
 		ReadinessBand:       row.ReadinessBand,
-		ReadinessComponents: components,
+		ReadinessComponents: row.ReadinessComponents,
 		UpdatedAt:           formatInstant(row.UpdatedAt),
 	}
 }

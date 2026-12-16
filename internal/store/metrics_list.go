@@ -10,39 +10,39 @@ import (
 )
 
 type DayMetric struct {
-	DayKey              string          `json:"dayKey"`
-	Steps               *int            `json:"steps"`
-	AvgHr               *float64        `json:"avgHr"`
-	RestingHr           *float64        `json:"restingHr"`
-	HrvRmssd            *float64        `json:"hrvRmssd"`
-	RespRate            *float64        `json:"respRate"`
-	Spo2Avg             *float64        `json:"spo2Avg"`
-	Spo2Min             *int            `json:"spo2Min"`
-	Spo2SleepAvg        *float64        `json:"spo2SleepAvg"`
-	Spo2SleepMin        *int            `json:"spo2SleepMin"`
-	Spo2Samples         int             `json:"spo2Samples"`
-	StressAvg           *float64        `json:"stressAvg"`
-	SkinTempNightC      *float64        `json:"skinTempNightC"`
-	SkinTempDeviationC  *float64        `json:"skinTempDeviationC"`
-	SleepScore          *int            `json:"sleepScore"`
-	SleepMins           *int            `json:"sleepMins"`
-	SleepDeepMins       *int            `json:"sleepDeepMins"`
-	SleepRemMins        *int            `json:"sleepRemMins"`
-	SleepLightMins      *int            `json:"sleepLightMins"`
-	SleepWakeMins       *int            `json:"sleepWakeMins"`
-	TimeInBedMins       *int            `json:"timeInBedMins"`
-	SleepEfficiencyPct  *int            `json:"sleepEfficiencyPct"`
-	NapCount            int             `json:"napCount"`
-	WorkoutCount        int             `json:"workoutCount"`
-	AutoActivityCount   int             `json:"autoActivityCount"`
-	WorkoutCalories     *int            `json:"workoutCalories"`
-	TrainingLoad        *float64        `json:"trainingLoad"`
-	PaiScore            *int            `json:"paiScore"`
-	Readiness           *int            `json:"readiness"`
-	ReadinessStatus     *string         `json:"readinessStatus"`
-	ReadinessBand       *string         `json:"readinessBand"`
-	ReadinessComponents json.RawMessage `json:"readinessComponents"`
-	UpdatedAt           time.Time       `json:"updatedAt"`
+	DayKey              string
+	Steps               *int
+	AvgHr               *float64
+	RestingHr           *float64
+	HrvRmssd            *float64
+	RespRate            *float64
+	Spo2Avg             *float64
+	Spo2Min             *int
+	Spo2SleepAvg        *float64
+	Spo2SleepMin        *int
+	Spo2Samples         int
+	StressAvg           *float64
+	SkinTempNightC      *float64
+	SkinTempDeviationC  *float64
+	SleepScore          *int
+	SleepMins           *int
+	SleepDeepMins       *int
+	SleepRemMins        *int
+	SleepLightMins      *int
+	SleepWakeMins       *int
+	TimeInBedMins       *int
+	SleepEfficiencyPct  *int
+	NapCount            int
+	WorkoutCount        int
+	AutoActivityCount   int
+	WorkoutCalories     *int
+	TrainingLoad        *float64
+	PaiScore            *int
+	Readiness           *int
+	ReadinessStatus     *string
+	ReadinessBand       *string
+	ReadinessComponents json.RawMessage
+	UpdatedAt           time.Time
 }
 
 type SleepMetric struct {

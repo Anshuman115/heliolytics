@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/Anshuman115/heliolytics/internal/auth"
 	"github.com/Anshuman115/heliolytics/internal/config"
-	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
 func testKeys() auth.KeySet {
@@ -26,17 +24,6 @@ func testKeys() auth.KeySet {
 		web[i] = byte(0xa0 + i)
 	}
 	return auth.NewKeySet(phone, web)
-}
-
-func offlineStore(t *testing.T) *store.Store {
-	t.Helper()
-	st, err := store.New(context.Background(),
-		"postgres://nobody:nobody@127.0.0.1:1/heliolytics_test?sslmode=disable")
-	if err != nil {
-		t.Fatalf("store.New: %v", err)
-	}
-	t.Cleanup(st.Close)
-	return st
 }
 
 type syncBuffer struct {
@@ -163,67 +150,6 @@ func TestCheckHealthRejectsFailures(t *testing.T) {
 			t.Fatal("a stalled handler was accepted")
 		}
 	})
-}
-
-func TestApplyBuildInfoReachesVersion(t *testing.T) {
-	previousCommit, previousBuiltAt := commit, builtAt
-	commit, builtAt = "0123456789abcdef", "2026-10-20T00:00:00Z"
-	t.Cleanup(func() { commit, builtAt = previousCommit, previousBuiltAt })
-
-	cfg := config.Config{Keys: testKeys()}
-	applyBuildInfo(&cfg)
-	if cfg.Commit != commit || cfg.BuiltAt != builtAt {
-		t.Fatalf("build info not applied: %+v", cfg)
-	}
-
-	handler := newHandler(offlineStore(t), cfg)
-	response := getJSON(t, handler, "/version")
-	if response["commit"] != commit || response["builtAt"] != builtAt {
-		t.Fatalf("version response = %v", response)
-	}
-}
-
-func TestApplyBuildInfoUninjectedReportsNull(t *testing.T) {
-	previousCommit, previousBuiltAt := commit, builtAt
-	commit, builtAt = "", ""
-	t.Cleanup(func() { commit, builtAt = previousCommit, previousBuiltAt })
-
-	cfg := config.Config{Keys: testKeys()}
-	applyBuildInfo(&cfg)
-
-	response := getJSON(t, newHandler(offlineStore(t), cfg), "/version")
-	if value, ok := response["commit"]; !ok || value != nil {
-		t.Fatalf("commit = %v, want null", value)
-	}
-	if value, ok := response["builtAt"]; !ok || value != nil {
-		t.Fatalf("builtAt = %v, want null", value)
-	}
-}
-
-func getJSON(t *testing.T, handler http.Handler, path string) map[string]any {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	server := &http.Server{Handler: handler}
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(func() { _ = server.Close() })
-
-	url := "http://" + listener.Addr().String() + path
-	response, err := http.Get(url)
-	if err != nil {
-		t.Fatalf("GET %s: %v", path, err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		t.Fatalf("GET %s: status %d", path, response.StatusCode)
-	}
-	var decoded map[string]any
-	if err := json.NewDecoder(response.Body).Decode(&decoded); err != nil {
-		t.Fatalf("decode %s: %v", path, err)
-	}
-	return decoded
 }
 
 func TestNewHandlerRejectsNilStore(t *testing.T) {

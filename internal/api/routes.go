@@ -23,9 +23,7 @@ const (
 	// maxIngestLargeBody; ingestHandler.prepare enforces that. The route guard
 	// reads up to maxIngestLargeBody, so it is the only place the cap is wider.
 	maxIngestBody      int64 = 16 << 20
-	maxIngestPart      int64 = maxIngestBody
 	maxIngestLargeBody int64 = 32 << 20
-	maxIngestLargePart int64 = maxIngestLargeBody
 	maxProfileBody     int64 = 64 << 10
 )
 

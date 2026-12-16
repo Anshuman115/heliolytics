@@ -10,8 +10,6 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
-const stepsHistoryDays = steps.HistoryDays
-
 type stepsHandler struct {
 	st  *store.Store
 	now func() time.Time
@@ -40,7 +38,7 @@ func (h *stepsHandler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := h.now()
-	from := day.AddDate(0, 0, -stepsHistoryDays)
+	from := day.AddDate(0, 0, -steps.HistoryDays)
 	to := day.AddDate(0, 0, 1)
 	if to.After(now) {
 		to = now.Add(time.Minute)

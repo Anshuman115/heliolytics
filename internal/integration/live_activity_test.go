@@ -9,21 +9,6 @@ import (
 	"time"
 )
 
-type liveActivityPoint struct {
-	ReceivedAt   string `json:"receivedAt"`
-	SessionID    string `json:"sessionId"`
-	EntryIndex   int    `json:"entryIndex"`
-	Source       string `json:"source"`
-	Status       *int   `json:"status"`
-	Flags        int    `json:"flags"`
-	Steps        int64  `json:"steps"`
-	Running      *int64 `json:"running"`
-	Walking      *int64 `json:"walking"`
-	DistanceM    *int64 `json:"distanceM"`
-	CaloriesKcal *int64 `json:"caloriesKcal"`
-	GaitRaw      []byte `json:"gaitRaw"`
-}
-
 func (s *stack) liveActivityRows(t *testing.T) string {
 	t.Helper()
 	return s.queryText(t, `SELECT coalesce(jsonb_agg(jsonb_build_object(

@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"math"
+	"math/big"
 	"sort"
 	"strconv"
 	"time"
@@ -139,8 +140,8 @@ func numericFromFloat(v float64) (pgtype.Numeric, error) {
 	return numericFromString(strconv.FormatFloat(v, 'f', -1, 64))
 }
 
-func numericFromInt(v int) (pgtype.Numeric, error) {
-	return numericFromString(strconv.FormatInt(int64(v), 10))
+func numericFromInt(v int) pgtype.Numeric {
+	return pgtype.Numeric{Int: big.NewInt(int64(v)), Valid: true}
 }
 
 func numericFromString(s string) (pgtype.Numeric, error) {
@@ -172,9 +173,9 @@ func numericPtr(v *float64) (pgtype.Numeric, error) {
 	return numericFromFloat(*v)
 }
 
-func numericIntPtr(v *int) (pgtype.Numeric, error) {
+func numericIntPtr(v *int) pgtype.Numeric {
 	if v == nil {
-		return pgtype.Numeric{}, nil
+		return pgtype.Numeric{}
 	}
 	return numericFromInt(*v)
 }

@@ -95,13 +95,13 @@ func (h *ingestHandler) prepare(r *http.Request, body []byte) (any, error) {
 		if name == "" {
 			return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
 		}
-		limit := maxIngestPart
+		limit := maxIngestBody
 		if large {
 			if parts > largeShapeSize || (name != "session" && name != "catalog" && name != largePartName) {
 				return nil, middleware.Fail(http.StatusRequestEntityTooLarge, middleware.CodePayloadTooLarge)
 			}
 			if name == largePartName {
-				limit = maxIngestLargePart
+				limit = maxIngestLargeBody
 			}
 		}
 		data, err := io.ReadAll(io.LimitReader(part, limit+1))

@@ -20,7 +20,7 @@ WHERE NOT spo2_samples.out_of_range
       >= (spo2_samples.observed_at, spo2_samples.session_id COLLATE "C");
 
 -- name: ListSpo2Samples :many
-SELECT sampled_at, source, pct, mode, session_id, observed_at
+SELECT sampled_at, source, pct, mode
 FROM spo2_samples
 WHERE sampled_at >= sqlc.arg(from_at) AND sampled_at < sqlc.arg(to_at)
   AND NOT out_of_range

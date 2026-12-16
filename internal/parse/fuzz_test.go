@@ -47,7 +47,7 @@ func FuzzParseBlobs(f *testing.F) {
 		window := fuzzWindow()
 		kept := func(at time.Time) bool {
 			if code == health.TypeActivity {
-				return keepsMinute(at, false)
+				return keepsMinute(at)
 			}
 			return window.contains(at)
 		}

@@ -271,10 +271,7 @@ func (t *Tx) WriteDailyAggregates(ctx context.Context, rows []DailyAggregate) er
 		if _, ok := supported[day.UnixNano()]; !ok {
 			continue
 		}
-		steps, err := numericIntPtr(r.Steps)
-		if err != nil {
-			return invalidRow("daily_metrics", "steps not representable")
-		}
+		steps := numericIntPtr(r.Steps)
 		avgHR, err := numericPtr(r.AvgHR)
 		if err != nil {
 			return invalidRow("daily_metrics", "avg_hr not representable")
@@ -295,18 +292,12 @@ func (t *Tx) WriteDailyAggregates(ctx context.Context, rows []DailyAggregate) er
 		if err != nil {
 			return invalidRow("daily_metrics", "spo2_avg not representable")
 		}
-		spo2Min, err := numericIntPtr(r.SpO2Min)
-		if err != nil {
-			return invalidRow("daily_metrics", "spo2_min not representable")
-		}
+		spo2Min := numericIntPtr(r.SpO2Min)
 		spo2SleepAvg, err := numericPtr(r.SpO2SleepAvg)
 		if err != nil {
 			return invalidRow("daily_metrics", "spo2_sleep_avg not representable")
 		}
-		spo2SleepMin, err := numericIntPtr(r.SpO2SleepMin)
-		if err != nil {
-			return invalidRow("daily_metrics", "spo2_sleep_min not representable")
-		}
+		spo2SleepMin := numericIntPtr(r.SpO2SleepMin)
 		stress, err := numericPtr(r.StressAvg)
 		if err != nil {
 			return invalidRow("daily_metrics", "stress_avg not representable")
@@ -315,38 +306,14 @@ func (t *Tx) WriteDailyAggregates(ctx context.Context, rows []DailyAggregate) er
 		if err != nil {
 			return invalidRow("daily_metrics", "skin_temp_night_c not representable")
 		}
-		sleepScore, err := numericIntPtr(r.SleepScore)
-		if err != nil {
-			return invalidRow("daily_metrics", "sleep_score not representable")
-		}
-		sleepMins, err := numericIntPtr(r.SleepMins)
-		if err != nil {
-			return invalidRow("daily_metrics", "sleep_mins not representable")
-		}
-		deepMins, err := numericIntPtr(r.SleepDeepMins)
-		if err != nil {
-			return invalidRow("daily_metrics", "sleep_deep_mins not representable")
-		}
-		remMins, err := numericIntPtr(r.SleepRemMins)
-		if err != nil {
-			return invalidRow("daily_metrics", "sleep_rem_mins not representable")
-		}
-		lightMins, err := numericIntPtr(r.SleepLightMins)
-		if err != nil {
-			return invalidRow("daily_metrics", "sleep_light_mins not representable")
-		}
-		wakeMins, err := numericIntPtr(r.SleepWakeMins)
-		if err != nil {
-			return invalidRow("daily_metrics", "sleep_wake_mins not representable")
-		}
-		timeInBed, err := numericIntPtr(r.TimeInBedMins)
-		if err != nil {
-			return invalidRow("daily_metrics", "time_in_bed_mins not representable")
-		}
-		efficiency, err := numericIntPtr(r.SleepEfficiencyPct)
-		if err != nil {
-			return invalidRow("daily_metrics", "sleep_efficiency_pct not representable")
-		}
+		sleepScore := numericIntPtr(r.SleepScore)
+		sleepMins := numericIntPtr(r.SleepMins)
+		deepMins := numericIntPtr(r.SleepDeepMins)
+		remMins := numericIntPtr(r.SleepRemMins)
+		lightMins := numericIntPtr(r.SleepLightMins)
+		wakeMins := numericIntPtr(r.SleepWakeMins)
+		timeInBed := numericIntPtr(r.TimeInBedMins)
+		efficiency := numericIntPtr(r.SleepEfficiencyPct)
 		ops := []struct {
 			dst *[]pgtype.Numeric
 			val pgtype.Numeric
@@ -364,26 +331,11 @@ func (t *Tx) WriteDailyAggregates(ctx context.Context, rows []DailyAggregate) er
 		for _, op := range ops {
 			*op.dst = append(*op.dst, op.val)
 		}
-		nap, err := numericFromInt(r.NapCount)
-		if err != nil {
-			return invalidRow("daily_metrics", "nap_count not representable")
-		}
-		workout, err := numericFromInt(r.WorkoutCount)
-		if err != nil {
-			return invalidRow("daily_metrics", "workout_count not representable")
-		}
-		auto, err := numericFromInt(r.AutoActivityCount)
-		if err != nil {
-			return invalidRow("daily_metrics", "auto_activity_count not representable")
-		}
-		calories, err := numericIntPtr(r.WorkoutCalories)
-		if err != nil {
-			return invalidRow("daily_metrics", "workout_calories not representable")
-		}
-		pai, err := numericIntPtr(r.PAIScore)
-		if err != nil {
-			return invalidRow("daily_metrics", "pai_score not representable")
-		}
+		nap := numericFromInt(r.NapCount)
+		workout := numericFromInt(r.WorkoutCount)
+		auto := numericFromInt(r.AutoActivityCount)
+		calories := numericIntPtr(r.WorkoutCalories)
+		pai := numericIntPtr(r.PAIScore)
 		params.DayKey = append(params.DayKey, pgDate(day))
 		params.Spo2N = append(params.Spo2N, int32(r.SpO2N))
 		params.NapCount = append(params.NapCount, nap)
@@ -461,10 +413,7 @@ func (t *Tx) WriteReadiness(ctx context.Context, rows []ReadinessUpdate) error {
 		if _, ok := supported[day.UnixNano()]; !ok {
 			continue
 		}
-		score, err := numericIntPtr(r.Score)
-		if err != nil {
-			return invalidRow("daily_metrics", "readiness not representable")
-		}
+		score := numericIntPtr(r.Score)
 		dev, err := numericPtr(r.TempDeviationC)
 		if err != nil {
 			return invalidRow("daily_metrics", "skin_temp_dev_c not representable")
@@ -643,10 +592,7 @@ func (t *Tx) ReplaceAutoActivities(ctx context.Context, from, to time.Time,
 			SessionID:  make([]string, 0, len(normalized)),
 		}
 		for _, r := range normalized {
-			m, err := activityMetricsOf(r, "activities")
-			if err != nil {
-				return Mutation{}, err
-			}
+			m := activityMetricsOf(r)
 			params.StartedAt = append(params.StartedAt, tsAt(r.StartedAt))
 			params.EndedAt = append(params.EndedAt, tsAt(r.EndedAt))
 			params.SportType = append(params.SportType, int16(r.SportType))

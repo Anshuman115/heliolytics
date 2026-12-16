@@ -51,7 +51,7 @@ func (q *Queries) ListActivityMinutesForWear(ctx context.Context, arg ListActivi
 }
 
 const listTemperatureSamples = `-- name: ListTemperatureSamples :many
-SELECT sampled_at, (celsius * 100)::int AS centi_c, on_wrist, session_id, observed_at
+SELECT sampled_at, (celsius * 100)::int AS centi_c, on_wrist
 FROM temperature_samples
 WHERE sampled_at >= $1 AND sampled_at < $2
   AND NOT out_of_range
@@ -64,11 +64,9 @@ type ListTemperatureSamplesParams struct {
 }
 
 type ListTemperatureSamplesRow struct {
-	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
-	CentiC     int32              `json:"centi_c"`
-	OnWrist    bool               `json:"on_wrist"`
-	SessionID  string             `json:"session_id"`
-	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	SampledAt pgtype.Timestamptz `json:"sampled_at"`
+	CentiC    int32              `json:"centi_c"`
+	OnWrist   bool               `json:"on_wrist"`
 }
 
 func (q *Queries) ListTemperatureSamples(ctx context.Context, arg ListTemperatureSamplesParams) ([]ListTemperatureSamplesRow, error) {
@@ -80,13 +78,7 @@ func (q *Queries) ListTemperatureSamples(ctx context.Context, arg ListTemperatur
 	items := []ListTemperatureSamplesRow{}
 	for rows.Next() {
 		var i ListTemperatureSamplesRow
-		if err := rows.Scan(
-			&i.SampledAt,
-			&i.CentiC,
-			&i.OnWrist,
-			&i.SessionID,
-			&i.ObservedAt,
-		); err != nil {
+		if err := rows.Scan(&i.SampledAt, &i.CentiC, &i.OnWrist); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

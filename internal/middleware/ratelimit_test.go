@@ -158,8 +158,10 @@ func TestIPPolicyRejectsDuplicateProxyHeader(t *testing.T) {
 
 func TestSemaphoreBoundsSlots(t *testing.T) {
 	semaphore := NewSemaphore(2)
-	if !semaphore.Acquire() || !semaphore.Acquire() {
-		t.Fatal("two permits rejected")
+	for range 2 {
+		if !semaphore.Acquire() {
+			t.Fatal("two permits rejected")
+		}
 	}
 	if semaphore.Acquire() {
 		t.Fatal("third permit granted")
@@ -170,8 +172,10 @@ func TestSemaphoreBoundsSlots(t *testing.T) {
 	}
 	semaphore.Release()
 	semaphore.Release()
-	if !semaphore.Acquire() || !semaphore.Acquire() {
-		t.Fatal("extra release reduced the capacity")
+	for range 2 {
+		if !semaphore.Acquire() {
+			t.Fatal("extra release reduced the capacity")
+		}
 	}
 	if semaphore.Acquire() {
 		t.Fatal("capacity exceeded after an extra release")

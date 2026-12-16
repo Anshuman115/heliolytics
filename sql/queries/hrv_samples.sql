@@ -17,7 +17,7 @@ WHERE NOT hrv_samples.out_of_range
       >= (hrv_samples.observed_at, hrv_samples.session_id COLLATE "C");
 
 -- name: ListHrvSamples :many
-SELECT sampled_at, rmssd_ms::float8 AS rmssd, session_id, observed_at
+SELECT sampled_at, rmssd_ms::float8 AS rmssd
 FROM hrv_samples
 WHERE sampled_at >= sqlc.arg(from_at) AND sampled_at < sqlc.arg(to_at)
   AND NOT out_of_range

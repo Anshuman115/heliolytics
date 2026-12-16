@@ -38,7 +38,7 @@ func (q *Queries) HrvDayBounds(ctx context.Context) ([]pgtype.Date, error) {
 }
 
 const listHrvSamples = `-- name: ListHrvSamples :many
-SELECT sampled_at, rmssd_ms::float8 AS rmssd, session_id, observed_at
+SELECT sampled_at, rmssd_ms::float8 AS rmssd
 FROM hrv_samples
 WHERE sampled_at >= $1 AND sampled_at < $2
   AND NOT out_of_range
@@ -51,10 +51,8 @@ type ListHrvSamplesParams struct {
 }
 
 type ListHrvSamplesRow struct {
-	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
-	Rmssd      float64            `json:"rmssd"`
-	SessionID  string             `json:"session_id"`
-	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	SampledAt pgtype.Timestamptz `json:"sampled_at"`
+	Rmssd     float64            `json:"rmssd"`
 }
 
 func (q *Queries) ListHrvSamples(ctx context.Context, arg ListHrvSamplesParams) ([]ListHrvSamplesRow, error) {
@@ -66,12 +64,7 @@ func (q *Queries) ListHrvSamples(ctx context.Context, arg ListHrvSamplesParams) 
 	items := []ListHrvSamplesRow{}
 	for rows.Next() {
 		var i ListHrvSamplesRow
-		if err := rows.Scan(
-			&i.SampledAt,
-			&i.Rmssd,
-			&i.SessionID,
-			&i.ObservedAt,
-		); err != nil {
+		if err := rows.Scan(&i.SampledAt, &i.Rmssd); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

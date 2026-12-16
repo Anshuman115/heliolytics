@@ -17,7 +17,7 @@ WHERE NOT resp_samples.out_of_range
       >= (resp_samples.observed_at, resp_samples.session_id COLLATE "C");
 
 -- name: ListRespSamples :many
-SELECT sampled_at, br_min::float8 AS br_min, session_id, observed_at
+SELECT sampled_at, br_min::float8 AS br_min
 FROM resp_samples
 WHERE sampled_at >= sqlc.arg(from_at) AND sampled_at < sqlc.arg(to_at)
   AND NOT out_of_range

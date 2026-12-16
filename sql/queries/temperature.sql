@@ -19,7 +19,7 @@ WHERE NOT temperature_samples.out_of_range
       >= (temperature_samples.observed_at, temperature_samples.session_id COLLATE "C");
 
 -- name: ListTemperatureSamples :many
-SELECT sampled_at, (celsius * 100)::int AS centi_c, on_wrist, session_id, observed_at
+SELECT sampled_at, (celsius * 100)::int AS centi_c, on_wrist
 FROM temperature_samples
 WHERE sampled_at >= sqlc.arg(from_at) AND sampled_at < sqlc.arg(to_at)
   AND NOT out_of_range

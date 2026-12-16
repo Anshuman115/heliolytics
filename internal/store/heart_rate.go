@@ -54,10 +54,6 @@ func (s *Store) ListIntensityHeartRate(ctx context.Context, from, to time.Time) 
 	return listIntensityHeartRate(ctx, s.q, from, to)
 }
 
-func (t *Tx) ListIntensityHeartRate(ctx context.Context, from, to time.Time) ([]HeartRateMinuteMean, error) {
-	return listIntensityHeartRate(ctx, t.q, from, to)
-}
-
 func listIntensityHeartRate(ctx context.Context, q *db.Queries, from, to time.Time) ([]HeartRateMinuteMean, error) {
 	rows, err := listHeartRateMinuteMean(ctx, q, from, to)
 	if err != nil {

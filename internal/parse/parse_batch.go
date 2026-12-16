@@ -90,7 +90,6 @@ type TypeResult struct {
 
 type ParsedBatch struct {
 	Observations        health.Observations
-	Probe               []probeEntry
 	BatteryReadings     []health.BatteryReading
 	BatteryModules      []health.BatteryModuleInfo
 	LiveActivity        []health.LiveActivitySnapshot
@@ -117,11 +116,9 @@ func (w Window) containsInterval(start, end time.Time) bool {
 	return !start.Before(w.low()) && !end.After(w.high())
 }
 
-// keepsMinute is the per-minute rule. A blank minute and anything before the
-// floor are dropped; a minute ahead of the parse clock is still kept. The
-// types that carry no parser yet share this rule through it.
-func keepsMinute(at time.Time, blank bool) bool {
-	return !blank && !at.Before(keptFloor())
+// keepsMinute drops minutes before the floor.
+func keepsMinute(at time.Time) bool {
+	return !at.Before(keptFloor())
 }
 
 func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (ParsedBatch, error) {
@@ -300,7 +297,6 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 			}
 			out.BatteryReadings, out.BatteryModules = readings, modules
 			out.LiveActivity = snapshots
-			out.Probe = entries
 			out.Types[health.TypeProbe] = result
 			return nil
 		}},

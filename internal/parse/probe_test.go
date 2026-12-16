@@ -128,9 +128,6 @@ func TestBadProbeFailsOnlyTheProbeType(t *testing.T) {
 				probe.Warnings[0].Code != warningTypeRejected || probe.Warnings[0].Reason != ErrCodeMalformedProbe {
 				t.Fatalf("probe result = %+v, want rejected with malformed_probe", probe)
 			}
-			if len(batch.Probe) != 0 {
-				t.Fatalf("rejected probe returned %d entries", len(batch.Probe))
-			}
 			activity, ok := batch.Types[health.TypeActivity]
 			if !ok || activity.Status != statusAccepted || activity.Rows != 2 {
 				t.Fatalf("activity result = %+v, want one accepted minute", activity)

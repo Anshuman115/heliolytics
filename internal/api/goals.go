@@ -11,7 +11,7 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
-const maxGoalsBody = 4 << 10
+const maxGoalsBody int64 = 4 << 10
 
 type goalsHandler struct {
 	st  *store.Store

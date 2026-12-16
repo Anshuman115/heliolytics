@@ -12,7 +12,7 @@ import (
 )
 
 const listRespSamples = `-- name: ListRespSamples :many
-SELECT sampled_at, br_min::float8 AS br_min, session_id, observed_at
+SELECT sampled_at, br_min::float8 AS br_min
 FROM resp_samples
 WHERE sampled_at >= $1 AND sampled_at < $2
   AND NOT out_of_range
@@ -25,10 +25,8 @@ type ListRespSamplesParams struct {
 }
 
 type ListRespSamplesRow struct {
-	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
-	BrMin      float64            `json:"br_min"`
-	SessionID  string             `json:"session_id"`
-	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	SampledAt pgtype.Timestamptz `json:"sampled_at"`
+	BrMin     float64            `json:"br_min"`
 }
 
 func (q *Queries) ListRespSamples(ctx context.Context, arg ListRespSamplesParams) ([]ListRespSamplesRow, error) {
@@ -40,12 +38,7 @@ func (q *Queries) ListRespSamples(ctx context.Context, arg ListRespSamplesParams
 	items := []ListRespSamplesRow{}
 	for rows.Next() {
 		var i ListRespSamplesRow
-		if err := rows.Scan(
-			&i.SampledAt,
-			&i.BrMin,
-			&i.SessionID,
-			&i.ObservedAt,
-		); err != nil {
+		if err := rows.Scan(&i.SampledAt, &i.BrMin); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
