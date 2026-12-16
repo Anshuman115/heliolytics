@@ -8,8 +8,8 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
-// UpdateSleep trims a session and reruns the rollup for its sleep day in the
-// same transaction.
+// UpdateSleep trims a session and reruns the rollup from the first day it
+// touches in the same transaction.
 func UpdateSleep(ctx context.Context, st *store.Store, id string, start, end, now time.Time) (store.SleepView, error) {
 	var view store.SleepView
 	err := st.WithTx(ctx, func(tx *store.Tx) error {
@@ -33,7 +33,7 @@ func UpdateSleep(ctx context.Context, st *store.Store, id string, start, end, no
 	return view, err
 }
 
-// DeleteSleep soft deletes a session and reruns its sleep day rollup.
+// DeleteSleep soft deletes a session and reruns the rollup from its first day.
 func DeleteSleep(ctx context.Context, st *store.Store, id string, now time.Time) error {
 	return st.WithTx(ctx, func(tx *store.Tx) error {
 		day, err := tx.DeleteSleep(ctx, id, now)
@@ -44,7 +44,7 @@ func DeleteSleep(ctx context.Context, st *store.Store, id string, now time.Time)
 	})
 }
 
-// RestoreSleep clears a soft delete and reruns its sleep day rollup.
+// RestoreSleep clears a soft delete and reruns the rollup from its first day.
 func RestoreSleep(ctx context.Context, st *store.Store, id string, now time.Time) error {
 	return st.WithTx(ctx, func(tx *store.Tx) error {
 		day, err := tx.RestoreSleep(ctx, id, now)

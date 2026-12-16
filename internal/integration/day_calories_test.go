@@ -137,3 +137,34 @@ func TestWeightChangeRecomputesEveryDayAndMatchesRebuild(t *testing.T) {
 		t.Fatalf("rebuilt daily_energy = %v, want %v", got, want)
 	}
 }
+
+func TestSleepEditRecomputesCaloriesOfTheEveningBefore(t *testing.T) {
+	s := newStack(t)
+	rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+		[]byte(`{"birthDate":"1996-01-01","sex":"male","heightCm":175,"weightKg":70}`), "application/json"))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("PUT profile status = %d: %s", rec.Code, rec.Body.String())
+	}
+	day := time.Date(2026, 12, 6, 0, 0, 0, 0, istZone)
+	start := time.Date(2026, 12, 5, 17, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 6, 1, 0, 0, 0, time.UTC)
+	stages := []sleepTestStage{{start, start.Add(4 * time.Hour), 4}, {start.Add(4 * time.Hour), end, 5}}
+	uploadSleepRecord(t, s, "sleep-next-day", sleepStagedRecord(t, day, start, end, 81, stages), start, end)
+	minuteUpload(t, s, "calories-evening", time.Date(2026, 12, 5, 20, 0, 0, 0, health.IST), 10, 60, 0)
+	const evening = "2026-12-05"
+	before := dailyCalories(t, s, evening, evening)[evening]
+
+	rec = patchSleep(t, s, phoneKid, sleepID(day, "m", start),
+		`{"start":"2026-12-05T18:00:00Z","end":"2026-12-06T00:00:00Z"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH status %d: %s", rec.Code, rec.Body.String())
+	}
+	after := dailyCalories(t, s, evening, evening)[evening]
+	if before == nil || after == nil || *after == *before {
+		t.Fatalf("evening dayCaloriesKcal before %v after %v, want a changed value", before, after)
+	}
+	rebuilt := dailyCalories(t, replayIntoFreshDB(t, s), evening, evening)[evening]
+	if rebuilt == nil || *rebuilt != *after {
+		t.Fatalf("rebuilt evening dayCaloriesKcal = %v, want %d", rebuilt, *after)
+	}
+}

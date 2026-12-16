@@ -320,7 +320,8 @@ func sleepSessionAndEdit(ctx context.Context, q *db.Queries, id string) (health.
 }
 
 // PutSleepEdit validates and stores the trimmed bounds, or clears the edit
-// when the original bounds are given. It returns the strap sleep day.
+// when the original bounds are given. It returns the first IST day the
+// strap session touches, so the rollup covers every day it changes.
 func (t *Tx) PutSleepEdit(ctx context.Context, id string, start, end, now time.Time) (time.Time, error) {
 	original, edit, err := sleepSessionAndEdit(ctx, t.q, id)
 	if err != nil {
@@ -347,7 +348,7 @@ func (t *Tx) PutSleepEdit(ctx context.Context, id string, start, end, now time.T
 	if err != nil {
 		return time.Time{}, err
 	}
-	return health.DayOf(original.DayKey), nil
+	return firstSleepDay(original), nil
 }
 
 // DeleteSleep soft deletes the session; a repeated delete keeps deleted_at.
@@ -367,7 +368,7 @@ func (t *Tx) DeleteSleep(ctx context.Context, id string, now time.Time) (time.Ti
 			return time.Time{}, err
 		}
 	}
-	return health.DayOf(original.DayKey), nil
+	return firstSleepDay(original), nil
 }
 
 // RestoreSleep clears the soft delete when still inside the seven-day window.
@@ -377,7 +378,7 @@ func (t *Tx) RestoreSleep(ctx context.Context, id string, now time.Time) (time.T
 		return time.Time{}, err
 	}
 	if edit == nil || edit.DeletedAt == nil {
-		return health.DayOf(original.DayKey), nil
+		return firstSleepDay(original), nil
 	}
 	now = normInstant(now)
 	if !now.Before(edit.DeletedAt.Add(sleepRestoreWindow)) {
@@ -394,7 +395,7 @@ func (t *Tx) RestoreSleep(ctx context.Context, id string, now time.Time) (time.T
 	if err != nil {
 		return time.Time{}, err
 	}
-	return health.DayOf(original.DayKey), nil
+	return firstSleepDay(original), nil
 }
 
 func (s *Store) ListSleepEdits(ctx context.Context) ([]SleepEdit, error) {
@@ -425,4 +426,12 @@ func (t *Tx) PutSleepEditRow(ctx context.Context, edit SleepEdit) error {
 		DeletedAt:   tsPtr(edit.DeletedAt),
 		UpdatedAt:   tsAt(edit.UpdatedAt),
 	})
+}
+
+func firstSleepDay(row health.SleepRow) time.Time {
+	day := health.DayOf(row.DayKey)
+	if start := health.DayOf(row.StartedAt); start.Before(day) {
+		return start
+	}
+	return day
 }
