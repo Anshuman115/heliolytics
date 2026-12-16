@@ -9,7 +9,7 @@ import (
 
 func spanOf(start, end time.Time) []span { return []span{{Start: start, End: end}} }
 
-func TestMeanNightTempUsesProxySamplesOnly(t *testing.T) {
+func TestMeanNightTempUsesOnWristSamplesOnly(t *testing.T) {
 	window := spanOf(at(1, 0), at(3, 0))
 	rows := make([]store.TemperatureReadRow, 0, 90)
 	for i := range 60 {
@@ -24,7 +24,7 @@ func TestMeanNightTempUsesProxySamplesOnly(t *testing.T) {
 	}
 	got := meanNightTemp(rows, window)
 	if got == nil {
-		t.Fatal("60 proxy samples over 120 minutes must qualify")
+		t.Fatal("60 on-wrist samples over 120 minutes must qualify")
 	}
 	if *got < 33.119999 || *got > 33.120001 {
 		t.Fatalf("mean = %v, want 33.12 from exact hundredths", *got)
@@ -32,19 +32,31 @@ func TestMeanNightTempUsesProxySamplesOnly(t *testing.T) {
 }
 
 func TestMeanNightTempNeedsSixtySamplesAndHalfCoverage(t *testing.T) {
-	rows := make([]store.TemperatureReadRow, 0, 60)
-	for i := range 59 {
-		rows = append(rows, store.TemperatureReadRow{At: at(1, i), CentiC: 3300, OnWrist: true})
-	}
-	if meanNightTemp(rows, spanOf(at(1, 0), at(2, 0))) != nil {
-		t.Fatal("59 samples must stay NULL")
+	worn := func(n int) []store.TemperatureReadRow {
+		rows := make([]store.TemperatureReadRow, 0, n)
+		for i := range n {
+			rows = append(rows, store.TemperatureReadRow{At: at(1, i), CentiC: 3300, OnWrist: true})
+		}
+		return rows
 	}
 
-	rows = append(rows, store.TemperatureReadRow{At: at(1, 59), CentiC: 3300, OnWrist: true})
-	if got := meanNightTemp(rows, spanOf(at(1, 0), at(2, 0))); got == nil {
-		t.Fatal("60 samples over 60 minutes must qualify")
+	if meanNightTemp(worn(59), spanOf(at(1, 0), at(2, 0))) != nil {
+		t.Fatal("59 samples over 60 minutes must stay NULL")
 	}
-	if meanNightTemp(rows, spanOf(at(1, 0), at(3, 10))) != nil {
-		t.Fatal("60 samples over 130 minutes must fail the half-coverage rule")
+	if meanNightTemp(worn(60), spanOf(at(1, 0), at(3, 1))) != nil {
+		t.Fatal("60 samples over 121 minutes must fail the half-coverage rule")
+	}
+	got := meanNightTemp(worn(60), spanOf(at(1, 0), at(3, 0)))
+	if got == nil {
+		t.Fatal("60 samples over 120 minutes must qualify")
+	}
+	if *got != 33 {
+		t.Fatalf("mean = %v, want 33", *got)
+	}
+
+	rows := worn(59)
+	rows = append(rows, store.TemperatureReadRow{At: at(1, 59), CentiC: 4000, OnWrist: false})
+	if got := meanNightTemp(rows, spanOf(at(1, 0), at(2, 0))); got != nil {
+		t.Fatal("an off-wrist sample must not count toward the 60-sample minimum")
 	}
 }

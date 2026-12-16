@@ -6,6 +6,8 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
+const warningUnmatchedWorkoutDetail = "unmatched_workout_detail"
+
 // attachWorkoutDetails marks summaries that carry detail evidence. A block
 // attaches to the single summary whose half-open window contains it; an
 // ambiguous or unmatched block is warned and never creates a session.
@@ -40,7 +42,7 @@ func attachWorkoutDetails(workouts []health.ActivityRow, blocks []detailBlock) T
 	result := newResult(0, unmatched, through)
 	if unmatched > 0 {
 		result.Warnings = append(result.Warnings, Warning{
-			Code: "unmatched_workout_detail", ByteOffset: firstUnmatched, Count: unmatched,
+			Code: warningUnmatchedWorkoutDetail, ByteOffset: firstUnmatched, Count: unmatched,
 		})
 	}
 	return result

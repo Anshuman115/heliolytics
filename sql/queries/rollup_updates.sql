@@ -15,6 +15,7 @@ SELECT b.day::date AS day
 FROM bounds b
 WHERE EXISTS (SELECT 1 FROM heart_rate_samples s
               WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND s.source = '0x01'
                 AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM step_samples s
               WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
@@ -27,7 +28,7 @@ WHERE EXISTS (SELECT 1 FROM heart_rate_samples s
                 AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM stress_samples s
               WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
-                AND NOT s.out_of_range)
+                AND s.source = '0x13' AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM resp_samples s
               WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
                 AND NOT s.out_of_range)
@@ -38,6 +39,51 @@ WHERE EXISTS (SELECT 1 FROM heart_rate_samples s
    OR EXISTS (SELECT 1 FROM activities a WHERE a.day_key = b.day)
    OR EXISTS (SELECT 1 FROM pai_scores p WHERE p.day_key = b.day)
 ORDER BY b.day ASC;
+
+-- name: CanonicalDayBounds :one
+-- First and last supported day: each table contributes its two end probes.
+SELECT min(b.day_key)::date AS first_day, max(b.day_key)::date AS last_day
+FROM (
+  (SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM step_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM step_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM temperature_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM temperature_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM hrv_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM hrv_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM stress_samples WHERE source = '0x13' AND NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM stress_samples WHERE source = '0x13' AND NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM resp_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM resp_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM spo2_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM spo2_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM sleep_sessions ORDER BY day_key ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM sleep_sessions ORDER BY day_key DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM activities ORDER BY day_key ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM activities ORDER BY day_key DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM pai_scores ORDER BY day_key ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM pai_scores ORDER BY day_key DESC LIMIT 1)
+) AS b;
 
 -- name: ListDailyRowDays :many
 SELECT day_key FROM daily_metrics

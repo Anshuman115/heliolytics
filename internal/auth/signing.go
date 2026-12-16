@@ -74,10 +74,7 @@ func ParseHeader(value string) (Header, error) {
 	if !IsSHA256Hex(parts[3]) {
 		return Header{}, ErrMalformedHeader
 	}
-	signature, err := hex.DecodeString(parts[3])
-	if err != nil {
-		return Header{}, ErrMalformedHeader
-	}
+	signature, _ := hex.DecodeString(parts[3]) // IsSHA256Hex already vouched for it
 	return Header{Kid: parts[0], Timestamp: ts, Nonce: parts[2], Signature: signature}, nil
 }
 
@@ -129,7 +126,7 @@ type Key struct {
 func (k Key) CanWrite() bool { return k.Kid == KidPhone }
 
 func (k Key) Verify(h Header, method, escapedPath, rawQuery, declaredHash, contentType string) error {
-	if k.Kid == "" || k.Kid != h.Kid {
+	if k.Kid != h.Kid {
 		return ErrUnknownKey
 	}
 	if len(h.Signature) != sha256.Size {
@@ -211,9 +208,7 @@ func parseKey(value, kid string) ([32]byte, error) {
 	if !ok || !IsSHA256Hex(secretHex) {
 		return secret, fmt.Errorf("auth: must be %s.<64 lowercase hex>", kid)
 	}
-	if _, err := hex.Decode(secret[:], []byte(secretHex)); err != nil {
-		return secret, errors.New("auth: secret is not hexadecimal")
-	}
+	_, _ = hex.Decode(secret[:], []byte(secretHex)) // IsSHA256Hex already vouched for it
 	digest := sha256.Sum256(secret[:])
 	if _, burned := burnedSecretDigests[hex.EncodeToString(digest[:])]; burned {
 		return secret, errors.New("auth: secret is a published example")

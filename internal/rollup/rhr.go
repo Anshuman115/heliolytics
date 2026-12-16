@@ -20,9 +20,6 @@ func restingHeartRate(rows []health.HeartRateSample, w []span) *float64 {
 	}
 	byMinute := make(map[int64]int, len(rows))
 	for _, r := range rows {
-		if r.Source != health.TypeActivity {
-			continue
-		}
 		byMinute[r.At.Unix()/60] = r.BPM
 	}
 	if float64(len(byMinute)) < rhrCoverageRatio*float64(total) {

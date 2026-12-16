@@ -2,7 +2,7 @@
 
 The route table is in `internal/api/routes.go`. The router matches the exact escaped path, then the method, before any authentication or body work. It never redirects and never cleans a path, so `GET /api/daily-metrics/` gets 404.
 
-A successful response is a JSON object with named fields, except `GET /health` and the 204 from `PUT /api/profile`. An error is JSON too: `{"error":{"code":"...","message":"..."}}`. The message comes from a fixed table in `internal/middleware/response.go`, never from the request or the database. A parse error can add the band type, for example "for band type 0x01".
+A successful response is a JSON object with named fields, except `GET /health` and writes that return 204. An error is JSON too: `{"error":{"code":"...","message":"..."}}`. Messages never echo submitted values or database errors. A parse error can name the band type, and a goal validation error names the control and its limits.
 
 ## Routes
 
@@ -13,11 +13,18 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/daily-metrics` | signed | 366 days | `days`: one row for each stored IST day |
 | `GET /api/sleep` | signed | 366 days | `days`: `dayKey`, `main`, `naps` |
 | `GET /api/activities` | signed | 366 days | `activities`: workouts and auto activities |
-| `GET /api/metrics/hr` | signed | 31 days | `days`: compact heart rate blocks |
+| `GET /api/metrics/hr` | signed | 31 days | `days`: compact heart rate blocks; single-day reads add `latest`, `minuteSummary`, `secondBySecond`, `spotReadings` |
 | `GET /api/metrics/temperature` | signed | 31 days | `days`: compact temperature blocks |
 | `GET /api/metrics/series` | signed | 31 days | `days`: compact blocks with a `metric` key |
 | `GET /api/metrics/coverage` | signed | no parameters | `hasData`, `lastIngestAt`, `dataThrough`, `types`, `cursors` |
+| `GET /api/profile` | signed | none | Profile, preferences, extras and sleep need |
+| `GET /api/hr-zones` | signed | none | `maxHr` and `source` (`profile`, `age` or null) |
+| `GET /api/battery-history` | signed | 366 days | `points`, `drainPerDayPct`, `charges14`, `lastFullChargeAt` |
 | `PUT /api/profile` | `phone` only | none | 204 with an empty body |
+| `GET /api/goals` | signed | none | Saved targets, `limits` and `suggested` |
+| `PUT /api/goals` | `phone` only | none | 204 with an empty body |
+| `GET /api/steps` | signed | none | One IST day of hourly steps, goal progress and thirty daily totals |
+| `GET /api/wear-segments` | signed | 31 days | One IST day, or `days` oldest first, of wear segments |
 | `POST /api/ingest` | `phone` only | none | The per-type ingest result |
 
 An unknown path gets 404 `not_found`. A known path with another method, including `HEAD`, gets 405 `method_not_allowed`. The `Allow` header lists the accepted methods.
@@ -38,21 +45,89 @@ Only stored IST days appear. A calendar gap has no row. Clients draw a gap as a 
 
 A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A client adds each offset to `startTime` to get the time of the matching value.
 
+## Heart rate
+
+`GET /api/metrics/hr` keeps `days` unchanged: the compact `0x01` packets, with `offsets` identifying each real sample rather than a fixed one-second grid. A range over more than one IST day returns only `days`. A single IST day (`from` equal to `to`) also returns:
+
+- `latest`: `{sampledAt,bpm,source}` from the newest eligible continuous reading (`0x57`, `0x4C` or `0x55`), or the newest minute reading when no continuous source recorded the day. Null with neither.
+- `minuteSummary`: `{avgBpm,minBpm,maxBpm,pointCount}` over the one-per-minute values (one source per minute, `0x57` then `0x4C` then `0x55` then `0x01`). Null without minute data. `avgBpm` is rounded.
+- `spotReadings`: `{kind,sampledAt,value,source,unit}` for each unflagged manual reading: `heartRate` from `0x02` in `bpm`, `stress` from `0x12` as `score`. Always an array, empty when none. Spots never enter the continuous series and never change the `0x13` daily average; zero stress is a valid spot.
+- `secondBySecond`: only with paired `detailFrom`/`detailTo`. `{from,to,minBpm,maxBpm,points}`, each point `{sampledAt,bpm,source}`.
+
+`detailFrom` and `detailTo` are RFC3339 timestamps forming the half-open window `[detailFrom, detailTo)`. They must appear together, inside one requested IST day, and span at most 600 seconds; the exclusive next midnight is a valid end. Unpaired or unparseable values get 400 `invalid_date`. Reversed bounds, a multi-day range or a window outside the day get 400 `invalid_range`. A window over 600 seconds gets 400 `range_too_large`. Detail keeps one reading per exact second, preferring `0x57` then `0x4C` then `0x55`; an ineligible source never hides a valid lower-priority one. Gaps stay gaps. An empty window returns `points: []` with null `minBpm` and `maxBpm`. `0x02` is served only as a spot, and `0x46` is never served here.
+
 ## Coverage
 
 `types` has exactly the eleven measured codes: `0x01`, `0x05`, `0x06`, `0x0D`, `0x13`, `0x25`, `0x2E`, `0x38`, `0x46`, `0x48` and `0x49`. Each value is the watermark of the stored canonical rows, or null when there are none. `0x26` is raw only and never appears. `lastIngestAt` is the time the server received the latest stored session. `dataThrough` is the latest watermark of all types. `cursors` is a separate object of confirmed transfer marks keyed by part key (for example `0x57`), each the RFC3339 next START the phone supplied for a complete transfer. It is `{}` until a mark exists and never depends on `types`.
 
+## Profile and HR zones
+
+`GET /api/profile` returns all 15 keys (`name`, `birthDate`, `sex`, `heightCm`, `weightKg`, `units`, `timeFormat`, `weekStart`, `activityLevel`, `onBetaBlockers`, `pregnant`, `sleepNeedMin`, `sleepNeedSource`, `sleepNeedAgeRangeMin`, `sleepNeedAgeRangeMax`). Absent fields stay null. When `sleepNeedMin` is stored, `sleepNeedSource` is `profile`. Otherwise, when `birthDate` is set, `sleepNeedMin` uses the age guideline midpoint, `sleepNeedSource` is `age`, and `sleepNeedAgeRangeMin`/`Max` carry the guideline bounds. Without either input, all four sleep-need fields stay null.
+
+`GET /api/hr-zones` returns `{"maxHr": ..., "source": ...}` in bpm. An explicit `maxHr` setting sets `source` to `profile`. Otherwise a valid `birthDate` yields the rounded `208 - 0.7 * age` estimate with `source` `age`. Without either input, both fields stay null.
+
+## Goals
+
+`GET /api/goals` returns `steps`, `sleepMin`, `activeHours`, `workoutsPerWeek` and `activeKcal`, each null until saved. `limits` always gives `{min,max,step}` for each control:
+
+| Control | Min | Max | Step |
+|---|---:|---:|---:|
+| `steps` | 1000 | 50000 | 500 |
+| `sleepMin` | 300 | 720 | 15 |
+| `activeHours` | 1 | 24 | 1 |
+| `workoutsPerWeek` | 1 | 14 | 1 |
+| `activeKcal` | 100 | 2000 | 50 |
+
+`suggested` is separate from saved targets and uses the previous 30 completed IST days. Steps and sleep are averages over days with a recorded value for that metric, including recorded zeros. Workouts are the recorded workout count multiplied by 7/30, excluding auto activities. A result within its control's bounds rounds to the nearest step, with ties rounded up. Without a result within bounds the suggestion is null; active hours and active kcal are also null because their daily values are not stored. `suggested` itself is null if none are available. Reading suggestions never saves them as targets.
+
+## Battery history
+
+`GET /api/battery-history?from=YYYY-MM-DD&to=YYYY-MM-DD` reads the strap battery module history, not `sync_sessions.battery_pct`. The range is inclusive IST dates with the same 30-day default and 366-day cap as `/api/activities`. `points` is oldest first, ties broken by session ID then entry index, each with `at` (RFC3339 UTC), `level`, `chargeState`, `batteryLifeMin` and `chargeTimeMin`; absent optionals are null. Flagged readings are excluded.
+
+`drainPerDayPct` is the total level fall over the total elapsed days across adjacent served pairs that have charge state 0 at both ends, non-increasing levels and positive elapsed time. It is null without such a pair. `charges14` counts transitions from 0 to 1 or 2 in the 14 IST dates ending on `to`, using the reading just before the first transition; a missing or flagged state cannot form one. `lastFullChargeAt` is the newest stored last-full-charge time among served points. With no served points the response is `{"points":[],"drainPerDayPct":null,"charges14":null,"lastFullChargeAt":null}`.
+
+## Steps
+
+`GET /api/steps?date=YYYY-MM-DD` serves one IST day, today when `date` is absent. A repeated or malformed `date` gets 400 `invalid_date`. Every key is present:
+
+- `dayKey` is the requested date.
+- `hourly` is 24 integers, one per IST hour of the day, summed from eligible step minutes up to the request instant. An empty hour is 0. With no samples the array is `[]`.
+- `goal` is the saved steps target, null until saved.
+- `goalMetAt` is the instant of the earliest minute whose cumulative steps reach the goal, or null without a crossing. It is recomputed from the stored minutes, so a correction below the goal clears it.
+- `usualByNow` is the median cumulative steps through the end of the current IST hour over the recorded days of the previous six weeks, excluding the requested day. It is null without a recorded day.
+- `totals30` lists the recorded days of the thirty-day strip ending on the requested day, oldest first, as `{dayKey, steps, classification}`. A day with no eligible observation is omitted. `classification` is `met` at or above the goal, `close` from 80 per cent of it, `low` below, and absent without a saved goal.
+- `asOfAt` is the latest eligible minute of the day, or null with no samples.
+
+A zero-step minute is a recorded observation: it sets `asOfAt` and makes the day appear in `totals30`, but it adds nothing to goal progress. Late data moves `asOfAt` only when it is newer.
+
+## Wear segments
+
+`GET /api/wear-segments?date=YYYY-MM-DD` serves one IST day. `from` and `to` instead return `{"days":[...]}` oldest first, with the same 30-day default and 31-day cap as `/api/metrics/hr`. `date` with `from` or `to` gets 400 `invalid_date`. Every day is present in a range, including a day with no data.
+
+Each day has `dayKey`, `wornMin`, `partial`, `thresholdMin` (600) and `segments`. Segments come from usable `activity_minutes` rows: not blank and not flagged. A minute is `charging` when its first byte is `0x76`, `off` when it is off wrist (`0x73`, `0x7E`, or low nibble 3 or 6), and `worn` otherwise. Adjacent minutes of one state merge into one segment with IST `HH:MM` `start` and exclusive `end`, clipped to the day; a run ending at midnight ends at `24:00`. A blank, flagged or missing minute ends the segment and is never filled.
+
+`wornMin` is the count of worn minutes: null when the day has no usable minute, and 0 when every usable minute is off or charging. `partial` is true when `wornMin` is null or below `thresholdMin`. With no evidence `segments` is `[]`.
+
 ## Writes
 
-`PUT /api/profile` replaces the whole profile. The body must have exactly these five keys: `name`, `birthDate`, `sex`, `heightCm` and `weightKg`. A null value clears that field. The rules are:
+`PUT /api/profile` accepts a non-empty JSON object containing any subset of the 13 writable profile fields and preserves omitted fields. Explicit null clears `name`, `birthDate`, `sex`, `heightCm`, `weightKg`, `activityLevel`, `sleepNeedMin` and `maxHr`. `units`, `timeFormat`, `weekStart`, `onBetaBlockers` and `pregnant` must not be null. The rules are:
 
 - `name` is at most 100 characters and has no control characters.
 - `birthDate` is after 1900-01-01 and not after today.
 - `sex` is `male` or `female`.
 - `heightCm` is from 50 to 250.
 - `weightKg` is from 20 to 300.
+- `units` is `metric` or `imperial`.
+- `timeFormat` is `24h` or `12h`.
+- `weekStart` is `monday`, `sunday` or `saturday`.
+- `activityLevel` is `none`, `light`, `low`, `mid` or `high`.
+- `onBetaBlockers` and `pregnant` are JSON booleans (`false` is preserved).
+- `sleepNeedMin` is a whole integer from 300 to 720.
+- `maxHr` is a whole integer from 100 to 250.
 
-A shape error gets 400 `invalid_body`. A rule error gets 422 `invalid_profile`. The server sends the 204 only after the transaction commits. A changed birth date or sex recomputes every stored load and readiness value in the same transaction.
+An empty body, empty object `{}`, read-only key, unknown key or wrong JSON type gets 400 `invalid_body`. A rule error gets 422 `invalid_profile`. The server sends the 204 only after the transaction commits. A changed birth date or sex recomputes every stored load and readiness value in the same transaction.
+
+`PUT /api/goals` requires all five targets as JSON integers and replaces them together. Each value must be within the inclusive limits and on its control's step. Missing, null, non-integer, out-of-range or off-step values return 422 `goal_out_of_range` without changing any target. Malformed JSON, duplicate keys and extra keys return 400 `invalid_body`.
 
 `POST /api/ingest` accepts at most 16 MiB (32 MiB for exactly `session`, `catalog` and one `0x07_raw.bin`) and 40 parts. It needs a `session` part, a `catalog` part and at least one non-empty `<key>_raw.bin` part. A part name with a malformed key gets 400 `unknown_part`, and a repeated part gets 400 `invalid_body`. A well-formed key without a parser is stored raw and reported `raw_only`; only an unrecognized key adds `unknown_part` to `warnings`. A catalog or type failure rejects the whole upload with 422 and writes nothing. `0x26` returns `raw_only`. See [ingest and parsing](ingest-and-parsing.md).
 
@@ -65,7 +140,7 @@ Each request passes these layers in order: the access log, the request timeout, 
 3. It checks the MAC.
 4. It checks the permission.
 5. It applies the kid rate limit.
-6. On `PUT /api/profile` and `POST /api/ingest` only, it takes a body slot, reads the bounded body and checks its hash.
+6. On `PUT /api/profile`, `PUT /api/goals` and `POST /api/ingest` only, it takes a body slot, reads the bounded body and checks its hash.
 7. It runs the route preparation.
 8. It consumes the nonce.
 
@@ -76,6 +151,7 @@ Then the handler runs.
 - `internal/api/routes.go`: the route table and the guard setup.
 - `internal/api/metrics_common.go`: range rules, the JSON writer and store error mapping.
 - `internal/api/metrics_coverage.go`: the coverage shape.
+- `internal/api/steps.go` and `internal/steps/steps.go`: the steps day, its buckets and its pure derivation.
 - `internal/api/ingest.go` and `internal/api/profile.go`: the write bodies.
 - `internal/store/metrics_list.go`: stored rows to models.
 

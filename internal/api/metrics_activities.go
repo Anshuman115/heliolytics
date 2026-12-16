@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"sort"
 
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/store"
@@ -34,17 +33,11 @@ func (h *metricsHandler) activities(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	rows, err := h.st.ListActivities(r.Context(), from, to)
+	rows, err := h.st.ListActivities(r.Context(), formatDay(from), formatDay(to))
 	if err != nil {
 		writeStoreFailure(w, "activities", err, "")
 		return
 	}
-	sort.Slice(rows, func(i, j int) bool {
-		if rows[i].Row.StartedAt.Equal(rows[j].Row.StartedAt) {
-			return rows[i].Row.Kind < rows[j].Row.Kind
-		}
-		return rows[i].Row.StartedAt.Before(rows[j].Row.StartedAt)
-	})
 	out := make([]activity, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, activityOf(row))

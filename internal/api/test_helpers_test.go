@@ -213,14 +213,14 @@ func (s *stubIngest) run(ctx context.Context, meta store.SessionMeta,
 }
 
 type stubProfile struct {
-	calls   int
-	profile *store.Profile
-	err     error
+	calls int
+	patch store.ProfilePatch
+	err   error
 }
 
-func (s *stubProfile) update(ctx context.Context, profile *store.Profile) error {
+func (s *stubProfile) update(ctx context.Context, patch store.ProfilePatch) error {
 	s.calls++
-	s.profile = profile
+	s.patch = patch
 	return s.err
 }
 

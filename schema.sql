@@ -29,18 +29,139 @@ CREATE TABLE raw_blobs (
 );
 CREATE INDEX raw_blobs_type_sha ON raw_blobs (type_code, sha256);
 
+CREATE TABLE battery_readings (
+  session_id          TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  entry_index         INT NOT NULL CHECK (entry_index >= 0),
+  received_at         TIMESTAMPTZ NOT NULL,
+  source              TEXT NOT NULL CHECK (source IN ('reply', 'push')),
+  flags               SMALLINT NOT NULL CHECK (flags BETWEEN 0 AND 63),
+  level               SMALLINT NOT NULL CHECK (level BETWEEN 0 AND 255),
+  charge_state        SMALLINT CHECK (charge_state BETWEEN 0 AND 255),
+  last_full_charge_at TIMESTAMPTZ,
+  last_charge_at      TIMESTAMPTZ,
+  last_charge_level   SMALLINT CHECK (last_charge_level BETWEEN 0 AND 255),
+  battery_life_min    BIGINT CHECK (battery_life_min BETWEEN 0 AND 4294967295),
+  charge_time_min     INT CHECK (charge_time_min BETWEEN 0 AND 65535),
+  raw                 BYTEA NOT NULL,
+  observed_at         TIMESTAMPTZ NOT NULL,
+  out_of_range        BOOLEAN GENERATED ALWAYS AS (level > 100 OR COALESCE(charge_state > 2, false)) STORED NOT NULL,
+  PRIMARY KEY (session_id, entry_index)
+);
+CREATE INDEX battery_readings_history ON battery_readings (received_at, session_id, entry_index);
+
+CREATE TABLE battery_module_info (
+  session_id     TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  entry_index    INT NOT NULL CHECK (entry_index >= 0),
+  received_at    TIMESTAMPTZ NOT NULL,
+  version        SMALLINT NOT NULL CHECK (version BETWEEN 0 AND 255),
+  trickle_charge BOOLEAN,
+  solar_charge   BOOLEAN,
+  raw            BYTEA NOT NULL,
+  observed_at    TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (session_id, entry_index)
+);
+
+CREATE TABLE strap_auth_info (
+  session_id                TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  entry_index               INT NOT NULL CHECK (entry_index >= 0),
+  received_at               TIMESTAMPTZ NOT NULL,
+  status                    SMALLINT NOT NULL CHECK (status BETWEEN 0 AND 255),
+  version                   SMALLINT CHECK (version BETWEEN 0 AND 255),
+  api_level                 INT CHECK (api_level BETWEEN 0 AND 65535),
+  allow_local_binding       SMALLINT CHECK (allow_local_binding BETWEEN 0 AND 255),
+  supports_prepare_bind     SMALLINT CHECK (supports_prepare_bind BETWEEN 0 AND 255),
+  bound_app_ids             SMALLINT[],
+  supports_device_ready     SMALLINT CHECK (supports_device_ready BETWEEN 0 AND 255),
+  new_binding_procedure     SMALLINT CHECK (new_binding_procedure BETWEEN 0 AND 255),
+  unbind_to_system_clean_page SMALLINT CHECK (unbind_to_system_clean_page BETWEEN 0 AND 255),
+  raw                       BYTEA NOT NULL,
+  observed_at               TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (session_id, entry_index)
+);
+CREATE INDEX strap_auth_info_history ON strap_auth_info (received_at, session_id, entry_index);
+
+CREATE TABLE strap_connection_size (
+  session_id  TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  entry_index INT NOT NULL CHECK (entry_index >= 0),
+  received_at TIMESTAMPTZ NOT NULL,
+  n           INT NOT NULL CHECK (n BETWEEN 0 AND 65535),
+  raw         BYTEA NOT NULL,
+  observed_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (session_id, entry_index)
+);
+CREATE INDEX strap_connection_size_history ON strap_connection_size (received_at, session_id, entry_index);
+
+
+CREATE TABLE live_activity_snapshots (
+  session_id    TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  entry_index   INT NOT NULL CHECK (entry_index >= 0),
+  received_at   TIMESTAMPTZ NOT NULL,
+  source        TEXT NOT NULL CHECK (source IN ('reply', 'push')),
+  status        SMALLINT CHECK (status BETWEEN 0 AND 255),
+  flags         SMALLINT NOT NULL CHECK (flags BETWEEN 0 AND 255),
+  steps         BIGINT NOT NULL CHECK (steps BETWEEN 0 AND 4294967295),
+  running       BIGINT CHECK (running BETWEEN 0 AND 4294967295),
+  walking       BIGINT CHECK (walking BETWEEN 0 AND 4294967295),
+  distance_m    BIGINT CHECK (distance_m BETWEEN 0 AND 4294967295),
+  calories_kcal BIGINT CHECK (calories_kcal BETWEEN 0 AND 4294967295),
+  gait_raw      BYTEA,
+  raw           BYTEA NOT NULL,
+  day_key       DATE GENERATED ALWAYS AS ((received_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  observed_at   TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (session_id, entry_index),
+  CHECK ((source = 'reply') = (status IS NOT NULL)),
+  CHECK ((flags & 4) = 0 OR (flags & 8) = 0 OR (distance_m IS NOT NULL AND calories_kcal IS NOT NULL)),
+  CHECK (gait_raw IS NULL OR (flags & 16) <> 0)
+);
+CREATE INDEX live_activity_snapshots_day ON live_activity_snapshots (day_key, received_at DESC, session_id DESC, entry_index DESC);
+COMMENT ON COLUMN live_activity_snapshots.calories_kcal IS 'Strap-reported kcal; whether total or active is not established';
+
 
 CREATE TABLE heart_rate_samples (
   sampled_at    TIMESTAMPTZ NOT NULL,
-  source        TEXT NOT NULL CHECK (source = '0x01'),
-  bpm           SMALLINT NOT NULL CHECK (out_of_range OR bpm BETWEEN 25 AND 250),
+  source        TEXT NOT NULL CHECK (source IN ('0x01', '0x02', '0x4C', '0x55', '0x57')),
+  bpm           SMALLINT NOT NULL,
+  tz_quarter_hours SMALLINT,
   session_id    TEXT NOT NULL REFERENCES sync_sessions(session_id),
   observed_at   TIMESTAMPTZ NOT NULL,
   out_of_range  BOOLEAN NOT NULL DEFAULT false,
   day_key       DATE GENERATED ALWAYS AS ((sampled_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
   flag_key      TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
-  PRIMARY KEY (sampled_at, source, flag_key)
+  PRIMARY KEY (sampled_at, source, flag_key),
+  CHECK ((source = '0x02') = (tz_quarter_hours IS NOT NULL)),
+  CHECK (tz_quarter_hours BETWEEN -128 AND 127),
+  CHECK (out_of_range
+         OR (source IN ('0x01', '0x02') AND bpm BETWEEN 25 AND 250)
+         OR (source IN ('0x4C', '0x55', '0x57') AND bpm BETWEEN 30 AND 220))
 );
+
+CREATE TABLE daily_resting_hr (
+  sampled_at       TIMESTAMPTZ NOT NULL,
+  tz_quarter_hours SMALLINT NOT NULL CHECK (tz_quarter_hours BETWEEN -128 AND 127),
+  bpm              SMALLINT NOT NULL CHECK (bpm BETWEEN 0 AND 255),
+  session_id       TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  observed_at      TIMESTAMPTZ NOT NULL,
+  out_of_range     BOOLEAN NOT NULL DEFAULT false,
+  day_key          DATE GENERATED ALWAYS AS ((sampled_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  flag_key         TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
+  PRIMARY KEY (sampled_at, flag_key),
+  CHECK (out_of_range OR bpm BETWEEN 30 AND 120)
+);
+CREATE INDEX daily_resting_hr_day ON daily_resting_hr (day_key, sampled_at DESC) WHERE NOT out_of_range;
+
+CREATE TABLE daily_max_hr (
+  sampled_at       TIMESTAMPTZ NOT NULL,
+  tz_quarter_hours SMALLINT NOT NULL CHECK (tz_quarter_hours BETWEEN -128 AND 127),
+  bpm              SMALLINT NOT NULL CHECK (bpm BETWEEN 0 AND 255),
+  session_id       TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  observed_at      TIMESTAMPTZ NOT NULL,
+  out_of_range     BOOLEAN NOT NULL DEFAULT false,
+  day_key          DATE GENERATED ALWAYS AS ((sampled_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  flag_key         TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
+  PRIMARY KEY (sampled_at, flag_key),
+  CHECK (out_of_range OR bpm BETWEEN 30 AND 220)
+);
+CREATE INDEX daily_max_hr_day ON daily_max_hr (day_key, bpm DESC, sampled_at DESC) WHERE NOT out_of_range;
 
 CREATE TABLE step_samples (
   sampled_at    TIMESTAMPTZ NOT NULL,
@@ -53,6 +174,20 @@ CREATE TABLE step_samples (
   PRIMARY KEY (sampled_at, flag_key)
 );
 
+CREATE TABLE activity_minutes (
+  sampled_at    TIMESTAMPTZ NOT NULL,
+  raw_record    BYTEA NOT NULL CHECK (octet_length(raw_record) = 8),
+  mode          SMALLINT GENERATED ALWAYS AS (get_byte(raw_record, 0) & 15) STORED,
+  off_wrist     BOOLEAN GENERATED ALWAYS AS ((get_byte(raw_record, 0) & 15) IN (3, 6) OR get_byte(raw_record, 0) = 126) STORED,
+  blank         BOOLEAN GENERATED ALWAYS AS (raw_record = '\xffffffffffffffff'::bytea) STORED,
+  session_id    TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  observed_at   TIMESTAMPTZ NOT NULL,
+  out_of_range  BOOLEAN NOT NULL DEFAULT false,
+  day_key       DATE GENERATED ALWAYS AS ((sampled_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  flag_key      TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range OR raw_record = '\xffffffffffffffff'::bytea THEN session_id ELSE '' END) STORED,
+  PRIMARY KEY (sampled_at, flag_key, blank)
+);
+
 CREATE TABLE temperature_samples (
   sampled_at    TIMESTAMPTZ NOT NULL,
   celsius       NUMERIC(5,2) NOT NULL CHECK (out_of_range OR (celsius >= 0 AND celsius <= 50)),
@@ -61,7 +196,6 @@ CREATE TABLE temperature_samples (
   observed_at   TIMESTAMPTZ NOT NULL,
   out_of_range  BOOLEAN NOT NULL DEFAULT false,
   day_key       DATE GENERATED ALWAYS AS ((sampled_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
-  CHECK (out_of_range OR NOT on_wrist OR (celsius >= 30 AND celsius <= 40)),
   flag_key      TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
   PRIMARY KEY (sampled_at, flag_key)
 );
@@ -79,13 +213,14 @@ CREATE TABLE hrv_samples (
 
 CREATE TABLE stress_samples (
   sampled_at    TIMESTAMPTZ NOT NULL,
+  source        TEXT NOT NULL CHECK (source IN ('0x12', '0x13')),
   stress        SMALLINT NOT NULL CHECK (out_of_range OR stress BETWEEN 0 AND 100),
   session_id    TEXT NOT NULL REFERENCES sync_sessions(session_id),
   observed_at   TIMESTAMPTZ NOT NULL,
   out_of_range  BOOLEAN NOT NULL DEFAULT false,
   day_key       DATE GENERATED ALWAYS AS ((sampled_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
   flag_key      TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
-  PRIMARY KEY (sampled_at, flag_key)
+  PRIMARY KEY (sampled_at, source, flag_key)
 );
 
 CREATE TABLE resp_samples (
@@ -274,13 +409,30 @@ CREATE TABLE transfer_cursors (
 );
 
 CREATE TABLE profile (
-  singleton   BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
-  name        TEXT,
-  birth_date  DATE CHECK (birth_date > DATE '1900-01-01'),
-  sex         TEXT CHECK (sex IN ('male', 'female')),
-  height_cm   NUMERIC(4,1) CHECK (height_cm >= 50 AND height_cm <= 250),
-  weight_kg   NUMERIC(4,1) CHECK (weight_kg >= 20 AND weight_kg <= 300),
-  updated_at  TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+  singleton        BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
+  name             TEXT,
+  birth_date       DATE CHECK (birth_date > DATE '1900-01-01'),
+  sex              TEXT CHECK (sex IN ('male', 'female')),
+  height_cm        NUMERIC(4,1) CHECK (height_cm >= 50 AND height_cm <= 250),
+  weight_kg        NUMERIC(4,1) CHECK (weight_kg >= 20 AND weight_kg <= 300),
+  units            TEXT CHECK (units IN ('metric', 'imperial')),
+  time_format      TEXT CHECK (time_format IN ('24h', '12h')),
+  week_start       TEXT CHECK (week_start IN ('monday', 'sunday', 'saturday')),
+  activity_level   TEXT CHECK (activity_level IN ('none', 'light', 'low', 'mid', 'high')),
+  on_beta_blockers BOOLEAN,
+  pregnant         BOOLEAN,
+  sleep_need_min   SMALLINT CHECK (sleep_need_min BETWEEN 300 AND 720),
+  max_hr           SMALLINT CHECK (max_hr BETWEEN 100 AND 250),
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE TABLE goals (
+  singleton         BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
+  steps             INT NOT NULL CHECK (steps BETWEEN 1000 AND 50000 AND (steps - 1000) % 500 = 0),
+  sleep_min         INT NOT NULL CHECK (sleep_min BETWEEN 300 AND 720 AND (sleep_min - 300) % 15 = 0),
+  active_hours      INT NOT NULL CHECK (active_hours BETWEEN 1 AND 24),
+  workouts_per_week INT NOT NULL CHECK (workouts_per_week BETWEEN 1 AND 14),
+  active_kcal       INT NOT NULL CHECK (active_kcal BETWEEN 100 AND 2000 AND (active_kcal - 100) % 50 = 0)
 );
 
 CREATE TABLE auth_nonces (
@@ -293,16 +445,24 @@ CREATE INDEX auth_nonces_expiry ON auth_nonces (expires_at);
 
 
 CREATE VIEW canonical_day_keys AS
-SELECT day_key FROM heart_rate_samples WHERE NOT out_of_range
+SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_range
 UNION SELECT day_key FROM step_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM temperature_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM hrv_samples WHERE NOT out_of_range
-UNION SELECT day_key FROM stress_samples WHERE NOT out_of_range
+UNION SELECT day_key FROM stress_samples WHERE source = '0x13' AND NOT out_of_range
 UNION SELECT day_key FROM resp_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM spo2_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM sleep_sessions
 UNION SELECT day_key FROM activities
 UNION SELECT day_key FROM pai_scores;
+
+CREATE VIEW heart_rate_minute_mean AS
+SELECT date_trunc('minute', sampled_at) AS minute_at,
+       source,
+       (SUM(bpm) / COUNT(*))::smallint AS bpm
+FROM heart_rate_samples
+WHERE source <> '0x02' AND NOT out_of_range
+GROUP BY date_trunc('minute', sampled_at), source;
 
 
 SELECT create_hypertable('heart_rate_samples', by_range('sampled_at', INTERVAL '90 days'));
@@ -319,6 +479,13 @@ ALTER TABLE step_samples SET (
   timescaledb.compress_orderby = 'sampled_at DESC'
 );
 SELECT add_compression_policy('step_samples', INTERVAL '30 days');
+
+SELECT create_hypertable('activity_minutes', by_range('sampled_at', INTERVAL '90 days'));
+ALTER TABLE activity_minutes SET (
+  timescaledb.compress,
+  timescaledb.compress_orderby = 'sampled_at DESC'
+);
+SELECT add_compression_policy('activity_minutes', INTERVAL '30 days');
 
 SELECT create_hypertable('temperature_samples', by_range('sampled_at', INTERVAL '90 days'));
 ALTER TABLE temperature_samples SET (
@@ -376,19 +543,23 @@ BEGIN
   END IF;
 
   GRANT SELECT, INSERT, UPDATE ON
-    heart_rate_samples, step_samples, temperature_samples, hrv_samples,
+    heart_rate_samples, step_samples, activity_minutes, temperature_samples, hrv_samples,
+    daily_resting_hr, daily_max_hr,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
-    pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces
+    pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces,
+    goals
     TO heliolytics_app;
 
   GRANT SELECT, INSERT ON
-    sync_sessions, ingest_results, raw_blobs, sleep_observations, workout_observations
+    sync_sessions, ingest_results, raw_blobs, sleep_observations, workout_observations,
+    battery_readings, battery_module_info, live_activity_snapshots,
+    strap_auth_info, strap_connection_size
     TO heliolytics_app;
 
   GRANT DELETE ON
     auth_nonces, sleep_sessions, activities, coverage, daily_metrics
     TO heliolytics_app;
 
-  GRANT SELECT ON canonical_day_keys TO heliolytics_app;
+  GRANT SELECT ON canonical_day_keys, heart_rate_minute_mean TO heliolytics_app;
 END
 $grants$;

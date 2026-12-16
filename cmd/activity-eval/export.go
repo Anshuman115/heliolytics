@@ -121,7 +121,7 @@ func LoadSteps(path string) ([]health.StepSample, string, error) {
 		if err != nil {
 			return nil, "", rowError(path, i+2, err)
 		}
-		steps, err := strconv.Atoi(strings.TrimSpace(cell(record, columns["steps"])))
+		steps, err := intCell(record, columns["steps"])
 		if err != nil || steps < 0 {
 			return nil, "", rowError(path, i+2, fmt.Errorf("invalid steps value"))
 		}
@@ -158,7 +158,7 @@ func LoadStages(path string) ([]StageRow, string, error) {
 		}
 		row := StageRow{Start: start, End: end}
 		if hasSteps {
-			steps, err := strconv.Atoi(strings.TrimSpace(cell(record, stepColumn)))
+			steps, err := intCell(record, stepColumn)
 			if err != nil || steps < 0 {
 				return nil, "", rowError(path, i+2, fmt.Errorf("invalid steps value"))
 			}
@@ -181,7 +181,7 @@ func LoadWorkouts(path string) ([]WorkoutRow, string, error) {
 	}
 	rows := make([]WorkoutRow, 0, len(records)-1)
 	for i, record := range records[1:] {
-		sportType, err := strconv.Atoi(strings.TrimSpace(cell(record, columns["type"])))
+		sportType, err := intCell(record, columns["type"])
 		if err != nil {
 			return nil, "", rowError(path, i+2, fmt.Errorf("invalid sport type"))
 		}
@@ -189,7 +189,7 @@ func LoadWorkouts(path string) ([]WorkoutRow, string, error) {
 		if err != nil {
 			return nil, "", rowError(path, i+2, fmt.Errorf("invalid startTime: %w", err))
 		}
-		seconds, err := strconv.Atoi(strings.TrimSpace(cell(record, columns["sportTime(s)"])))
+		seconds, err := intCell(record, columns["sportTime(s)"])
 		if err != nil || seconds <= 0 {
 			return nil, "", rowError(path, i+2, fmt.Errorf("invalid sportTime(s)"))
 		}
@@ -221,7 +221,7 @@ func LoadHeartRate(path string) ([]health.HeartRateSample, int, string, error) {
 		if err != nil {
 			return nil, 0, "", rowError(path, i+2, err)
 		}
-		bpm, err := strconv.Atoi(strings.TrimSpace(cell(record, columns["heartRate"])))
+		bpm, err := intCell(record, columns["heartRate"])
 		if err != nil {
 			return nil, 0, "", rowError(path, i+2, fmt.Errorf("invalid heartRate value"))
 		}
@@ -311,8 +311,6 @@ func subtractIntervals(base activity.Interval, cuts []activity.Interval) []activ
 }
 
 type Coverage struct {
-	From             time.Time
-	To               time.Time
 	ExpectedMinutes  int
 	ObservedMinutes  int
 	FirstObservation *time.Time
@@ -320,7 +318,7 @@ type Coverage struct {
 }
 
 func (e Export) CoverageOf(from, to time.Time) Coverage {
-	coverage := Coverage{From: from, To: to, ExpectedMinutes: int(to.Sub(from) / time.Minute)}
+	coverage := Coverage{ExpectedMinutes: int(to.Sub(from) / time.Minute)}
 	for _, row := range e.Steps {
 		if row.At.Before(from) || !row.At.Before(to) {
 			continue
@@ -338,11 +336,7 @@ func (e Export) CoverageOf(from, to time.Time) Coverage {
 }
 
 func ParseDay(value string) (time.Time, error) {
-	day, err := time.ParseInLocation(health.DateLayout, strings.TrimSpace(value), health.IST)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("invalid date %q: %w", value, err)
-	}
-	return day, nil
+	return health.ParseDay(strings.TrimSpace(value))
 }
 
 func readCSV(path string) ([][]string, string, error) {
@@ -386,6 +380,10 @@ func cell(record []string, column int) string {
 	return record[column]
 }
 
+func intCell(record []string, column int) (int, error) {
+	return strconv.Atoi(strings.TrimSpace(cell(record, column)))
+}
+
 func rowError(path string, row int, err error) error {
 	return fmt.Errorf("%s: row %d: %w", path, row, err)
 }
@@ -395,11 +393,11 @@ func istMinute(date, clock string) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
-	hourMinute, err := time.ParseInLocation("15:04", strings.TrimSpace(clock), health.IST)
+	offset, err := stageClock(clock)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("invalid time %q: %w", clock, err)
+		return time.Time{}, err
 	}
-	return time.Date(day.Year(), day.Month(), day.Day(), hourMinute.Hour(), hourMinute.Minute(), 0, 0, health.IST).UTC(), nil
+	return day.Add(offset).UTC(), nil
 }
 
 func stageClock(value string) (time.Duration, error) {

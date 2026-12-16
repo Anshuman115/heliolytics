@@ -10,10 +10,9 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
-// outOfRangeDay builds one rolled-up day. Every value is in range. With
-// flagged set, one row per sample table carries a value that would change the
-// served metric if the readers did not exclude it, plus a flagged step row on
-// a day with no other data.
+// outOfRangeDay builds one rolled-up day of in-range values. With flagged set,
+// one row per sample table carries a value that would change the served metric
+// unless readers exclude it, plus a flagged step row on an otherwise empty day.
 func outOfRangeDay(flagged bool) health.Observations {
 	hr := make([]health.HeartRateSample, 0, 180)
 	hrv := make([]health.HRVSample, 0, 180)
@@ -26,8 +25,12 @@ func outOfRangeDay(flagged bool) health.Observations {
 		resp = append(resp, health.RespSample{At: at, BRMin: 14})
 		temp = append(temp, health.TemperatureSample{At: at, CentiC: 3300})
 	}
+	activity := make([]health.ActivityMinute, 0, 180)
+	for i := range 180 {
+		activity = append(activity, health.ActivityMinute{At: at(-2, 0).Add(time.Duration(i) * time.Minute)})
+	}
 	steps := []health.StepSample{{At: at(9, 0), Steps: 100}}
-	stress := []health.StressSample{{At: at(10, 0), Stress: 20}}
+	stress := []health.StressSample{{At: at(10, 0), Source: health.TypeStress, Stress: 20}}
 	spo2 := []health.SpO2Sample{
 		{At: at(11, 0), Source: health.TypeSpO2, Mode: health.SpO2ModeAuto, Pct: 97},
 		{At: at(11, 1), Source: health.TypeSpO2, Mode: health.SpO2ModeAuto, Pct: 97},
@@ -39,7 +42,7 @@ func outOfRangeDay(flagged bool) health.Observations {
 		resp[60].BRMin, resp[60].OutOfRange = 45, true
 		temp[60].CentiC, temp[60].OutOfRange = 3500, true
 		steps = append(steps, health.StepSample{At: at(11, 30), Steps: 401, OutOfRange: true})
-		stress = append(stress, health.StressSample{At: at(10, 30), Stress: 150, OutOfRange: true})
+		stress = append(stress, health.StressSample{At: at(10, 30), Source: health.TypeStress, Stress: 150, OutOfRange: true})
 		spo2 = append(spo2, health.SpO2Sample{
 			At: at(11, 3), Source: health.TypeSpO2, Mode: health.SpO2ModeAuto, Pct: 60, OutOfRange: true,
 		})
@@ -59,13 +62,14 @@ func outOfRangeDay(flagged bool) health.Observations {
 			LightMins: 60,
 			WakeMins:  10,
 		}},
-		HeartRate:   hr,
-		HRV:         hrv,
-		Resp:        resp,
-		Temperature: temp,
-		Steps:       steps,
-		Stress:      stress,
-		SpO2:        spo2,
+		HeartRate:       hr,
+		HRV:             hrv,
+		Resp:            resp,
+		Temperature:     temp,
+		ActivityMinutes: activity,
+		Steps:           steps,
+		Stress:          stress,
+		SpO2:            spo2,
 	}
 }
 

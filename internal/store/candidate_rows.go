@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"math"
+	"slices"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -11,14 +13,8 @@ import (
 
 func validateSleepRow(r health.SleepRow) error {
 	const table = "sleep_observations"
-	if err := validateInstant(r.StartedAt, table); err != nil {
+	if err := validateInterval(r.StartedAt, r.EndedAt, table); err != nil {
 		return err
-	}
-	if err := validateInstant(r.EndedAt, table); err != nil {
-		return err
-	}
-	if !r.EndedAt.After(r.StartedAt) {
-		return invalidRow(table, "ended_at must be after started_at")
 	}
 	if r.TotalMins < 0 || r.TotalMins > health.MinutesPerDay {
 		return invalidRow(table, "total_mins out of range")
@@ -36,16 +32,10 @@ func validateSleepRow(r health.SleepRow) error {
 }
 
 func validateActivityRow(r health.ActivityRow, table string) error {
-	if err := validateInstant(r.StartedAt, table); err != nil {
+	if err := validateInterval(r.StartedAt, r.EndedAt, table); err != nil {
 		return err
 	}
-	if err := validateInstant(r.EndedAt, table); err != nil {
-		return err
-	}
-	if !r.EndedAt.After(r.StartedAt) {
-		return invalidRow(table, "ended_at must be after started_at")
-	}
-	if r.SportType < 0 || r.SportType > 32767 {
+	if r.SportType < 0 || r.SportType > math.MaxInt16 {
 		return invalidRow(table, "sport_type out of range")
 	}
 	if r.SportName == "" {
@@ -84,10 +74,7 @@ func insertSleepObservations(ctx context.Context, q *db.Queries, rows []health.S
 		ObservedAt:      make([]pgtype.Timestamptz, 0, len(rows)),
 	}
 	for _, r := range rows {
-		score, err := numericIntPtr(r.Score)
-		if err != nil {
-			return invalidRow("sleep_observations", "score not representable")
-		}
+		score := numericIntPtr(r.Score)
 		stages, err := encodeSleepStages(r.Stages)
 		if err != nil {
 			return invalidRow("sleep_observations", "stages could not be encoded")
@@ -112,88 +99,113 @@ func insertSleepObservations(ctx context.Context, q *db.Queries, rows []health.S
 
 func insertWorkoutObservations(ctx context.Context, q *db.Queries, rows []health.ActivityRow,
 	sessionID string, observedAt time.Time) error {
-	params := db.InsertWorkoutObservationsParams{
-		SessionID:  make([]string, 0, len(rows)),
-		StartedAt:  make([]pgtype.Timestamptz, 0, len(rows)),
-		EndedAt:    make([]pgtype.Timestamptz, 0, len(rows)),
-		SportType:  make([]int16, 0, len(rows)),
-		SportName:  make([]string, 0, len(rows)),
-		Calories:   make([]pgtype.Numeric, 0, len(rows)),
-		AvgHr:      make([]pgtype.Numeric, 0, len(rows)),
-		MaxHr:      make([]pgtype.Numeric, 0, len(rows)),
-		MinHr:      make([]pgtype.Numeric, 0, len(rows)),
-		Steps:      make([]pgtype.Numeric, 0, len(rows)),
-		HasDetail:  make([]bool, 0, len(rows)),
-		ObservedAt: make([]pgtype.Timestamptz, 0, len(rows)),
+	c := activityColumnsOf(rows)
+	return q.InsertWorkoutObservations(ctx, db.InsertWorkoutObservationsParams{
+		SessionID:  slices.Repeat([]string{sessionID}, len(rows)),
+		StartedAt:  c.startedAt,
+		EndedAt:    c.endedAt,
+		SportType:  c.sportType,
+		SportName:  c.sportName,
+		Calories:   c.calories,
+		AvgHr:      c.avgHR,
+		MaxHr:      c.maxHR,
+		MinHr:      c.minHR,
+		Steps:      c.steps,
+		HasDetail:  c.hasDetail,
+		ObservedAt: slices.Repeat([]pgtype.Timestamptz{tsAt(observedAt)}, len(rows)),
+	})
+}
+
+// activityColumns holds activity rows as the parallel arrays the batch
+// inserts take.
+type activityColumns struct {
+	startedAt, endedAt                   []pgtype.Timestamptz
+	sportType                            []int16
+	sportName                            []string
+	calories, avgHR, maxHR, minHR, steps []pgtype.Numeric
+	hasDetail                            []bool
+}
+
+func activityColumnsOf(rows []health.ActivityRow) activityColumns {
+	n := len(rows)
+	c := activityColumns{
+		startedAt: make([]pgtype.Timestamptz, 0, n),
+		endedAt:   make([]pgtype.Timestamptz, 0, n),
+		sportType: make([]int16, 0, n),
+		sportName: make([]string, 0, n),
+		calories:  make([]pgtype.Numeric, 0, n),
+		avgHR:     make([]pgtype.Numeric, 0, n),
+		maxHR:     make([]pgtype.Numeric, 0, n),
+		minHR:     make([]pgtype.Numeric, 0, n),
+		steps:     make([]pgtype.Numeric, 0, n),
+		hasDetail: make([]bool, 0, n),
 	}
 	for _, r := range rows {
-		m, err := activityMetricsOf(r, "workout_observations")
-		if err != nil {
-			return err
-		}
-		params.SessionID = append(params.SessionID, sessionID)
-		params.StartedAt = append(params.StartedAt, tsAt(r.StartedAt))
-		params.EndedAt = append(params.EndedAt, tsAt(r.EndedAt))
-		params.SportType = append(params.SportType, int16(r.SportType))
-		params.SportName = append(params.SportName, r.SportName)
-		params.Calories = append(params.Calories, m.calories)
-		params.AvgHr = append(params.AvgHr, m.avgHR)
-		params.MaxHr = append(params.MaxHr, m.maxHR)
-		params.MinHr = append(params.MinHr, m.minHR)
-		params.Steps = append(params.Steps, m.steps)
-		params.HasDetail = append(params.HasDetail, r.HasDetail)
-		params.ObservedAt = append(params.ObservedAt, tsAt(observedAt))
+		c.startedAt = append(c.startedAt, tsAt(r.StartedAt))
+		c.endedAt = append(c.endedAt, tsAt(r.EndedAt))
+		c.sportType = append(c.sportType, int16(r.SportType))
+		c.sportName = append(c.sportName, r.SportName)
+		c.calories = append(c.calories, numericIntPtr(r.Calories))
+		c.avgHR = append(c.avgHR, numericIntPtr(r.AvgHR))
+		c.maxHR = append(c.maxHR, numericIntPtr(r.MaxHR))
+		c.minHR = append(c.minHR, numericIntPtr(r.MinHR))
+		c.steps = append(c.steps, numericIntPtr(r.Steps))
+		c.hasDetail = append(c.hasDetail, r.HasDetail)
 	}
-	return q.InsertWorkoutObservations(ctx, params)
+	return c
 }
 
-type activityMetrics struct {
-	calories, avgHR, maxHR, minHR, steps pgtype.Numeric
-}
-
-func activityMetricsOf(r health.ActivityRow, table string) (activityMetrics, error) {
-	var m activityMetrics
-	for _, f := range []struct {
-		name string
-		v    *int
-		out  *pgtype.Numeric
-	}{
-		{"calories", r.Calories, &m.calories},
-		{"avg_hr", r.AvgHR, &m.avgHR},
-		{"max_hr", r.MaxHR, &m.maxHR},
-		{"min_hr", r.MinHR, &m.minHR},
-		{"steps", r.Steps, &m.steps},
-	} {
-		n, err := numericIntPtr(f.v)
-		if err != nil {
-			return m, invalidRow(table, "%s not representable", f.name)
-		}
-		*f.out = n
+// normalizeActivityRow validates an activity row and fixes its kind and
+// instants for storage.
+func normalizeActivityRow(r health.ActivityRow, table, kind string) (health.ActivityRow, error) {
+	if err := validateActivityRow(r, table); err != nil {
+		return r, err
 	}
-	return m, nil
+	r.Kind = kind
+	r.StartedAt = normInstant(r.StartedAt)
+	r.EndedAt = normInstant(r.EndedAt)
+	return r, nil
 }
 
-func sleepRowOf(startedAt, endedAt time.Time, dayKey pgtype.Date, isNap bool, score pgtype.Int2,
-	totalMins, deepMins, remMins, lightMins, wakeMins int16, stages []byte,
-	truncated bool) (health.SleepRow, error) {
-	decoded, err := decodeSleepStages(stages)
+// sleepRowOf maps a stored sleep row; sleep_observations rows convert to
+// db.SleepSession because both share one column list.
+func sleepRowOf(s db.SleepSession) (health.SleepRow, error) {
+	decoded, err := decodeSleepStages(s.Stages)
 	if err != nil {
 		return health.SleepRow{}, err
 	}
 	return health.SleepRow{
-		StartedAt:       startedAt,
-		EndedAt:         endedAt,
-		DayKey:          dateOf(dayKey),
-		IsNap:           isNap,
-		Score:           int2Val(score),
-		TotalMins:       int(totalMins),
-		DeepMins:        int(deepMins),
-		RemMins:         int(remMins),
-		LightMins:       int(lightMins),
-		WakeMins:        int(wakeMins),
+		StartedAt:       s.StartedAt.Time,
+		EndedAt:         s.EndedAt.Time,
+		DayKey:          dateOf(s.DayKey),
+		IsNap:           s.IsNap,
+		Score:           int2Val(s.Score),
+		TotalMins:       int(s.TotalMins),
+		DeepMins:        int(s.DeepMins),
+		RemMins:         int(s.RemMins),
+		LightMins:       int(s.LightMins),
+		WakeMins:        int(s.WakeMins),
 		Stages:          decoded,
-		StagesTruncated: truncated,
+		StagesTruncated: s.StagesTruncated,
 	}, nil
+}
+
+// activityRowOf maps a stored activity row; workout_observations rows convert
+// to db.Activity because both share one column list.
+func activityRowOf(a db.Activity) health.ActivityRow {
+	return health.ActivityRow{
+		StartedAt: a.StartedAt.Time,
+		EndedAt:   a.EndedAt.Time,
+		Kind:      a.Kind,
+		SportType: int(a.SportType),
+		SportName: a.SportName,
+		Calories:  int2Val(a.Calories),
+		AvgHR:     int2Val(a.AvgHr),
+		MaxHR:     int2Val(a.MaxHr),
+		MinHR:     int2Val(a.MinHr),
+		Steps:     int4Val(a.Steps),
+		HasDetail: a.HasDetail,
+	}
 }
 
 func sleepRowsEqual(a, b health.SleepRow) bool {

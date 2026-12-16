@@ -99,7 +99,7 @@ func TestIntervalBoundsAndMerge(t *testing.T) {
 	a := health.InstantInterval{From: at(1, 0), To: at(1, 30)}
 	b := health.InstantInterval{From: at(1, 20), To: at(1, 40)}
 	c := health.InstantInterval{From: at(3, 0), To: at(3, 10)}
-	merged := mergeIntIntervals([]health.InstantInterval{c, a, b})
+	merged := health.MergeIntervals([]health.InstantInterval{c, a, b})
 	if len(merged) != 2 {
 		t.Fatalf("merged = %d spans, want 2", len(merged))
 	}

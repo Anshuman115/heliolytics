@@ -2,7 +2,7 @@ package parse
 
 import (
 	"encoding/binary"
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -32,14 +32,17 @@ func parseSleep(raw []byte, window Window) ([]health.SleepRow, TypeResult, error
 		out = append(out, rows...)
 		dropped += recordDropped
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if !out[i].StartedAt.Equal(out[j].StartedAt) {
-			return out[i].StartedAt.Before(out[j].StartedAt)
+	slices.SortStableFunc(out, func(a, b health.SleepRow) int {
+		if c := a.StartedAt.Compare(b.StartedAt); c != 0 {
+			return c
 		}
-		if out[i].IsNap != out[j].IsNap {
-			return !out[i].IsNap
+		if a.IsNap != b.IsNap {
+			if a.IsNap {
+				return 1
+			}
+			return -1
 		}
-		return out[i].EndedAt.Before(out[j].EndedAt)
+		return a.EndedAt.Compare(b.EndedAt)
 	})
 	through := latest(out, func(r health.SleepRow) time.Time { return r.EndedAt })
 	return out, newResult(len(out), dropped, through), nil

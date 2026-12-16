@@ -34,14 +34,14 @@ func TestNumericNullablePointers(t *testing.T) {
 	if err != nil || n.Valid {
 		t.Fatalf("numericPtr(nil) = %+v, %v", n, err)
 	}
-	in, err := numericIntPtr(nil)
-	if err != nil || in.Valid {
-		t.Fatalf("numericIntPtr(nil) = %+v, %v", in, err)
+	in := numericIntPtr(nil)
+	if in.Valid {
+		t.Fatalf("numericIntPtr(nil) = %+v", in)
 	}
 	value := 42
-	got, err := numericIntPtr(&value)
-	if err != nil || !got.Valid {
-		t.Fatalf("numericIntPtr(42) = %+v, %v", got, err)
+	got := numericIntPtr(&value)
+	if !got.Valid {
+		t.Fatalf("numericIntPtr(42) = %+v", got)
 	}
 	if numericVal(got) == nil || *numericVal(got) != 42 {
 		t.Fatal("numericIntPtr did not round trip 42")

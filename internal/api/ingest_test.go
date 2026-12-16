@@ -175,12 +175,12 @@ func TestIngestStoresEveryRawPartKey(t *testing.T) {
 
 	payloads := map[string]string{
 		"0x07":      "activity-bytes",
-		"0x4C":      "heart-rate-bytes",
+		"0x3F":      "opaque-bytes",
 		"ch0049_08": "readiness-bytes",
 		"ch0022_0c": "\x0d\x01\x00",
 		"probe":     "[]",
 	}
-	order := []string{"0x07", "0x4C", "ch0049_08", "ch0022_0c", "probe"}
+	order := []string{"0x07", "0x3F", "ch0049_08", "ch0022_0c", "probe"}
 	parts := []part{
 		{name: "session", body: validSessionJSON},
 		{name: "catalog", body: validCatalogJSON},
@@ -267,8 +267,8 @@ func TestIngestPrepareRejectsPartOverCap(t *testing.T) {
 		name string
 		part part
 	}{
-		{"normal part", part{name: "0x4C_raw.bin", body: strings.Repeat("a", int(maxIngestPart)+1)}},
-		{"large 0x07 part", part{name: "0x07_raw.bin", body: strings.Repeat("a", int(maxIngestLargePart)+1)}},
+		{"normal part", part{name: "0x4C_raw.bin", body: strings.Repeat("a", int(maxIngestBody)+1)}},
+		{"large 0x07 part", part{name: "0x07_raw.bin", body: strings.Repeat("a", int(maxIngestLargeBody)+1)}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -418,7 +418,7 @@ func TestIngestOversizePartStoresNothing(t *testing.T) {
 	body, contentType := buildUpload(t, []part{
 		{name: "session", body: validSessionJSON},
 		{name: "catalog", body: validCatalogJSON},
-		{name: "0x4C_raw.bin", body: strings.Repeat("a", int(maxIngestPart)+1)},
+		{name: "0x4C_raw.bin", body: strings.Repeat("a", int(maxIngestBody)+1)},
 	})
 	recorder := postIngest(t, handler, keys, body, contentType)
 	if recorder.Code != http.StatusRequestEntityTooLarge {

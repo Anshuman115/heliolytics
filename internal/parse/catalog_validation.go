@@ -35,7 +35,7 @@ func minuteRecords(code string, raw []byte, entry *catalogEntry, stride int) ([]
 	if err != nil {
 		return nil, err
 	}
-	var out []minuteRecord
+	out := make([]minuteRecord, 0, len(raw)/stride)
 	for i, anchor := range anchors {
 		end := len(raw)
 		if i+1 < len(anchors) {
@@ -67,26 +67,18 @@ func minuteAnchors(code string, raw []byte, entry *catalogEntry, stride int) ([]
 		segments = []roundSegment{{RoundStart: entry.RoundStart}}
 	}
 	out := make([]roundAnchor, 0, len(segments))
-	previous := -1
-	for i, segment := range segments {
-		anchor, err := validateMinuteAnchor(code, segment, len(raw), stride)
+	for _, segment := range segments {
+		anchor, err := validateMinuteAnchor(code, segment, stride)
 		if err != nil {
 			return nil, err
 		}
-		if err := checkSegmentOrder(code, i, segment.ByteOffset, previous); err != nil {
-			return nil, err
-		}
 		out = append(out, anchor)
-		previous = segment.ByteOffset
 	}
 	return out, nil
 }
 
-func validateMinuteAnchor(code string, segment roundSegment, size, stride int) (roundAnchor, error) {
+func validateMinuteAnchor(code string, segment roundSegment, stride int) (roundAnchor, error) {
 	offset := segment.ByteOffset
-	if err := checkSegmentOffset(code, offset, size); err != nil {
-		return roundAnchor{}, err
-	}
 	if offset%stride != 0 {
 		return roundAnchor{}, newError(ErrCodeInvalidFraming, code, offset,
 			"round offset is not aligned to stride %d", stride)
@@ -100,11 +92,7 @@ func validateMinuteAnchor(code string, segment roundSegment, size, stride int) (
 
 func minuteAnchorTime(code string, segment roundSegment, offset int) (time.Time, error) {
 	if segment.HeaderTime == "" && segment.RoundStart != "" {
-		sec, fraction, ok := parseRoundStart(segment.RoundStart)
-		if !ok {
-			return time.Time{}, newError(ErrCodeInvalidCatalog, code, offset,
-				"round start is not an offsetless IST wall clock")
-		}
+		sec, fraction, _ := parseRoundStart(segment.RoundStart) // validatePages accepted it
 		if !anchorPlausible(sec) || sec%60 != 0 || fraction {
 			return time.Time{}, newError(ErrCodeInvalidCatalog, code, offset,
 				"minute anchor must be a whole minute in the accepted range")
@@ -128,19 +116,6 @@ func minuteAnchorTime(code string, segment roundSegment, offset int) (time.Time,
 		"page has neither a round start nor a header time")
 }
 
-// checkSegmentOffset rejects an offset the payload cannot satisfy. That is a
-// framing conflict, not a catalog syntax error.
-func checkSegmentOffset(code string, offset, size int) error {
-	if offset < 0 {
-		return newError(ErrCodeInvalidCatalog, code, offset, "round offset is negative")
-	}
-	if offset >= size {
-		return newError(ErrCodeInvalidFraming, code, offset,
-			"round offset is outside the %d-byte payload", size)
-	}
-	return nil
-}
-
 func checkSegmentOrder(code string, index, offset, previous int) error {
 	if index == 0 && offset != 0 {
 		return newError(ErrCodeInvalidCatalog, code, offset, "first round offset must be 0")
@@ -152,42 +127,22 @@ func checkSegmentOrder(code string, index, offset, previous int) error {
 	return nil
 }
 
-func payloadSegments(code string, raw []byte, entry *catalogEntry) ([]int, error) {
+// pages returns the submitted payload split at the catalog byte offsets, which
+// validatePages has checked. A type without page anchors is one page. Each
+// version-prefixed page is decoded on its own, never as one concatenated blob.
+func pages(raw []byte, entry *catalogEntry) [][]byte {
 	if entry == nil || len(entry.RoundSegments) == 0 {
-		return []int{0}, nil
+		return [][]byte{raw}
 	}
-	out := make([]int, 0, len(entry.RoundSegments))
-	previous := -1
+	out := make([][]byte, len(entry.RoundSegments))
 	for i, segment := range entry.RoundSegments {
-		if err := checkSegmentOffset(code, segment.ByteOffset, len(raw)); err != nil {
-			return nil, err
-		}
-		if err := checkSegmentOrder(code, i, segment.ByteOffset, previous); err != nil {
-			return nil, err
-		}
-		out = append(out, segment.ByteOffset)
-		previous = segment.ByteOffset
-	}
-	return out, nil
-}
-
-// pages returns the submitted payload split at the catalog byte offsets. A
-// type without page anchors is one page. Each version-prefixed page is decoded
-// on its own, never as one concatenated blob.
-func pages(code string, raw []byte, entry *catalogEntry) ([][]byte, error) {
-	starts, err := payloadSegments(code, raw, entry)
-	if err != nil {
-		return nil, err
-	}
-	out := make([][]byte, 0, len(starts))
-	for i, start := range starts {
 		end := len(raw)
-		if i+1 < len(starts) {
-			end = starts[i+1]
+		if i+1 < len(entry.RoundSegments) {
+			end = entry.RoundSegments[i+1].ByteOffset
 		}
-		out = append(out, raw[start:end])
+		out[i] = raw[segment.ByteOffset:end]
 	}
-	return out, nil
+	return out
 }
 
 func headeredRecords(code string, pageSlices [][]byte, entry *catalogEntry, stride int) ([]headeredRecord, error) {

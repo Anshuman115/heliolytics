@@ -6,9 +6,6 @@ func meanDayHeartRate(rows []health.HeartRateSample) *float64 {
 	var sum float64
 	n := 0
 	for _, r := range rows {
-		if r.Source != health.TypeActivity {
-			continue
-		}
 		sum += float64(r.BPM)
 		n++
 	}

@@ -31,15 +31,7 @@ type sampleTable[T any, V comparable] struct {
 
 func writeSamples[T any, V comparable](ctx context.Context, q *db.Queries, t sampleTable[T, V],
 	rows []T, sessionID string, observedAt time.Time, b *mutationBuilder) error {
-	normalized := make([]T, 0, len(rows))
-	for _, r := range rows {
-		n, err := t.normalize(r)
-		if err != nil {
-			return err
-		}
-		normalized = append(normalized, n)
-	}
-	normalized, err := dedupeSamples(t.name, normalized, t.key, t.value)
+	normalized, err := normalizeSamples(t, rows)
 	if err != nil {
 		return err
 	}
@@ -61,7 +53,7 @@ func writeSamples[T any, V comparable](ctx context.Context, q *db.Queries, t sam
 				}
 				continue
 			}
-			if exists && !tupleGE(observedAt, sessionID, old.observed, old.sessionID) {
+			if exists && cmpTuple(observedAt, sessionID, old.observed, old.sessionID) < 0 {
 				continue
 			}
 			if !exists || old.value != t.value(r) {
@@ -79,26 +71,33 @@ func writeSamples[T any, V comparable](ctx context.Context, q *db.Queries, t sam
 	return nil
 }
 
-func dedupeSamples[T any, V comparable](table string, rows []T, key func(T) sampleKey,
-	value func(T) V) ([]T, error) {
+// normalizeSamples validates and normalizes rows into a new slice, dropping
+// repeats of one key. A repeat with another value is an error, reported only
+// once every row has validated.
+func normalizeSamples[T any, V comparable](t sampleTable[T, V], rows []T) ([]T, error) {
 	seen := make(map[sampleKey]int, len(rows))
 	out := make([]T, 0, len(rows))
+	var conflict error
 	for _, r := range rows {
-		k := key(r)
+		n, err := t.normalize(r)
+		if err != nil {
+			return nil, err
+		}
+		k := t.key(n)
 		if i, ok := seen[k]; ok {
-			if !k.flagged && value(out[i]) != value(r) {
-				return nil, invalidRow(table, "conflicting duplicate row for one key")
+			if !k.flagged && conflict == nil && t.value(out[i]) != t.value(n) {
+				conflict = invalidRow(t.name, "conflicting duplicate row for one key")
 			}
 			continue
 		}
 		seen[k] = len(out)
-		out = append(out, r)
+		out = append(out, n)
 	}
-	return out, nil
+	return out, conflict
 }
 
 func sampleInstant(at time.Time, table string) (time.Time, error) {
-	if err := validateInstant(at, table); err != nil {
+	if err := validateInstant(at, table, "sampled_at"); err != nil {
 		return time.Time{}, err
 	}
 	return normInstant(at), nil
@@ -141,14 +140,25 @@ type floatSampleValue struct {
 	outOfRange bool
 }
 
-var heartRateTable = sampleTable[health.HeartRateSample, intSampleValue]{
+type heartRateValue struct {
+	bpm int
+	tz  int8
+}
+
+var heartRateTable = sampleTable[health.HeartRateSample, heartRateValue]{
 	name: "heart_rate_samples",
 	normalize: func(r health.HeartRateSample) (health.HeartRateSample, error) {
 		const table = "heart_rate_samples"
-		if r.Source != health.TypeActivity {
+		var minBPM, maxBPM int
+		switch r.Source {
+		case health.TypeActivity, health.TypeHRManual:
+			minBPM, maxBPM = health.MinBPM, health.MaxBPM
+		case health.TypeHRBlocks, health.TypeHRFlatOlder, health.TypeHRFlat:
+			minBPM, maxBPM = health.MinPerSecondBPM, health.MaxPerSecondBPM
+		default:
 			return r, invalidRow(table, "source %q invalid", r.Source)
 		}
-		if !r.OutOfRange && (r.BPM < health.MinBPM || r.BPM > health.MaxBPM) {
+		if !r.OutOfRange && (r.BPM < minBPM || r.BPM > maxBPM) {
 			return r, invalidRow(table, "bpm out of range")
 		}
 		var err error
@@ -156,11 +166,16 @@ var heartRateTable = sampleTable[health.HeartRateSample, intSampleValue]{
 		return r, err
 	},
 	key: func(r health.HeartRateSample) sampleKey { return keyOfFlag(r.At, r.Source, r.OutOfRange) },
-	value: func(r health.HeartRateSample) intSampleValue {
-		return intSampleValue{r.BPM, r.OutOfRange}
+	value: func(r health.HeartRateSample) heartRateValue {
+		return heartRateValue{r.BPM, r.TZQuarterHours}
 	},
-	touch: touchPoint(func(r health.HeartRateSample) time.Time { return r.At }),
-	stored: func(ctx context.Context, q *db.Queries, chunk []health.HeartRateSample, sessionID string) (map[sampleKey]storedSample[intSampleValue], error) {
+	touch: func(b *mutationBuilder, r health.HeartRateSample) {
+		// Only 0x01 HR feeds legacy rollups and auto-activity detection.
+		if r.Source == health.TypeActivity {
+			b.addPoint(r.At)
+		}
+	},
+	stored: func(ctx context.Context, q *db.Queries, chunk []health.HeartRateSample, sessionID string) (map[sampleKey]storedSample[heartRateValue], error) {
 		sources := make([]string, 0, len(chunk))
 		for _, r := range chunk {
 			sources = append(sources, r.Source)
@@ -174,26 +189,28 @@ var heartRateTable = sampleTable[health.HeartRateSample, intSampleValue]{
 			func(r db.ListHeartRateSamplesByKeysRow) sampleKey {
 				return keyOfFlag(r.SampledAt.Time, r.Source, r.OutOfRange)
 			},
-			func(r db.ListHeartRateSamplesByKeysRow) storedSample[intSampleValue] {
-				return storedSample[intSampleValue]{
-					intSampleValue{int(r.Bpm), r.OutOfRange}, r.ObservedAt.Time, r.SessionID,
+			func(r db.ListHeartRateSamplesByKeysRow) storedSample[heartRateValue] {
+				return storedSample[heartRateValue]{
+					heartRateValue{int(r.Bpm), int8(r.TzQuarterHours.Int16)}, r.ObservedAt.Time, r.SessionID,
 				}
 			}), err
 	},
 	upsert: func(ctx context.Context, q *db.Queries, rows []health.HeartRateSample, sessionID string, observedAt time.Time) error {
 		n := len(rows)
 		p := db.UpsertHeartRateSamplesParams{
-			SampledAt:  make([]pgtype.Timestamptz, 0, n),
-			Source:     make([]string, 0, n),
-			Bpm:        make([]int16, 0, n),
-			SessionID:  make([]string, 0, n),
-			ObservedAt: make([]pgtype.Timestamptz, 0, n),
-			OutOfRange: make([]bool, 0, n),
+			TzQuarterHours: make([]int16, 0, n),
+			SampledAt:      make([]pgtype.Timestamptz, 0, n),
+			Source:         make([]string, 0, n),
+			Bpm:            make([]int16, 0, n),
+			SessionID:      make([]string, 0, n),
+			ObservedAt:     make([]pgtype.Timestamptz, 0, n),
+			OutOfRange:     make([]bool, 0, n),
 		}
 		for _, r := range rows {
 			p.SampledAt = append(p.SampledAt, tsAt(r.At))
 			p.Source = append(p.Source, r.Source)
 			p.Bpm = append(p.Bpm, int16(r.BPM))
+			p.TzQuarterHours = append(p.TzQuarterHours, int16(r.TZQuarterHours))
 			p.SessionID = append(p.SessionID, sessionID)
 			p.ObservedAt = append(p.ObservedAt, tsAt(observedAt))
 			p.OutOfRange = append(p.OutOfRange, r.OutOfRange)
@@ -232,15 +249,13 @@ var stepTable = sampleTable[health.StepSample, intSampleValue]{
 		p := db.UpsertStepSamplesParams{
 			SampledAt:  make([]pgtype.Timestamptz, 0, n),
 			Steps:      make([]int16, 0, n),
-			SessionID:  make([]string, 0, n),
-			ObservedAt: make([]pgtype.Timestamptz, 0, n),
+			SessionID:  sessionID,
+			ObservedAt: tsAt(observedAt),
 			OutOfRange: make([]bool, 0, n),
 		}
 		for _, r := range rows {
 			p.SampledAt = append(p.SampledAt, tsAt(r.At))
 			p.Steps = append(p.Steps, int16(r.Steps))
-			p.SessionID = append(p.SessionID, sessionID)
-			p.ObservedAt = append(p.ObservedAt, tsAt(observedAt))
 			p.OutOfRange = append(p.OutOfRange, r.OutOfRange)
 		}
 		return q.UpsertStepSamples(ctx, p)
@@ -279,8 +294,8 @@ var temperatureTable = sampleTable[health.TemperatureSample, intSampleValue]{
 		p := db.UpsertTemperatureSamplesParams{
 			SampledAt:  make([]pgtype.Timestamptz, 0, n),
 			Celsius:    make([]pgtype.Numeric, 0, n),
-			SessionID:  make([]string, 0, n),
-			ObservedAt: make([]pgtype.Timestamptz, 0, n),
+			SessionID:  sessionID,
+			ObservedAt: tsAt(observedAt),
 			OutOfRange: make([]bool, 0, n),
 		}
 		for _, r := range rows {
@@ -290,8 +305,6 @@ var temperatureTable = sampleTable[health.TemperatureSample, intSampleValue]{
 			}
 			p.SampledAt = append(p.SampledAt, tsAt(r.At))
 			p.Celsius = append(p.Celsius, celsius)
-			p.SessionID = append(p.SessionID, sessionID)
-			p.ObservedAt = append(p.ObservedAt, tsAt(observedAt))
 			p.OutOfRange = append(p.OutOfRange, r.OutOfRange)
 		}
 		return q.UpsertTemperatureSamples(ctx, p)
@@ -328,15 +341,13 @@ var hrvTable = sampleTable[health.HRVSample, floatSampleValue]{
 		p := db.UpsertHrvSamplesParams{
 			SampledAt:  make([]pgtype.Timestamptz, 0, n),
 			Rmssd:      make([]float32, 0, n),
-			SessionID:  make([]string, 0, n),
-			ObservedAt: make([]pgtype.Timestamptz, 0, n),
+			SessionID:  sessionID,
+			ObservedAt: tsAt(observedAt),
 			OutOfRange: make([]bool, 0, n),
 		}
 		for _, r := range rows {
 			p.SampledAt = append(p.SampledAt, tsAt(r.At))
 			p.Rmssd = append(p.Rmssd, float32(r.RMSSDMS))
-			p.SessionID = append(p.SessionID, sessionID)
-			p.ObservedAt = append(p.ObservedAt, tsAt(observedAt))
 			p.OutOfRange = append(p.OutOfRange, r.OutOfRange)
 		}
 		return q.UpsertHrvSamples(ctx, p)
@@ -346,6 +357,9 @@ var hrvTable = sampleTable[health.HRVSample, floatSampleValue]{
 var stressTable = sampleTable[health.StressSample, intSampleValue]{
 	name: "stress_samples",
 	normalize: func(r health.StressSample) (health.StressSample, error) {
+		if r.Source != health.TypeStress && r.Source != health.TypeStressSpot {
+			return r, invalidRow("stress_samples", "source %q invalid", r.Source)
+		}
 		if !r.OutOfRange && (r.Stress < 0 || r.Stress > health.MaxStress) {
 			return r, invalidRow("stress_samples", "stress out of range")
 		}
@@ -353,15 +367,21 @@ var stressTable = sampleTable[health.StressSample, intSampleValue]{
 		r.At, err = sampleInstant(r.At, "stress_samples")
 		return r, err
 	},
-	key: func(r health.StressSample) sampleKey { return keyOfFlag(r.At, "", r.OutOfRange) },
+	key: func(r health.StressSample) sampleKey { return keyOfFlag(r.At, r.Source, r.OutOfRange) },
 	value: func(r health.StressSample) intSampleValue {
 		return intSampleValue{r.Stress, r.OutOfRange}
 	},
-	touch: touchPoint(func(r health.StressSample) time.Time { return r.At }),
+	touch: func(b *mutationBuilder, r health.StressSample) {
+		if r.Source == health.TypeStress {
+			b.addPoint(r.At)
+		}
+	},
 	stored: func(ctx context.Context, q *db.Queries, chunk []health.StressSample, sessionID string) (map[sampleKey]storedSample[intSampleValue], error) {
 		rows, err := q.ListStressSamplesByKeys(ctx, db.ListStressSamplesByKeysParams{Keys: instantKeys(chunk, func(r health.StressSample) time.Time { return r.At }), SessionID: sessionID})
 		return storedBy(rows,
-			func(r db.ListStressSamplesByKeysRow) sampleKey { return keyOfFlag(r.SampledAt.Time, "", r.OutOfRange) },
+			func(r db.ListStressSamplesByKeysRow) sampleKey {
+				return keyOfFlag(r.SampledAt.Time, r.Source, r.OutOfRange)
+			},
 			func(r db.ListStressSamplesByKeysRow) storedSample[intSampleValue] {
 				return storedSample[intSampleValue]{
 					intSampleValue{int(r.Stress), r.OutOfRange}, r.ObservedAt.Time, r.SessionID,
@@ -372,16 +392,16 @@ var stressTable = sampleTable[health.StressSample, intSampleValue]{
 		n := len(rows)
 		p := db.UpsertStressSamplesParams{
 			SampledAt:  make([]pgtype.Timestamptz, 0, n),
+			Source:     make([]string, 0, n),
 			Stress:     make([]int16, 0, n),
-			SessionID:  make([]string, 0, n),
-			ObservedAt: make([]pgtype.Timestamptz, 0, n),
+			SessionID:  sessionID,
+			ObservedAt: tsAt(observedAt),
 			OutOfRange: make([]bool, 0, n),
 		}
 		for _, r := range rows {
 			p.SampledAt = append(p.SampledAt, tsAt(r.At))
+			p.Source = append(p.Source, r.Source)
 			p.Stress = append(p.Stress, int16(r.Stress))
-			p.SessionID = append(p.SessionID, sessionID)
-			p.ObservedAt = append(p.ObservedAt, tsAt(observedAt))
 			p.OutOfRange = append(p.OutOfRange, r.OutOfRange)
 		}
 		return q.UpsertStressSamples(ctx, p)
@@ -418,15 +438,13 @@ var respTable = sampleTable[health.RespSample, floatSampleValue]{
 		p := db.UpsertRespSamplesParams{
 			SampledAt:  make([]pgtype.Timestamptz, 0, n),
 			BrMin:      make([]float32, 0, n),
-			SessionID:  make([]string, 0, n),
-			ObservedAt: make([]pgtype.Timestamptz, 0, n),
+			SessionID:  sessionID,
+			ObservedAt: tsAt(observedAt),
 			OutOfRange: make([]bool, 0, n),
 		}
 		for _, r := range rows {
 			p.SampledAt = append(p.SampledAt, tsAt(r.At))
 			p.BrMin = append(p.BrMin, float32(r.BRMin))
-			p.SessionID = append(p.SessionID, sessionID)
-			p.ObservedAt = append(p.ObservedAt, tsAt(observedAt))
 			p.OutOfRange = append(p.OutOfRange, r.OutOfRange)
 		}
 		return q.UpsertRespSamples(ctx, p)
@@ -488,8 +506,8 @@ var spo2Table = sampleTable[health.SpO2Sample, spo2Value]{
 			Source:     make([]string, 0, n),
 			Pct:        make([]int16, 0, n),
 			Mode:       make([]string, 0, n),
-			SessionID:  make([]string, 0, n),
-			ObservedAt: make([]pgtype.Timestamptz, 0, n),
+			SessionID:  sessionID,
+			ObservedAt: tsAt(observedAt),
 			OutOfRange: make([]bool, 0, n),
 		}
 		for _, r := range rows {
@@ -497,8 +515,6 @@ var spo2Table = sampleTable[health.SpO2Sample, spo2Value]{
 			p.Source = append(p.Source, r.Source)
 			p.Pct = append(p.Pct, int16(r.Pct))
 			p.Mode = append(p.Mode, r.Mode)
-			p.SessionID = append(p.SessionID, sessionID)
-			p.ObservedAt = append(p.ObservedAt, tsAt(observedAt))
 			p.OutOfRange = append(p.OutOfRange, r.OutOfRange)
 		}
 		return q.UpsertSpo2Samples(ctx, p)
@@ -545,16 +561,14 @@ var paiTable = sampleTable[health.PAIScore, paiValue]{
 			DayKey:     make([]pgtype.Date, 0, n),
 			Score:      make([]int16, 0, n),
 			SampledAt:  make([]pgtype.Timestamptz, 0, n),
-			ObservedAt: make([]pgtype.Timestamptz, 0, n),
-			SessionID:  make([]string, 0, n),
+			ObservedAt: tsAt(observedAt),
+			SessionID:  sessionID,
 			Sources:    make([]string, 0, n),
 		}
 		for _, r := range rows {
 			p.DayKey = append(p.DayKey, pgDate(r.DayKey))
 			p.Score = append(p.Score, int16(r.Score))
 			p.SampledAt = append(p.SampledAt, tsAt(r.SampledAt))
-			p.ObservedAt = append(p.ObservedAt, tsAt(observedAt))
-			p.SessionID = append(p.SessionID, sessionID)
 			p.Sources = append(p.Sources, strings.Join(r.Sources, ","))
 		}
 		return q.UpsertPaiScores(ctx, p)

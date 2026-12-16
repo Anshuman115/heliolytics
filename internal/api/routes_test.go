@@ -94,6 +94,7 @@ func TestUnknownAndDeletedPathsAreJSON404(t *testing.T) {
 		"/api/metrics/workouts", "/api/metrics/activity-sessions",
 		"/api/daily-health-scores",
 		"/api/daily-metrics/", "/api//daily-metrics", "/api/../daily-metrics",
+		"/api/goals/", "/api/steps/", "/api/wear-segments/",
 		"/api", "/",
 	}
 	for _, path := range paths {
@@ -124,8 +125,15 @@ func TestWrongMethodIsJSON405WithAllow(t *testing.T) {
 		{http.MethodOptions, "/api/metrics/series", http.MethodGet},
 		{http.MethodHead, "/api/daily-metrics", http.MethodGet},
 		{http.MethodGet, "/api/ingest", http.MethodPost},
-		{http.MethodGet, "/api/profile", http.MethodPut},
-		{http.MethodPost, "/api/profile", http.MethodPut},
+		{http.MethodPost, "/api/profile", "GET, PUT"},
+		{http.MethodDelete, "/api/profile", "GET, PUT"},
+		{http.MethodPost, "/api/hr-zones", http.MethodGet},
+		{http.MethodPut, "/api/hr-zones", http.MethodGet},
+		{http.MethodPost, "/api/goals", "GET, PUT"},
+		{http.MethodHead, "/api/goals", "GET, PUT"},
+		{http.MethodPost, "/api/steps", http.MethodGet},
+		{http.MethodDelete, "/api/steps", http.MethodGet},
+		{http.MethodPut, "/api/wear-segments", http.MethodGet},
 		{http.MethodPut, "/api/metrics/coverage", http.MethodGet},
 	}
 	for _, tc := range cases {
@@ -191,8 +199,8 @@ func TestDefaultRangeIsThirtyISTDays(t *testing.T) {
 	if failure != nil {
 		t.Fatalf("default range rejected: %v", failure)
 	}
-	if from != "2026-09-21" || to != "2026-10-20" {
-		t.Fatalf("from=%s to=%s, want 2026-09-21 and 2026-10-20", from, to)
+	if formatDay(from) != "2026-09-21" || formatDay(to) != "2026-10-20" {
+		t.Fatalf("from=%s to=%s, want 2026-09-21 and 2026-10-20", formatDay(from), formatDay(to))
 	}
 }
 

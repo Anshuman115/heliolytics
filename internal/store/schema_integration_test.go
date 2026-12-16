@@ -71,10 +71,14 @@ func scalarString(t *testing.T, st *Store, sql string, args ...any) string {
 
 var applicationTables = []string{
 	"sync_sessions", "ingest_results", "raw_blobs",
-	"heart_rate_samples", "step_samples", "temperature_samples", "hrv_samples",
+	"heart_rate_samples", "step_samples", "activity_minutes", "temperature_samples", "hrv_samples",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
 	"pai_scores", "pai_records", "workout_recovery_hr", "daily_metrics", "coverage", "transfer_cursors", "profile", "auth_nonces",
+	"goals",
+	"battery_readings", "battery_module_info", "live_activity_snapshots",
+	"strap_auth_info", "strap_connection_size",
+	"daily_resting_hr", "daily_max_hr",
 }
 
 var absentTables = []string{
@@ -101,6 +105,10 @@ func TestFreshSchemaApplicationInventoryIsEmpty(t *testing.T) {
 	if got := scalarString(t, st,
 		`SELECT coalesce(to_regclass('public.canonical_day_keys')::text, '')`); got == "" {
 		t.Fatal("canonical_day_keys view missing")
+	}
+	if got := scalarString(t, st,
+		`SELECT coalesce(to_regclass('public.heart_rate_minute_mean')::text, '')`); got == "" {
+		t.Fatal("heart_rate_minute_mean view missing")
 	}
 }
 
@@ -132,7 +140,7 @@ func TestFreshSchemaTimescaleShape(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatalf("rows: %v", err)
 	}
-	want := []string{"heart_rate_samples", "step_samples", "temperature_samples",
+	want := []string{"heart_rate_samples", "step_samples", "activity_minutes", "temperature_samples",
 		"hrv_samples", "stress_samples", "resp_samples", "spo2_samples"}
 	if len(found) != len(want) {
 		t.Fatalf("hypertables = %v, want %v", found, want)
@@ -179,12 +187,17 @@ func TestFreshSchemaAppRolePrivileges(t *testing.T) {
 		{`SELECT has_table_privilege('heliolytics_app', 'daily_metrics', 'DELETE')`, true, "derived daily delete"},
 		{`SELECT has_table_privilege('heliolytics_app', 'transfer_cursors', 'UPDATE')`, true, "cursor advance"},
 		{`SELECT has_table_privilege('heliolytics_app', 'transfer_cursors', 'DELETE')`, false, "cursor delete forbidden"},
+		{`SELECT has_table_privilege('heliolytics_app', 'goals', 'SELECT')`, true, "goals read"},
+		{`SELECT has_table_privilege('heliolytics_app', 'goals', 'INSERT')`, true, "goals creation"},
+		{`SELECT has_table_privilege('heliolytics_app', 'goals', 'UPDATE')`, true, "goals replacement"},
+		{`SELECT has_table_privilege('heliolytics_app', 'goals', 'DELETE')`, false, "goals delete forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'sleep_observations', 'INSERT')`, true, "candidate insert"},
 		{`SELECT has_table_privilege('heliolytics_app', 'sleep_observations', 'UPDATE')`, false, "candidate update forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'sync_sessions', 'UPDATE')`, false, "immutable envelope update forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'raw_blobs', 'DELETE')`, false, "raw delete forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'heart_rate_samples', 'DELETE')`, false, "sample delete forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'canonical_day_keys', 'SELECT')`, true, "view select"},
+		{`SELECT has_table_privilege('heliolytics_app', 'heart_rate_minute_mean', 'SELECT')`, true, "hr minute mean view select"},
 		{`SELECT has_function_privilege('heliolytics_app', 'public.rebuild_database_identity()', 'EXECUTE')`, false, "identity helper owner-only"},
 	}
 	for _, check := range checks {
@@ -232,6 +245,18 @@ func TestSchemaConstraintsRejectInvalidRows(t *testing.T) {
 		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
 		 VALUES ('2026-10-19 06:00:00+00', '0x01', 24, 'constraint-session', now())`,
 		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
+		 VALUES ('2026-10-19 06:00:01+00', '0x57', 29, 'constraint-session', now())`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
+		 VALUES ('2026-10-19 06:00:02+00', '0x57', 221, 'constraint-session', now())`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at, tz_quarter_hours)
+		 VALUES ('2026-10-19 06:00:02+00', '0x02', 24, 'constraint-session', now(), -20)`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
+		 VALUES ('2026-10-19 06:00:02+00', '0x4C', 29, 'constraint-session', now())`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
+		 VALUES ('2026-10-19 06:00:02+00', '0x55', 221, 'constraint-session', now())`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at, tz_quarter_hours)
+		 VALUES ('2026-10-19 06:00:02+00', '0x55', 80, 'constraint-session', now(), 22)`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
 		 VALUES ('2026-10-19 06:00:00+00', '0x99', 60, 'constraint-session', now())`,
 		`INSERT INTO step_samples (sampled_at, steps, session_id, observed_at)
 		 VALUES ('2026-10-19 06:01:00+00', -1, 'constraint-session', now())`,
@@ -242,7 +267,7 @@ func TestSchemaConstraintsRejectInvalidRows(t *testing.T) {
 		`INSERT INTO resp_samples (sampled_at, br_min, session_id, observed_at)
 		 VALUES ('2026-10-19 06:04:00+00', 3, 'constraint-session', now())`,
 		`INSERT INTO temperature_samples (sampled_at, celsius, on_wrist, session_id, observed_at)
-		 VALUES ('2026-10-19 06:05:00+00', 25.00, true, 'constraint-session', now())`,
+		 VALUES ('2026-10-19 06:05:00+00', 50.01, true, 'constraint-session', now())`,
 		`INSERT INTO sync_sessions (session_id, device_mac, started_at, ended_at, catalog, battery_pct)
 		 VALUES ('bad-battery', '02:00:00:00:00:01', now(), now(), '{}'::jsonb, 101)`,
 		`INSERT INTO sleep_sessions (started_at, ended_at, day_key, is_nap, total_mins,
@@ -250,6 +275,12 @@ func TestSchemaConstraintsRejectInvalidRows(t *testing.T) {
 		 VALUES ('2026-10-19 01:00:00+00', '2026-10-19 02:00:00+00', '2026-10-19', false, 60,
 		   10, 10, 10, 0, '[]'::jsonb, true, now(), 'constraint-session')`,
 		`INSERT INTO profile (singleton, name) VALUES (false, 'no')`,
+		`INSERT INTO profile (units) VALUES ('stone')`,
+		`INSERT INTO profile (time_format) VALUES ('12')`,
+		`INSERT INTO profile (week_start) VALUES ('friday')`,
+		`INSERT INTO profile (activity_level) VALUES ('extreme')`,
+		`INSERT INTO profile (sleep_need_min) VALUES (299)`,
+		`INSERT INTO profile (max_hr) VALUES (99)`,
 	}
 	for _, sql := range invalid {
 		if _, err := st.pool.Exec(ctx, sql); err == nil {

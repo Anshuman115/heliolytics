@@ -13,11 +13,11 @@ func TestProbeOrderAndMalformedSiblingSurviveReplay(t *testing.T) {
 	at := time.Date(2026, 6, 22, 6, 0, 0, 0, time.UTC)
 	catalog := catalogPart(t, catalogEntry{Code: "0x01", RoundStart: istWallClock(at)})
 	data := []byte(`[
-		{"kind":"battery","receivedAt":"2026-06-22T06:00:00Z","hex":"040f28"},
+		{"kind":"battery","receivedAt":"2026-06-22T06:00:00Z","hex":"040028"},
 		{"kind":"connection_size","receivedAt":"2026-06-22T06:00:01Z","hex":""},
 		{"kind":"unknown","receivedAt":"2026-06-22T06:00:02Z","hex":"ff"},
-		{"kind":"battery","receivedAt":"2026-06-22T06:00:03Z","hex":"040f27"}]`)
-	bad := bytes.Replace(data, []byte("040f27"), []byte("040f2"), 1)
+		{"kind":"battery","receivedAt":"2026-06-22T06:00:03Z","hex":"040027"}]`)
+	bad := bytes.Replace(data, []byte("040027"), []byte("04002"), 1)
 	first := s.uploadOK(t, sessionPart(t, "ordered", at, at), catalog, map[string][]byte{"probe": data})
 	if p := first.Types["probe"]; !first.Complete || p.Rows != 4 || p.Status != "accepted" || len(p.Warnings) != 0 {
 		t.Fatalf("ordered probe: %+v", first)

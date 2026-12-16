@@ -793,6 +793,14 @@ func captureState(t *testing.T, s *stack) stateSnapshot {
 		optionalText(profile.Sex),
 		optionalFloatText(profile.HeightCm),
 		optionalFloatText(profile.WeightKg),
+		optionalText(profile.Units),
+		optionalText(profile.TimeFormat),
+		optionalText(profile.WeekStart),
+		optionalText(profile.ActivityLevel),
+		optionalBoolText(profile.OnBetaBlockers),
+		optionalBoolText(profile.Pregnant),
+		optionalIntText(profile.SleepNeedMin),
+		optionalIntText(profile.MaxHR),
 	}
 	return snapshot
 }

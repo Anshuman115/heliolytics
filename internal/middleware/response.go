@@ -18,6 +18,7 @@ const (
 	CodeInvalidCatalog     = "invalid_catalog"
 	CodeInvalidType        = "invalid_type"
 	CodeInvalidProfile     = "invalid_profile"
+	CodeGoalOutOfRange     = "goal_out_of_range"
 	CodeSessionConflict    = "session_conflict"
 	CodePayloadTooLarge    = "payload_too_large"
 	CodeUnauthorized       = "unauthorized"
@@ -44,6 +45,7 @@ var errorMessages = map[string]string{
 	CodeInvalidCatalog:     "the catalog is not valid",
 	CodeInvalidType:        "a submitted band type is not valid",
 	CodeInvalidProfile:     "the profile is not valid",
+	CodeGoalOutOfRange:     "every goal must match its allowed range and step",
 	CodeSessionConflict:    "the session was already stored with different content",
 	CodePayloadTooLarge:    "the request body is too large",
 	CodeUnauthorized:       "authentication failed",
@@ -85,24 +87,9 @@ func WriteCode(w http.ResponseWriter, status int, code string) {
 }
 
 func WriteError(w http.ResponseWriter, e *Error) {
-	status := e.Status
-	if status == 0 {
-		status = http.StatusInternalServerError
-	}
-	message := e.Message
-	if message == "" {
-		message = errorMessages[e.Code]
-	}
-	if message == "" {
-		message = errorMessages[CodeInternal]
-	}
-	body, err := json.Marshal(errorEnvelope{Error: errorBody{Code: e.Code, Message: message}})
-	if err != nil {
-		http.Error(w, errorMessages[CodeInternal], http.StatusInternalServerError)
-		return
-	}
+	body, _ := json.Marshal(errorEnvelope{Error: errorBody{Code: e.Code, Message: e.Error()}})
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
+	w.WriteHeader(e.Status)
 	_, _ = w.Write(append(body, '\n'))
 }
 

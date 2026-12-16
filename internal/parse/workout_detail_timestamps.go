@@ -13,13 +13,10 @@ type detailBlock struct {
 }
 
 func workoutDetailPages(raw []byte, entry *catalogEntry) ([]detailBlock, error) {
-	parts, err := pages(health.TypeWorkoutDetail, raw, entry)
-	if err != nil {
-		return nil, err
-	}
 	var blocks []detailBlock
 	offset := 0
-	for _, part := range parts {
+	for _, part := range pages(raw, entry) {
+		var err error
 		blocks, err = readDetailPage(part, offset, blocks)
 		if err != nil {
 			return nil, err

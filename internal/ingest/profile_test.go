@@ -55,8 +55,8 @@ func seedLoadDay(t *testing.T, st *store.Store) {
 
 func TestUpdateProfileNameOnlyCreatesNoDailyRows(t *testing.T) {
 	st := openStore(t)
-	profile := store.Profile{Name: new("Local Test")}
-	if err := UpdateProfile(context.Background(), st, &profile); err != nil {
+	patch := store.ProfilePatch{Name: store.Optional[string]{Set: true, Value: new("Local Test")}}
+	if err := UpdateProfile(context.Background(), st, patch); err != nil {
 		t.Fatalf("update profile: %v", err)
 	}
 
@@ -82,8 +82,11 @@ func TestUpdateProfileDOBAndSexRecomputeLoad(t *testing.T) {
 	ctx := context.Background()
 
 	birth := health.Day(1990, 1, 1)
-	profile := store.Profile{BirthDate: &birth, Sex: new("male")}
-	if err := UpdateProfile(ctx, st, &profile); err != nil {
+	patch := store.ProfilePatch{
+		BirthDate: store.Optional[time.Time]{Set: true, Value: &birth},
+		Sex:       store.Optional[string]{Set: true, Value: new("male")},
+	}
+	if err := UpdateProfile(ctx, st, patch); err != nil {
 		t.Fatalf("update profile: %v", err)
 	}
 	days, err := st.ListDays(ctx, "2026-10-19", "2026-10-19")
@@ -97,8 +100,11 @@ func TestUpdateProfileDOBAndSexRecomputeLoad(t *testing.T) {
 		t.Fatalf("load = nil, want a computed TRIMP; components = %s", days[0].ReadinessComponents)
 	}
 
-	cleared := store.Profile{}
-	if err := UpdateProfile(ctx, st, &cleared); err != nil {
+	cleared := store.ProfilePatch{
+		BirthDate: store.Optional[time.Time]{Set: true},
+		Sex:       store.Optional[string]{Set: true},
+	}
+	if err := UpdateProfile(ctx, st, cleared); err != nil {
 		t.Fatalf("clear profile: %v", err)
 	}
 	days, err = st.ListDays(ctx, "2026-10-19", "2026-10-19")
@@ -113,10 +119,78 @@ func TestUpdateProfileDOBAndSexRecomputeLoad(t *testing.T) {
 	}
 }
 
+func TestUpdateProfilePreferencesPreserveCoreAndKeepLoad(t *testing.T) {
+	st := openStore(t)
+	seedLoadDay(t, st)
+	ctx := context.Background()
+
+	birth := health.Day(1990, 1, 1)
+	if err := UpdateProfile(ctx, st, store.ProfilePatch{
+		BirthDate: store.Optional[time.Time]{Set: true, Value: &birth},
+		Sex:       store.Optional[string]{Set: true, Value: new("male")},
+		WeightKg:  store.Optional[float64]{Set: true, Value: new(72.0)},
+	}); err != nil {
+		t.Fatalf("seed profile: %v", err)
+	}
+	before, err := st.ListDays(ctx, "2026-10-19", "2026-10-19")
+	if err != nil || len(before) != 1 || before[0].TrainingLoad == nil {
+		t.Fatalf("before days = %+v, err=%v", before, err)
+	}
+
+	if err := UpdateProfile(ctx, st, store.ProfilePatch{
+		Units:          store.Optional[string]{Set: true, Value: new("imperial")},
+		ActivityLevel:  store.Optional[string]{Set: true, Value: new("mid")},
+		OnBetaBlockers: store.Optional[bool]{Set: true, Value: new(false)},
+		SleepNeedMin:   store.Optional[int]{Set: true, Value: new(450)},
+		MaxHR:          store.Optional[int]{Set: true, Value: new(185)},
+	}); err != nil {
+		t.Fatalf("update prefs: %v", err)
+	}
+	saved, err := st.GetProfile(ctx)
+	if err != nil {
+		t.Fatalf("get profile: %v", err)
+	}
+	if saved.BirthDate == nil || !saved.BirthDate.Equal(birth) ||
+		saved.Sex == nil || *saved.Sex != "male" ||
+		saved.WeightKg == nil || *saved.WeightKg != 72.0 ||
+		saved.Units == nil || *saved.Units != "imperial" ||
+		saved.ActivityLevel == nil || *saved.ActivityLevel != "mid" ||
+		saved.OnBetaBlockers == nil || *saved.OnBetaBlockers ||
+		saved.SleepNeedMin == nil || *saved.SleepNeedMin != 450 ||
+		saved.MaxHR == nil || *saved.MaxHR != 185 {
+		t.Fatalf("merged profile = %+v", saved)
+	}
+	after, err := st.ListDays(ctx, "2026-10-19", "2026-10-19")
+	if err != nil || len(after) != 1 {
+		t.Fatalf("after days = %+v, err=%v", after, err)
+	}
+	if !after[0].UpdatedAt.Equal(before[0].UpdatedAt) || *after[0].TrainingLoad != *before[0].TrainingLoad {
+		t.Fatalf("preferences/maxHr unexpectedly recomputed daily_metrics: before=%+v after=%+v", before[0], after[0])
+	}
+
+	if err := UpdateProfile(ctx, st, store.ProfilePatch{
+		ActivityLevel: store.Optional[string]{Set: true},
+		SleepNeedMin:  store.Optional[int]{Set: true},
+		MaxHR:         store.Optional[int]{Set: true},
+	}); err != nil {
+		t.Fatalf("clear extras: %v", err)
+	}
+	saved, err = st.GetProfile(ctx)
+	if err != nil {
+		t.Fatalf("get after clear: %v", err)
+	}
+	if saved.ActivityLevel != nil || saved.SleepNeedMin != nil || saved.MaxHR != nil {
+		t.Fatalf("cleared fields still set: %+v", saved)
+	}
+	if saved.WeightKg == nil || *saved.WeightKg != 72.0 || saved.Units == nil || *saved.Units != "imperial" {
+		t.Fatalf("unrelated fields changed after clear: %+v", saved)
+	}
+}
+
 func TestUpdateProfileRejectsInvalidSex(t *testing.T) {
 	st := openStore(t)
-	profile := store.Profile{Sex: new("other")}
-	err := UpdateProfile(context.Background(), st, &profile)
+	patch := store.ProfilePatch{Sex: store.Optional[string]{Set: true, Value: new("other")}}
+	err := UpdateProfile(context.Background(), st, patch)
 	var invalid *store.InvalidRowError
 	if !errors.As(err, &invalid) {
 		t.Fatalf("error = %v, want an invalid profile row", err)

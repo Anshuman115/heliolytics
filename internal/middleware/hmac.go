@@ -57,15 +57,13 @@ func (g *Guard) Protect(maxBody int64, prepare PrepareFunc, next http.Handler) h
 
 		header, declaredHash, contentType, reason, failure := cheapHeaders(r)
 		if failure != nil {
-			outcome.SetReason(reason)
-			WriteError(w, failure)
+			outcome.reject(w, reason, failure)
 			return
 		}
 
 		client, err := g.Policy.ClientKey(r)
 		if err != nil {
-			outcome.SetReason(ReasonProxyHeader)
-			WriteCode(w, http.StatusBadRequest, CodeInvalidProxyHeader)
+			outcome.reject(w, ReasonProxyHeader, Fail(http.StatusBadRequest, CodeInvalidProxyHeader))
 			return
 		}
 		outcome.SetClient(client)
@@ -77,25 +75,21 @@ func (g *Guard) Protect(maxBody int64, prepare PrepareFunc, next http.Handler) h
 
 		key, err := g.Keys.Lookup(header.Kid)
 		if err != nil {
-			outcome.SetReason(ReasonAuthUnknownKey)
-			WriteCode(w, http.StatusUnauthorized, CodeUnauthorized)
+			outcome.deny(w, ReasonAuthUnknownKey)
 			return
 		}
 		if !auth.WindowOK(g.Clock(), header.Timestamp) {
-			outcome.SetReason(ReasonAuthTime)
-			WriteCode(w, http.StatusUnauthorized, CodeUnauthorized)
+			outcome.deny(w, ReasonAuthTime)
 			return
 		}
 		if err := key.Verify(header, r.Method, r.URL.EscapedPath(), r.URL.RawQuery, declaredHash, contentType); err != nil {
-			outcome.SetReason(ReasonAuthSignature)
-			WriteCode(w, http.StatusUnauthorized, CodeUnauthorized)
+			outcome.deny(w, ReasonAuthSignature)
 			return
 		}
 		outcome.SetKid(header.Kid)
 
 		if !key.CanWrite() && r.Method != http.MethodGet {
-			outcome.SetReason(ReasonForbiddenWrite)
-			WriteCode(w, http.StatusForbidden, CodeForbidden)
+			outcome.reject(w, ReasonForbiddenWrite, Fail(http.StatusForbidden, CodeForbidden))
 			return
 		}
 		if allowed, retry := g.KeyLimit.Allow(header.Kid); !allowed {
@@ -106,9 +100,8 @@ func (g *Guard) Protect(maxBody int64, prepare PrepareFunc, next http.Handler) h
 
 		if maxBody > 0 {
 			if !g.Slots.Acquire() {
-				outcome.SetReason(ReasonBodyBusy)
 				w.Header().Set("Retry-After", "1")
-				WriteCode(w, http.StatusServiceUnavailable, CodeServerBusy)
+				outcome.reject(w, ReasonBodyBusy, Fail(http.StatusServiceUnavailable, CodeServerBusy))
 				return
 			}
 			defer g.Slots.Release()
@@ -116,17 +109,15 @@ func (g *Guard) Protect(maxBody int64, prepare PrepareFunc, next http.Handler) h
 
 		body, failure := readBody(w, r, maxBody)
 		if failure != nil {
+			reason = ReasonBodyInvalid
 			if failure.Status == http.StatusServiceUnavailable {
-				outcome.SetReason(ReasonRequestTimeout)
-			} else {
-				outcome.SetReason(ReasonBodyInvalid)
+				reason = ReasonRequestTimeout
 			}
-			WriteError(w, failure)
+			outcome.reject(w, reason, failure)
 			return
 		}
 		if !bodyDigestMatches(body, declaredHash) {
-			outcome.SetReason(ReasonBodyHash)
-			WriteCode(w, http.StatusUnauthorized, CodeUnauthorized)
+			outcome.deny(w, ReasonBodyHash)
 			return
 		}
 
@@ -136,21 +127,18 @@ func (g *Guard) Protect(maxBody int64, prepare PrepareFunc, next http.Handler) h
 			if err != nil {
 				var controlled *Error
 				if errors.As(err, &controlled) {
-					outcome.SetReason(ReasonBodyInvalid)
-					WriteError(w, controlled)
+					outcome.reject(w, ReasonBodyInvalid, controlled)
 					return
 				}
 				g.Logger.Printf("route preparation failed method=%s route=%s: %v", r.Method, r.URL.Path, err)
-				outcome.SetReason(ReasonInternal)
-				WriteCode(w, http.StatusInternalServerError, CodeInternal)
+				outcome.reject(w, ReasonInternal, Fail(http.StatusInternalServerError, CodeInternal))
 				return
 			}
 			value = parsed
 		}
 
 		if !auth.WindowOK(g.Clock(), header.Timestamp) {
-			outcome.SetReason(ReasonAuthTime)
-			WriteCode(w, http.StatusUnauthorized, CodeUnauthorized)
+			outcome.deny(w, ReasonAuthTime)
 			return
 		}
 
@@ -158,13 +146,11 @@ func (g *Guard) Protect(maxBody int64, prepare PrepareFunc, next http.Handler) h
 		consumed, err := g.Nonces.ConsumeNonce(r.Context(), header.Kid, header.Nonce, expiresAt)
 		if err != nil {
 			g.Logger.Printf("nonce store failed kid=%s: %v", header.Kid, err)
-			outcome.SetReason(ReasonNonceError)
-			WriteCode(w, http.StatusInternalServerError, CodeInternal)
+			outcome.reject(w, ReasonNonceError, Fail(http.StatusInternalServerError, CodeInternal))
 			return
 		}
 		if !consumed {
-			outcome.SetReason(ReasonAuthReplay)
-			WriteCode(w, http.StatusUnauthorized, CodeUnauthorized)
+			outcome.deny(w, ReasonAuthReplay)
 			return
 		}
 
@@ -173,6 +159,17 @@ func (g *Guard) Protect(maxBody int64, prepare PrepareFunc, next http.Handler) h
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// reject records why a request was refused and writes the error.
+func (o *Outcome) reject(w http.ResponseWriter, reason string, e *Error) {
+	o.SetReason(reason)
+	WriteError(w, e)
+}
+
+// deny is the uniform 401.
+func (o *Outcome) deny(w http.ResponseWriter, reason string) {
+	o.reject(w, reason, Fail(http.StatusUnauthorized, CodeUnauthorized))
 }
 
 func cheapHeaders(r *http.Request) (auth.Header, string, string, string, *Error) {
@@ -252,7 +249,12 @@ func readBody(w http.ResponseWriter, r *http.Request, maxBody int64) ([]byte, *E
 		_ = controller.SetReadDeadline(deadline)
 		defer func() { _ = controller.SetReadDeadline(time.Time{}) }()
 	}
-	data, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+	var buf bytes.Buffer
+	if r.ContentLength > 0 {
+		buf.Grow(int(r.ContentLength) + bytes.MinRead)
+	}
+	_, err := buf.ReadFrom(io.LimitReader(r.Body, maxBody+1))
+	data := buf.Bytes()
 	if err != nil {
 		if r.Context().Err() != nil {
 			return nil, Fail(http.StatusServiceUnavailable, CodeRequestTimeout)
@@ -262,7 +264,6 @@ func readBody(w http.ResponseWriter, r *http.Request, maxBody int64) ([]byte, *E
 	if int64(len(data)) > maxBody {
 		return nil, Fail(http.StatusRequestEntityTooLarge, CodePayloadTooLarge)
 	}
-	r.Body = io.NopCloser(bytes.NewReader(data))
 	return data, nil
 }
 

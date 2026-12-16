@@ -5,23 +5,30 @@ import (
 	"time"
 )
 
-// Upload type codes. Heart-rate samples carry the code of the upload type
+// Upload type codes. Heart-rate and stress samples carry the code of the upload type
 // that produced them as their source.
 const (
-	TypeActivity      = "0x01"
-	TypeWorkout       = "0x05"
-	TypeWorkoutDetail = "0x06"
-	TypePAI           = "0x0D"
-	TypePAIChannel    = "ch0022_0c"
-	TypeStress        = "0x13"
-	TypeSpO2          = "0x25"
-	TypeSpO2Sleep     = "0x26"
-	TypeTemperature   = "0x2E"
-	TypeRespiration   = "0x38"
-	TypeRecoveryHR    = "0x46"
-	TypeSleep         = "0x48"
-	TypeHRV           = "0x49"
-	TypeProbe         = "probe"
+	TypeActivity       = "0x01"
+	TypeWorkout        = "0x05"
+	TypeWorkoutDetail  = "0x06"
+	TypePAI            = "0x0D"
+	TypePAIChannel     = "ch0022_0c"
+	TypeStressSpot     = "0x12"
+	TypeStress         = "0x13"
+	TypeSpO2           = "0x25"
+	TypeSpO2Sleep      = "0x26"
+	TypeTemperature    = "0x2E"
+	TypeRespiration    = "0x38"
+	TypeRecoveryHR     = "0x46"
+	TypeSleep          = "0x48"
+	TypeHRV            = "0x49"
+	TypeHRBlocks       = "0x57"
+	TypeDailyRestingHR = "0x3A"
+	TypeDailyMaxHR     = "0x3D"
+	TypeHRManual       = "0x02"
+	TypeHRFlatOlder    = "0x4C"
+	TypeHRFlat         = "0x55"
+	TypeProbe          = "probe"
 )
 
 // PartKeyPattern matches the key of a "<key>_raw.bin" upload part.
@@ -34,7 +41,9 @@ var (
 	ParsedTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
 		TypeSpO2Sleep, TypeTemperature, TypeRespiration, TypeRecoveryHR, TypeSleep, TypeHRV,
-		TypeProbe, TypePAIChannel,
+		TypeHRBlocks, TypeProbe, TypePAIChannel, TypeStressSpot,
+		TypeHRManual, TypeHRFlatOlder, TypeHRFlat,
+		TypeDailyRestingHR, TypeDailyMaxHR,
 	}
 	MeasuredTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
@@ -43,8 +52,8 @@ var (
 	// KnownRawKeys are accepted keys with no parser. They are stored raw and
 	// reported raw_only without an unknown_part warning.
 	KnownRawKeys = []string{
-		"0x02", "0x07", "0x08", "0x0B", "0x11", "0x12", "0x1E", "0x2C", "0x30",
-		"0x39", "0x3F", "0x40", "0x42", "0x4C", "0x55", "0x57", "0x3A", "0x3D",
+		"0x07", "0x08", "0x0B", "0x11", "0x1E", "0x2C", "0x30",
+		"0x39", "0x3F", "0x40", "0x42",
 		"0x3B", "0x4A", "0x4E", "0x27", "0x58",
 		"ch0049_08", "ch0049_0c", "ch0049_06",
 	}
@@ -63,6 +72,11 @@ const (
 const (
 	MinBPM             = 25
 	MaxBPM             = 250
+	MinPerSecondBPM    = 30
+	MaxPerSecondBPM    = 220
+	MinDailyBPM        = 30
+	MaxDailyRestingBPM = 120
+	MaxDailyPeakBPM    = 220
 	MaxStepsPerMinute  = 400
 	MaxCentiC          = 5000
 	MaxRMSSDMS         = 300
@@ -76,13 +90,34 @@ const (
 	MinutesPerDay      = 1440
 	MaxWorkoutCalories = 10000
 	MaxSteps           = 2147483647
+	MinSleepNeedMin    = 300
+	MaxSleepNeedMin    = 720
+	MinMaxHR           = 100
+	MaxMaxHR           = 250
 )
 
 type HeartRateSample struct {
+	At             time.Time
+	Source         string
+	BPM            int
+	TZQuarterHours int8 // Only set for TypeHRManual.
+	OutOfRange     bool
+}
+
+type ActivityMinute struct {
 	At         time.Time
-	Source     string
-	BPM        int
+	Raw        [8]byte
+	Blank      bool
 	OutOfRange bool
+	OffWrist   bool
+}
+
+// WearMinute is one usable activity minute: not blank and not flagged.
+// Raw is the first wire byte; its low nibble is the wear mode.
+type WearMinute struct {
+	At       time.Time
+	Raw      byte
+	OffWrist bool
 }
 
 type StepSample struct {
@@ -105,6 +140,7 @@ type HRVSample struct {
 
 type StressSample struct {
 	At         time.Time
+	Source     string
 	Stress     int
 	OutOfRange bool
 }
@@ -200,19 +236,29 @@ type PAIRecord struct {
 	OutOfRange  bool
 }
 
+type DailyHRSample struct {
+	At             time.Time
+	TZQuarterHours int16
+	BPM            int16
+	OutOfRange     bool
+}
+
 // Observations are the canonical candidates decoded from one upload.
 type Observations struct {
-	HeartRate   []HeartRateSample
-	Steps       []StepSample
-	Temperature []TemperatureSample
-	HRV         []HRVSample
-	Stress      []StressSample
-	Resp        []RespSample
-	SpO2        []SpO2Sample
-	Sleep       []SleepRow
-	Workouts    []ActivityRow
-	PAI         []PAIScore
-	RecoveryHR  []RecoveryHRBlock
+	HeartRate       []HeartRateSample
+	Steps           []StepSample
+	ActivityMinutes []ActivityMinute
+	Temperature     []TemperatureSample
+	HRV             []HRVSample
+	Stress          []StressSample
+	Resp            []RespSample
+	SpO2            []SpO2Sample
+	Sleep           []SleepRow
+	Workouts        []ActivityRow
+	PAI             []PAIScore
+	RecoveryHR      []RecoveryHRBlock
+	DailyRestingHR  []DailyHRSample
+	DailyMaxHR      []DailyHRSample
 
 	PAIRecords []PAIRecord
 }

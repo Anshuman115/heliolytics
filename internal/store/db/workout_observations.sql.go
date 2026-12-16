@@ -70,26 +70,14 @@ func (q *Queries) InsertWorkoutObservations(ctx context.Context, arg InsertWorko
 }
 
 const listWorkoutObservationsBySession = `-- name: ListWorkoutObservationsBySession :many
-SELECT session_id, started_at, ended_at, sport_type, sport_name, calories,
-       avg_hr, max_hr, min_hr, steps, has_detail, observed_at
+SELECT workout_observations.started_at, workout_observations.kind, workout_observations.ended_at, workout_observations.sport_type, workout_observations.sport_name, workout_observations.calories, workout_observations.avg_hr, workout_observations.max_hr, workout_observations.min_hr, workout_observations.steps, workout_observations.has_detail, workout_observations.observed_at, workout_observations.session_id, workout_observations.day_key
 FROM workout_observations
 WHERE session_id = $1
 ORDER BY started_at ASC
 `
 
 type ListWorkoutObservationsBySessionRow struct {
-	SessionID  string             `json:"session_id"`
-	StartedAt  pgtype.Timestamptz `json:"started_at"`
-	EndedAt    pgtype.Timestamptz `json:"ended_at"`
-	SportType  int16              `json:"sport_type"`
-	SportName  string             `json:"sport_name"`
-	Calories   pgtype.Int2        `json:"calories"`
-	AvgHr      pgtype.Int2        `json:"avg_hr"`
-	MaxHr      pgtype.Int2        `json:"max_hr"`
-	MinHr      pgtype.Int2        `json:"min_hr"`
-	Steps      pgtype.Int4        `json:"steps"`
-	HasDetail  bool               `json:"has_detail"`
-	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	WorkoutObservation WorkoutObservation `json:"workout_observation"`
 }
 
 func (q *Queries) ListWorkoutObservationsBySession(ctx context.Context, sessionID string) ([]ListWorkoutObservationsBySessionRow, error) {
@@ -102,18 +90,20 @@ func (q *Queries) ListWorkoutObservationsBySession(ctx context.Context, sessionI
 	for rows.Next() {
 		var i ListWorkoutObservationsBySessionRow
 		if err := rows.Scan(
-			&i.SessionID,
-			&i.StartedAt,
-			&i.EndedAt,
-			&i.SportType,
-			&i.SportName,
-			&i.Calories,
-			&i.AvgHr,
-			&i.MaxHr,
-			&i.MinHr,
-			&i.Steps,
-			&i.HasDetail,
-			&i.ObservedAt,
+			&i.WorkoutObservation.StartedAt,
+			&i.WorkoutObservation.Kind,
+			&i.WorkoutObservation.EndedAt,
+			&i.WorkoutObservation.SportType,
+			&i.WorkoutObservation.SportName,
+			&i.WorkoutObservation.Calories,
+			&i.WorkoutObservation.AvgHr,
+			&i.WorkoutObservation.MaxHr,
+			&i.WorkoutObservation.MinHr,
+			&i.WorkoutObservation.Steps,
+			&i.WorkoutObservation.HasDetail,
+			&i.WorkoutObservation.ObservedAt,
+			&i.WorkoutObservation.SessionID,
+			&i.WorkoutObservation.DayKey,
 		); err != nil {
 			return nil, err
 		}
@@ -126,8 +116,7 @@ func (q *Queries) ListWorkoutObservationsBySession(ctx context.Context, sessionI
 }
 
 const listWorkoutObservationsOverlapping = `-- name: ListWorkoutObservationsOverlapping :many
-SELECT session_id, started_at, ended_at, sport_type, sport_name, calories,
-       avg_hr, max_hr, min_hr, steps, has_detail, observed_at
+SELECT workout_observations.started_at, workout_observations.kind, workout_observations.ended_at, workout_observations.sport_type, workout_observations.sport_name, workout_observations.calories, workout_observations.avg_hr, workout_observations.max_hr, workout_observations.min_hr, workout_observations.steps, workout_observations.has_detail, workout_observations.observed_at, workout_observations.session_id, workout_observations.day_key
 FROM workout_observations
 WHERE started_at < $1 AND ended_at > $2
 ORDER BY started_at ASC
@@ -139,18 +128,7 @@ type ListWorkoutObservationsOverlappingParams struct {
 }
 
 type ListWorkoutObservationsOverlappingRow struct {
-	SessionID  string             `json:"session_id"`
-	StartedAt  pgtype.Timestamptz `json:"started_at"`
-	EndedAt    pgtype.Timestamptz `json:"ended_at"`
-	SportType  int16              `json:"sport_type"`
-	SportName  string             `json:"sport_name"`
-	Calories   pgtype.Int2        `json:"calories"`
-	AvgHr      pgtype.Int2        `json:"avg_hr"`
-	MaxHr      pgtype.Int2        `json:"max_hr"`
-	MinHr      pgtype.Int2        `json:"min_hr"`
-	Steps      pgtype.Int4        `json:"steps"`
-	HasDetail  bool               `json:"has_detail"`
-	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	WorkoutObservation WorkoutObservation `json:"workout_observation"`
 }
 
 func (q *Queries) ListWorkoutObservationsOverlapping(ctx context.Context, arg ListWorkoutObservationsOverlappingParams) ([]ListWorkoutObservationsOverlappingRow, error) {
@@ -163,18 +141,20 @@ func (q *Queries) ListWorkoutObservationsOverlapping(ctx context.Context, arg Li
 	for rows.Next() {
 		var i ListWorkoutObservationsOverlappingRow
 		if err := rows.Scan(
-			&i.SessionID,
-			&i.StartedAt,
-			&i.EndedAt,
-			&i.SportType,
-			&i.SportName,
-			&i.Calories,
-			&i.AvgHr,
-			&i.MaxHr,
-			&i.MinHr,
-			&i.Steps,
-			&i.HasDetail,
-			&i.ObservedAt,
+			&i.WorkoutObservation.StartedAt,
+			&i.WorkoutObservation.Kind,
+			&i.WorkoutObservation.EndedAt,
+			&i.WorkoutObservation.SportType,
+			&i.WorkoutObservation.SportName,
+			&i.WorkoutObservation.Calories,
+			&i.WorkoutObservation.AvgHr,
+			&i.WorkoutObservation.MaxHr,
+			&i.WorkoutObservation.MinHr,
+			&i.WorkoutObservation.Steps,
+			&i.WorkoutObservation.HasDetail,
+			&i.WorkoutObservation.ObservedAt,
+			&i.WorkoutObservation.SessionID,
+			&i.WorkoutObservation.DayKey,
 		); err != nil {
 			return nil, err
 		}

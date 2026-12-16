@@ -39,7 +39,7 @@ The handler does not read the catalog. `parse.ParseCatalog` checks it inside the
 3. Write the session row and its exact raw bytes.
 4. Write the typed rows. Sleep and workout candidates go into their observation tables. The canonical winners are reconciled from the full candidate history.
 5. Refresh the coverage watermarks of the submitted types from the canonical rows.
-6. If a canonical value changed, run the rollups. They refresh the temperature wear proxy, replace the auto activities in the changed intervals, and write the daily, load and readiness values.
+6. If a canonical value changed, run the rollups. They refresh the temperature wear flag, replace the auto activities in the changed intervals, and write the daily, load and readiness values.
 7. Read the per-type `dataThrough`, store the response in `ingest_results`, commit, and send the result.
 
 Any error rolls the transaction back. A bad catalog or a missing parse clock refuses the whole upload: it leaves no session, no raw bytes, no samples, no coverage and no daily row. A structural failure inside one type (`invalid_framing`, `count_overflow`, `malformed_protobuf`, `missing_anchor`) fails only that type. The type leaves no decoded rows, even when a complete prefix came before the failure, and its coverage does not advance. The upload still stores every other type, and the failed type's bytes stay in `raw_blobs`. A record that stops short of its length is a structural failure: no type documents a padding byte, so no tail is ignored. A version byte or marker that the parser does not know is not a failure. That type stays raw, with status `raw_only`. The consumed authentication nonce stays in both cases, because the guard consumed it before the handler ran.
@@ -59,6 +59,7 @@ Auto activity detection grows its context around every changed interval and ever
 | `0x06` | Workout detail blocks | `workout_detail.go`, `workout_detail_timestamps.go` |
 | `0x0D` | PAI records, versions 1 to 5 | `pai.go` |
 | `ch0022_0c` | PAI channel reply (`0D status count`, then records) | `pai_channel.go` |
+| `0x12` | Timestamped stress spots (cursor only) | `series.go` |
 | `0x13` | Stress minutes | `series.go` |
 | `0x25` | Spot SpO2 | `spo2.go` |
 | `0x26` | Sleep SpO2, kept raw only | `spo2.go` |
@@ -67,18 +68,32 @@ Auto activity detection grows its context around every changed interval and ever
 | `0x46` | Continuous heart rate | `continuous_hr.go` |
 | `0x48` | Main sleep and naps | `sleep.go`, `sleep_nap.go` |
 | `0x49` | HRV records | `series.go` |
+| `0x57` | Per-second heart rate blocks | `hr_blocks.go` |
+| `0x3A`, `0x3D` | Strap daily resting and maximum heart rate | `daily_hr.go` |
+| `0x02` | Manual heart rate spot readings | `hr_flat.go` |
+| `0x4C`, `0x55` | Flat per-second heart rate | `hr_flat.go` |
 
-A `0x01` step byte of `0xff` means that the strap recorded nothing. A zero is a measured zero and stays a row. `0x06` only adds detail to the `0x05` workouts in the same upload. Alone, it produces no workout. `0x26` always returns the status `raw_only`, with a warning for its placeholder or unvalidated records. It writes no SpO2 row and never advances SpO2 coverage. Only `0x25` rows are measured SpO2.
+Each `0x3A` or `0x3D` catalog page contains whole six-byte records. The signed timezone byte is stored without changing the timestamp. Out-of-range readings are retained but excluded from daily values. These types use transfer cursors, not measured coverage, and do not replace the `0x01` rollups.
+
+Flat heart-rate records contain a UTC epoch timestamp and a BPM byte. The `0x02` record also contains a signed timezone byte before BPM; it is stored in quarter-hours without shifting the timestamp. Each page must contain only complete records. A fragment rejects the type without erasing raw bytes or successful siblings. These types use confirmed transfer cursors, not measured coverage. `0x4C` uses the documented five-byte layout; it has not been re-verified on hardware.
+
+A `0x01` step byte of `0xff` means that the strap recorded nothing. A zero is a measured zero and stays a row. `0x57` decodes blocks within each catalog page (`start ts u32`, `count u16`, `count` bpm bytes, no timezone; zero-count blocks emit no rows, and blocks cannot span pages). Trailing `0xff` slots inside each counted `0x57` block are trimmed as padding (`dropped`), whereas interior `0xff` bytes stay flagged. `0x57` records only transfer cursors (`transfer_cursors`), never writes a `coverage` watermark, and never changes legacy daily metrics or `0x01` HR routes. `0x06` only adds detail to the `0x05` workouts in the same upload. Alone, it produces no workout. `0x26` always returns the status `raw_only`, with a warning for its placeholder or unvalidated records. It writes no SpO2 row and never advances SpO2 coverage. Only `0x25` rows are measured SpO2.
 
 A summary-only workout can displace a detailed winner. A `0x05` upload therefore also refreshes the `0x06` watermark, and removes it when no detailed winner remains. The response still lists only the submitted types.
 
 A known key without a parser is stored in `raw_blobs`, is never deleted, and gets the status `raw_only`. It writes no canonical row, so its `dataThrough` is null. It gets no warning. The known keys are listed in `health.KnownRawKeys`:
 
 - Types whose layout is not established: `0x07`, `0x2C`, `0x30`, `0x3F`, `0x40`, `0x08`, `0x0B`, `0x11`, `0x1E`.
-- Types whose decoding lands in later work: `0x02`, `0x12`, `0x39`, `0x42`, `0x4C`, `0x55`, `0x57`, `0x3A`, `0x3D`, `0x3B`, `0x4A`, `0x4E`, `0x27`, `0x58`.
+- Types whose decoding lands in later work: `0x39`, `0x42`, `0x3B`, `0x4A`, `0x4E`, `0x27`, `0x58`.
 - Channel jobs: `ch0049_08`, `ch0049_0c` and `ch0049_06` (readiness) are raw only. `ch0022_0c` (PAI channel) is parsed with the `0x0D` record decoder.
 
 `probe_raw.bin` is a UTF-8 JSON array in receipt order. Entries carry `kind`, an RFC3339 `receivedAt`, lowercase `hex` bytes and an optional integer `endpoint`. Empty replies and unknown kinds keep their positions. A malformed entry rejects only the probe part, not the other recordings. The original array remains in `raw_blobs`; no probe reading changes measured coverage.
+
+Probe entries of kind `battery` decode the strap battery reply (`04`, request) or push (`05`) into `battery_readings`, and kind `battery_version` entries (`02`) into `battery_module_info`. A `battery` entry is `flags`, `level`, then the optional fields in flag bit order: charge state (bit 0), last-full-charge time (bit 1), last-charge time (bit 2), last-charge level (bit 3), battery life in u32 minutes (bit 4) and charge time in u16 minutes (bit 5). A time is 8 bytes: year u16, month, day, hour, minute, second and tz in quarter-hours, read as local wall clock. Epoch 0 means unset and stores null. `battery_version` is `02 <version> [trickle] [solar]`, each flag byte absent or 1. An unrecognized marker or layout, unknown flags bits or trailing bytes leave the entry raw only. A recognized reply that is too short for its flags rejects the probe part with `battery_entry_malformed` and the entry index. A served level outside 0 to 100, or a present charge state outside 0 to 2, is stored and flagged, and the summary excludes it.
+
+Probe entries of kind `live_activity` decode the strap reply (`04 <status> <record>`) or push (`07 <record>`) into `live_activity_snapshots`. The record is `flags u8`, `steps u32`, then the optional fields in flag bit order: running (bit 0), walking (bit 1), distance in metres (bits 2 and 3) then calories in kcal (bits 2 and 3), and gait bytes (bit 4). Totals count from local midnight, so a row is a snapshot of the day, not per-minute history. Distance and calories are read only when both bits are set. With exactly one set, the known prefix is kept, both values and gait are null, and the entry gets the `live_activity_partial_pair` warning. Gait bytes are kept raw and never decoded by inference. The `calories_kcal` column does not claim whether the strap reports total or active calories. Empty and unrecognized markers stay raw-only; a recognized marker shorter than its known fields rejects the probe type with `live_activity_malformed`. Snapshots are read through the backend only and never feed `step_samples` or `daily_metrics`; the served daily steps still come from `0x01`.
+
+Kind `auth_info` entries (`10 00`, echoed command, status) decode into `strap_auth_info`: a status other than 1 keeps only status and raw. A status of 1 carries version, API level u16, allow-local-binding and supports-prepare-bind, then a tail. Kind `connection_size` entries (`02`, n u16) decode into `strap_connection_size`. The auth tail is read only from channel feature bit 0 in the same part's `feature_blob` entries (`02`/`03`, version, group mask, then each present group's length and bytes; bit 0 is group 1's first bit). With the bit set the tail is `count, ids[count], device-ready, [new-binding, unbind]`; clear it is `device-ready, [new-binding, unbind]`. If no feature entry establishes the bit, only the fixed fields decode and the tail stays raw with an `auth_info_tail_unparsed` warning. A truncated fixed part or a short known-layout tail rejects the probe part with `device_info_malformed`.
 
 A well-formed key outside that list, such as a new firmware key `0x5A`, is also stored, reported `raw_only`, and its `dataThrough` is null. It is additionally named in the top-level `warnings` with `unknown_part <key>`, so an operator can see that no parser read it. A part name outside the grammar is rejected with 400 `unknown_part`.
 
@@ -105,7 +120,7 @@ PAI records have a version byte at offset 0 and a length of 69, 97, 97, 99 or 10
 
 The server stores its parse time as `sync_sessions.received_at`. Rebuild uses that original time to decide which readings can contribute to measurements:
 
-- `0x01` minutes are eligible from 2024-01-01T00:00:00Z with no upper bound. Eight `0xff` bytes indicate a blank minute. No sample is created for a blank minute, and the first future blank ends the activity stream.
+- `0x01` stores all eight bytes per minute, including blank records (eight `0xff` bytes). The low mode nibble is stored separately; nibble 3 or 6, or raw mode `0x7e`, indicates off-wrist. Intensity and sleep-related bytes stay uninterpreted. Minutes before 2024-01-01T00:00:00Z, and records from the first blank strictly after the parse clock onward in payload order, are retained but ineligible. A blank creates no HR or step sample; a temporally flagged minute creates no eligible sample.
 - Other decoded measurements must fall between 2024-01-01T00:00:00Z and the parse clock plus 120 seconds, inclusive.
 
 The seven sample tables retain readings outside their time or value limits as `out_of_range`. These readings never contribute to charts, daily values or measured coverage. `flagged` counts retained ineligible readings separately from `dropped`, which counts discarded observations.

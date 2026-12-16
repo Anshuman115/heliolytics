@@ -23,15 +23,13 @@ FROM ROWS FROM (
 ON CONFLICT (session_id, started_at) DO NOTHING;
 
 -- name: ListWorkoutObservationsBySession :many
-SELECT session_id, started_at, ended_at, sport_type, sport_name, calories,
-       avg_hr, max_hr, min_hr, steps, has_detail, observed_at
+SELECT sqlc.embed(workout_observations)
 FROM workout_observations
 WHERE session_id = sqlc.arg(session_id)
 ORDER BY started_at ASC;
 
 -- name: ListWorkoutObservationsOverlapping :many
-SELECT session_id, started_at, ended_at, sport_type, sport_name, calories,
-       avg_hr, max_hr, min_hr, steps, has_detail, observed_at
+SELECT sqlc.embed(workout_observations)
 FROM workout_observations
 WHERE started_at < sqlc.arg(to_at) AND ended_at > sqlc.arg(from_at)
 ORDER BY started_at ASC;

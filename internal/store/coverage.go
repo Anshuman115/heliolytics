@@ -194,9 +194,9 @@ func (s *Store) GetCoverage(ctx context.Context) (DataCoverage, error) {
 		types[r.TypeCode] = tsTime(r.DataThrough)
 	}
 
-	lastIngest, err := s.q.LastSessionReceivedAt(ctx)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return DataCoverage{}, err
+	lastIngest, lastErr := s.q.LastSessionReceivedAt(ctx)
+	if lastErr != nil && !errors.Is(lastErr, pgx.ErrNoRows) {
+		return DataCoverage{}, lastErr
 	}
 
 	marks, err := s.q.ListTransferCursors(ctx)
@@ -209,7 +209,7 @@ func (s *Store) GetCoverage(ctx context.Context) (DataCoverage, error) {
 	}
 
 	out := DataCoverage{Types: types, Cursors: cursors}
-	if err == nil {
+	if lastErr == nil {
 		out.LastIngestAt = tsTime(lastIngest)
 	}
 	for _, at := range types {

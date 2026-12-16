@@ -17,6 +17,7 @@ UNION ALL SELECT EXISTS (SELECT 1 FROM ingest_results) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM raw_blobs) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM heart_rate_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM step_samples) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM activity_minutes) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM temperature_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM hrv_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM stress_samples) AS present
@@ -33,6 +34,15 @@ UNION ALL SELECT EXISTS (SELECT 1 FROM coverage) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM transfer_cursors) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM profile) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM auth_nonces) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM goals) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM strap_auth_info) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM strap_connection_size) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM daily_resting_hr) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM daily_max_hr) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM workout_recovery_hr) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM battery_readings) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM battery_module_info) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM live_activity_snapshots) AS present
 `
 
 func (q *Queries) AnyApplicationRows(ctx context.Context) ([]bool, error) {

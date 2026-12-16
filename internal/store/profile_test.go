@@ -21,7 +21,9 @@ func TestProfileEmptySingletonReadsAllNull(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
-	if got.Name != nil || got.BirthDate != nil || got.Sex != nil || got.HeightCm != nil || got.WeightKg != nil {
+	if got.Name != nil || got.BirthDate != nil || got.Sex != nil || got.HeightCm != nil || got.WeightKg != nil ||
+		got.Units != nil || got.TimeFormat != nil || got.WeekStart != nil || got.ActivityLevel != nil ||
+		got.OnBetaBlockers != nil || got.Pregnant != nil || got.SleepNeedMin != nil || got.MaxHR != nil {
 		t.Fatalf("empty profile = %+v, want all null", got)
 	}
 }
@@ -35,7 +37,29 @@ func TestProfileFullReplacementAndClear(t *testing.T) {
 	sex := "male"
 	height := 178.0
 	weight := 74.5
-	putProfile(t, st, Profile{Name: &name, BirthDate: &birth, Sex: &sex, HeightCm: &height, WeightKg: &weight})
+	units := "imperial"
+	timeFmt := "12h"
+	weekStart := "sunday"
+	activity := "mid"
+	beta := false
+	pregnant := false
+	sleepNeed := 480
+	maxHR := 185
+	putProfile(t, st, Profile{
+		Name:           &name,
+		BirthDate:      &birth,
+		Sex:            &sex,
+		HeightCm:       &height,
+		WeightKg:       &weight,
+		Units:          &units,
+		TimeFormat:     &timeFmt,
+		WeekStart:      &weekStart,
+		ActivityLevel:  &activity,
+		OnBetaBlockers: &beta,
+		Pregnant:       &pregnant,
+		SleepNeedMin:   &sleepNeed,
+		MaxHR:          &maxHR,
+	})
 
 	got, err := st.GetProfile(ctx)
 	if err != nil {
@@ -53,13 +77,25 @@ func TestProfileFullReplacementAndClear(t *testing.T) {
 	if got.HeightCm == nil || *got.HeightCm != height || got.WeightKg == nil || *got.WeightKg != weight {
 		t.Fatalf("body metrics = %v/%v", got.HeightCm, got.WeightKg)
 	}
+	if got.Units == nil || *got.Units != units || got.TimeFormat == nil || *got.TimeFormat != timeFmt ||
+		got.WeekStart == nil || *got.WeekStart != weekStart || got.ActivityLevel == nil || *got.ActivityLevel != activity {
+		t.Fatalf("preferences = %+v", got)
+	}
+	if got.OnBetaBlockers == nil || *got.OnBetaBlockers || got.Pregnant == nil || *got.Pregnant {
+		t.Fatalf("booleans = %v/%v, want false/false", got.OnBetaBlockers, got.Pregnant)
+	}
+	if got.SleepNeedMin == nil || *got.SleepNeedMin != sleepNeed || got.MaxHR == nil || *got.MaxHR != maxHR {
+		t.Fatalf("sleepNeed/maxHR = %v/%v", got.SleepNeedMin, got.MaxHR)
+	}
 
 	putProfile(t, st, Profile{})
 	got, err = st.GetProfile(ctx)
 	if err != nil {
 		t.Fatalf("get after clear: %v", err)
 	}
-	if got.Name != nil || got.BirthDate != nil || got.Sex != nil || got.HeightCm != nil || got.WeightKg != nil {
+	if got.Name != nil || got.BirthDate != nil || got.Sex != nil || got.HeightCm != nil || got.WeightKg != nil ||
+		got.Units != nil || got.TimeFormat != nil || got.WeekStart != nil || got.ActivityLevel != nil ||
+		got.OnBetaBlockers != nil || got.Pregnant != nil || got.SleepNeedMin != nil || got.MaxHR != nil {
 		t.Fatalf("cleared profile = %+v, want all null", got)
 	}
 	if n := countRows(t, st, "profile"); n != 1 {
@@ -69,18 +105,24 @@ func TestProfileFullReplacementAndClear(t *testing.T) {
 
 func TestProfileRejectsInvalidValues(t *testing.T) {
 	st := newTestStore(t)
-	sex := "other"
-	if err := st.WithTx(context.Background(), func(tx *Tx) error {
-		return tx.PutProfile(context.Background(), Profile{Sex: &sex})
-	}); err == nil {
-		t.Fatal("invalid sex accepted")
+	badCases := []Profile{
+		{Sex: new("other")},
+		{WeightKg: new(400.0)},
+		{Units: new("stone")},
+		{TimeFormat: new("military")},
+		{WeekStart: new("tuesday")},
+		{ActivityLevel: new("extreme")},
+		{SleepNeedMin: new(299)},
+		{SleepNeedMin: new(721)},
+		{MaxHR: new(99)},
+		{MaxHR: new(251)},
 	}
-
-	tooHeavy := 400.0
-	if err := st.WithTx(context.Background(), func(tx *Tx) error {
-		return tx.PutProfile(context.Background(), Profile{WeightKg: &tooHeavy})
-	}); err == nil {
-		t.Fatal("out of range weight accepted")
+	for _, bad := range badCases {
+		if err := st.WithTx(context.Background(), func(tx *Tx) error {
+			return tx.PutProfile(context.Background(), bad)
+		}); err == nil {
+			t.Fatalf("invalid profile %+v accepted", bad)
+		}
 	}
 }
 

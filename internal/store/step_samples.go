@@ -8,6 +8,11 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store/db"
 )
 
+// ListStepMinutes returns eligible minutes in [from, to), oldest first.
+func (s *Store) ListStepMinutes(ctx context.Context, from, to time.Time) ([]health.StepSample, error) {
+	return listSteps(ctx, s.q, from, to)
+}
+
 func listSteps(ctx context.Context, q *db.Queries, from, to time.Time) ([]health.StepSample, error) {
 	rows, err := q.ListStepSamples(ctx, db.ListStepSamplesParams{FromAt: tsAt(from), ToAt: tsAt(to)})
 	if err != nil {

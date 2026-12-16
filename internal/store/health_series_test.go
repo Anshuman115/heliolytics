@@ -84,7 +84,7 @@ func TestListHealthSamplesCompactShape(t *testing.T) {
 		}, "series-compact", observedAt); err != nil {
 			return err
 		}
-		if _, err := tx.writeStress(ctx, []health.StressSample{{At: day.Add(time.Hour), Stress: 30}}, "series-compact", observedAt); err != nil {
+		if _, err := tx.writeStress(ctx, []health.StressSample{{At: day.Add(time.Hour), Source: health.TypeStress, Stress: 30}}, "series-compact", observedAt); err != nil {
 			return err
 		}
 		if _, err := tx.writeResp(ctx, []health.RespSample{{At: day.Add(time.Hour), BRMin: 15.5}}, "series-compact", observedAt); err != nil {

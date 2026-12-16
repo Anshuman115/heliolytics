@@ -1,9 +1,11 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 	"unicode"
@@ -15,18 +17,143 @@ import (
 )
 
 type profileHandler struct {
+	st     *store.Store
 	update ProfileFunc
 	now    func() time.Time
 }
 
-var profileFields = []string{"name", "birthDate", "sex", "heightCm", "weightKg"}
-
 type profilePayload struct {
-	name      *string
-	birthDate *string
-	sex       *string
-	heightCm  *json.Number
-	weightKg  *json.Number
+	name           store.Optional[string]
+	birthDate      store.Optional[string]
+	sex            store.Optional[string]
+	heightCm       store.Optional[json.Number]
+	weightKg       store.Optional[json.Number]
+	units          store.Optional[string]
+	timeFormat     store.Optional[string]
+	weekStart      store.Optional[string]
+	activityLevel  store.Optional[string]
+	onBetaBlockers store.Optional[bool]
+	pregnant       store.Optional[bool]
+	sleepNeedMin   store.Optional[json.Number]
+	maxHr          store.Optional[json.Number]
+}
+
+type profileResponse struct {
+	Name                 *string  `json:"name"`
+	BirthDate            *string  `json:"birthDate"`
+	Sex                  *string  `json:"sex"`
+	HeightCm             *float64 `json:"heightCm"`
+	WeightKg             *float64 `json:"weightKg"`
+	Units                *string  `json:"units"`
+	TimeFormat           *string  `json:"timeFormat"`
+	WeekStart            *string  `json:"weekStart"`
+	ActivityLevel        *string  `json:"activityLevel"`
+	OnBetaBlockers       *bool    `json:"onBetaBlockers"`
+	Pregnant             *bool    `json:"pregnant"`
+	SleepNeedMin         *int     `json:"sleepNeedMin"`
+	SleepNeedSource      *string  `json:"sleepNeedSource"`
+	SleepNeedAgeRangeMin *int     `json:"sleepNeedAgeRangeMin"`
+	SleepNeedAgeRangeMax *int     `json:"sleepNeedAgeRangeMax"`
+}
+
+type hrZonesResponse struct {
+	MaxHr  *int    `json:"maxHr"`
+	Source *string `json:"source"`
+}
+
+func (h *profileHandler) get(w http.ResponseWriter, r *http.Request) {
+	p, err := h.st.GetProfile(r.Context())
+	if err != nil {
+		writeStoreFailure(w, "profile", err, "")
+		return
+	}
+	writeJSON(w, http.StatusOK, profileResponseOf(p, health.DayOf(h.now())))
+}
+
+func (h *profileHandler) hrZones(w http.ResponseWriter, r *http.Request) {
+	p, err := h.st.GetProfile(r.Context())
+	if err != nil {
+		writeStoreFailure(w, "hr_zones", err, "")
+		return
+	}
+	writeJSON(w, http.StatusOK, hrZonesResponseOf(p, health.DayOf(h.now())))
+}
+
+func profileResponseOf(p store.Profile, today time.Time) profileResponse {
+	var birthDate *string
+	if p.BirthDate != nil {
+		formatted := p.BirthDate.Format(health.DateLayout)
+		birthDate = &formatted
+	}
+	var rangeMin, rangeMax, needMin *int
+	var needSource *string
+	if p.BirthDate != nil {
+		if age := health.CompletedAge(today, *p.BirthDate); age >= 0 {
+			lo, hi, mid := sleepGuideline(age)
+			rangeMin, rangeMax = &lo, &hi
+			needMin = &mid
+			src := "age"
+			needSource = &src
+		}
+	}
+	if p.SleepNeedMin != nil {
+		v := *p.SleepNeedMin
+		needMin = &v
+		src := "profile"
+		needSource = &src
+	}
+	return profileResponse{
+		Name:                 p.Name,
+		BirthDate:            birthDate,
+		Sex:                  p.Sex,
+		HeightCm:             p.HeightCm,
+		WeightKg:             p.WeightKg,
+		Units:                p.Units,
+		TimeFormat:           p.TimeFormat,
+		WeekStart:            p.WeekStart,
+		ActivityLevel:        p.ActivityLevel,
+		OnBetaBlockers:       p.OnBetaBlockers,
+		Pregnant:             p.Pregnant,
+		SleepNeedMin:         needMin,
+		SleepNeedSource:      needSource,
+		SleepNeedAgeRangeMin: rangeMin,
+		SleepNeedAgeRangeMax: rangeMax,
+	}
+}
+
+func hrZonesResponseOf(p store.Profile, today time.Time) hrZonesResponse {
+	if p.MaxHR != nil {
+		v := *p.MaxHR
+		src := "profile"
+		return hrZonesResponse{MaxHr: &v, Source: &src}
+	}
+	if p.BirthDate != nil {
+		if age := health.CompletedAge(today, *p.BirthDate); age >= 0 {
+			est := (2080 - 7*age + 5) / 10
+			src := "age"
+			return hrZonesResponse{MaxHr: &est, Source: &src}
+		}
+	}
+	return hrZonesResponse{}
+}
+
+func sleepGuideline(age int) (min, max, mid int) {
+	switch {
+	case age >= 65:
+		return 420, 480, 450
+	case age >= 18:
+		return 420, 540, 480
+	case age >= 14:
+		return 480, 600, 540
+	case age >= 6:
+		return 540, 660, 600
+	case age >= 3:
+		return 600, 780, 690
+	case age >= 1:
+		return 660, 840, 750
+	default:
+		return 720, 900, 810
+	}
 }
 
 func (h *profileHandler) prepare(r *http.Request, body []byte) (any, error) {
@@ -35,32 +162,109 @@ func (h *profileHandler) prepare(r *http.Request, body []byte) (any, error) {
 		return nil, failure
 	}
 	invalid := middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
-	if len(fields) != len(profileFields) {
+	if len(fields) == 0 {
 		return nil, invalid
 	}
-	for _, name := range profileFields {
-		if _, ok := fields[name]; !ok {
+
+	var payload profilePayload
+	for key, raw := range fields {
+		switch key {
+		case "name":
+			if !parseOpt(raw, decodeNullableString, &payload.name) {
+				return nil, invalid
+			}
+		case "birthDate":
+			if !parseOpt(raw, decodeNullableString, &payload.birthDate) {
+				return nil, invalid
+			}
+		case "sex":
+			if !parseOpt(raw, decodeNullableString, &payload.sex) {
+				return nil, invalid
+			}
+		case "activityLevel":
+			if !parseOpt(raw, decodeNullableString, &payload.activityLevel) {
+				return nil, invalid
+			}
+		case "units":
+			if !parseRequiredOpt(raw, decodeNonNullString, &payload.units) {
+				return nil, invalid
+			}
+		case "timeFormat":
+			if !parseRequiredOpt(raw, decodeNonNullString, &payload.timeFormat) {
+				return nil, invalid
+			}
+		case "weekStart":
+			if !parseRequiredOpt(raw, decodeNonNullString, &payload.weekStart) {
+				return nil, invalid
+			}
+		case "heightCm":
+			if !parseOpt(raw, decodeNullableNumber, &payload.heightCm) {
+				return nil, invalid
+			}
+		case "weightKg":
+			if !parseOpt(raw, decodeNullableNumber, &payload.weightKg) {
+				return nil, invalid
+			}
+		case "sleepNeedMin":
+			if !parseOpt(raw, decodeNullableNumber, &payload.sleepNeedMin) {
+				return nil, invalid
+			}
+		case "maxHr":
+			if !parseOpt(raw, decodeNullableNumber, &payload.maxHr) {
+				return nil, invalid
+			}
+		case "onBetaBlockers":
+			if !parseRequiredOpt(raw, decodeBool, &payload.onBetaBlockers) {
+				return nil, invalid
+			}
+		case "pregnant":
+			if !parseRequiredOpt(raw, decodeBool, &payload.pregnant) {
+				return nil, invalid
+			}
+		default:
 			return nil, invalid
 		}
 	}
-	var payload profilePayload
-	var ok bool
-	if payload.name, ok = decodeNullableString(fields["name"]); !ok {
-		return nil, invalid
-	}
-	if payload.birthDate, ok = decodeNullableString(fields["birthDate"]); !ok {
-		return nil, invalid
-	}
-	if payload.sex, ok = decodeNullableString(fields["sex"]); !ok {
-		return nil, invalid
-	}
-	if payload.heightCm, ok = decodeNullableNumber(fields["heightCm"]); !ok {
-		return nil, invalid
-	}
-	if payload.weightKg, ok = decodeNullableNumber(fields["weightKg"]); !ok {
-		return nil, invalid
-	}
 	return &payload, nil
+}
+
+func parseOpt[T any](raw json.RawMessage, decode func(json.RawMessage) (*T, bool), dst *store.Optional[T]) bool {
+	val, ok := decode(raw)
+	if !ok {
+		return false
+	}
+	dst.Set = true
+	dst.Value = val
+	return true
+}
+
+func parseRequiredOpt[T any](raw json.RawMessage, decode func(json.RawMessage) (T, bool), dst *store.Optional[T]) bool {
+	val, ok := decode(raw)
+	if !ok {
+		return false
+	}
+	dst.Set = true
+	dst.Value = &val
+	return true
+}
+
+func decodeNonNullString(raw json.RawMessage) (string, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if string(trimmed) == "null" {
+		return "", false
+	}
+	return decodeString(trimmed)
+}
+
+func decodeBool(raw json.RawMessage) (bool, bool) {
+	switch string(bytes.TrimSpace(raw)) {
+	case "true":
+		return true, true
+	case "false":
+		return false, true
+	default:
+		return false, false
+	}
 }
 
 func (h *profileHandler) put(w http.ResponseWriter, r *http.Request) {
@@ -69,61 +273,125 @@ func (h *profileHandler) put(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteCode(w, http.StatusInternalServerError, middleware.CodeInternal)
 		return
 	}
-	profile, failure := h.validate(payload)
+	patch, failure := h.validate(payload)
 	if failure != nil {
 		middleware.WriteError(w, failure)
 		return
 	}
-	if err := h.update(r.Context(), profile); err != nil {
+	if err := h.update(r.Context(), patch); err != nil {
 		writeStoreFailure(w, "profile", err, middleware.CodeInvalidProfile)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *profileHandler) validate(payload *profilePayload) (*store.Profile, *middleware.Error) {
+func (h *profileHandler) validate(payload *profilePayload) (store.ProfilePatch, *middleware.Error) {
 	invalid := middleware.Fail(http.StatusUnprocessableEntity, middleware.CodeInvalidProfile)
-	profile := &store.Profile{}
+	var patch store.ProfilePatch
 
-	if payload.name != nil {
-		if utf8.RuneCountInString(*payload.name) > 100 || hasControl(*payload.name) {
-			return nil, invalid
+	if payload.name.Set {
+		patch.Name.Set = true
+		if payload.name.Value != nil {
+			if utf8.RuneCountInString(*payload.name.Value) > 100 || hasControl(*payload.name.Value) {
+				return store.ProfilePatch{}, invalid
+			}
+			name := *payload.name.Value
+			patch.Name.Value = &name
 		}
-		name := *payload.name
-		profile.Name = &name
 	}
-	if payload.birthDate != nil {
-		birthDate, err := health.ParseDay(*payload.birthDate)
-		if err != nil {
-			return nil, invalid
+	if payload.birthDate.Set {
+		patch.BirthDate.Set = true
+		if payload.birthDate.Value != nil {
+			birthDate, err := health.ParseDay(*payload.birthDate.Value)
+			if err != nil {
+				return store.ProfilePatch{}, invalid
+			}
+			if !birthDate.After(health.Day(1900, time.January, 1)) || birthDate.After(health.DayOf(h.now())) {
+				return store.ProfilePatch{}, invalid
+			}
+			patch.BirthDate.Value = &birthDate
 		}
-		if !birthDate.After(health.Day(1900, time.January, 1)) || birthDate.After(health.DayOf(h.now())) {
-			return nil, invalid
-		}
-		profile.BirthDate = &birthDate
 	}
-	if payload.sex != nil {
-		if *payload.sex != "male" && *payload.sex != "female" {
-			return nil, invalid
-		}
-		sex := *payload.sex
-		profile.Sex = &sex
+
+	var ok bool
+	if patch.Sex, ok = validateEnum(payload.sex, "male", "female"); !ok {
+		return store.ProfilePatch{}, invalid
 	}
-	if payload.heightCm != nil {
-		height, ok := boundedNumber(*payload.heightCm, 50, 250)
-		if !ok {
-			return nil, invalid
-		}
-		profile.HeightCm = &height
+	if patch.HeightCm, ok = validateFloatOpt(payload.heightCm, 50, 250); !ok {
+		return store.ProfilePatch{}, invalid
 	}
-	if payload.weightKg != nil {
-		weight, ok := boundedNumber(*payload.weightKg, 20, 300)
-		if !ok {
-			return nil, invalid
-		}
-		profile.WeightKg = &weight
+	if patch.WeightKg, ok = validateFloatOpt(payload.weightKg, 20, 300); !ok {
+		return store.ProfilePatch{}, invalid
 	}
-	return profile, nil
+	if patch.Units, ok = validateEnum(payload.units, "metric", "imperial"); !ok {
+		return store.ProfilePatch{}, invalid
+	}
+	if patch.TimeFormat, ok = validateEnum(payload.timeFormat, "24h", "12h"); !ok {
+		return store.ProfilePatch{}, invalid
+	}
+	if patch.WeekStart, ok = validateEnum(payload.weekStart, "monday", "sunday", "saturday"); !ok {
+		return store.ProfilePatch{}, invalid
+	}
+	if patch.ActivityLevel, ok = validateEnum(payload.activityLevel, "none", "light", "low", "mid", "high"); !ok {
+		return store.ProfilePatch{}, invalid
+	}
+	if payload.onBetaBlockers.Set {
+		v := *payload.onBetaBlockers.Value
+		patch.OnBetaBlockers = store.Optional[bool]{Set: true, Value: &v}
+	}
+	if payload.pregnant.Set {
+		v := *payload.pregnant.Value
+		patch.Pregnant = store.Optional[bool]{Set: true, Value: &v}
+	}
+	if patch.SleepNeedMin, ok = validateIntOpt(payload.sleepNeedMin, health.MinSleepNeedMin, health.MaxSleepNeedMin); !ok {
+		return store.ProfilePatch{}, invalid
+	}
+	if patch.MaxHR, ok = validateIntOpt(payload.maxHr, health.MinMaxHR, health.MaxMaxHR); !ok {
+		return store.ProfilePatch{}, invalid
+	}
+	return patch, nil
+}
+
+func validateEnum(opt store.Optional[string], allowed ...string) (store.Optional[string], bool) {
+	if !opt.Set {
+		return store.Optional[string]{}, true
+	}
+	if opt.Value == nil {
+		return store.Optional[string]{Set: true}, true
+	}
+	if !slices.Contains(allowed, *opt.Value) {
+		return store.Optional[string]{}, false
+	}
+	v := *opt.Value
+	return store.Optional[string]{Set: true, Value: &v}, true
+}
+
+func validateFloatOpt(opt store.Optional[json.Number], min, max float64) (store.Optional[float64], bool) {
+	if !opt.Set {
+		return store.Optional[float64]{}, true
+	}
+	if opt.Value == nil {
+		return store.Optional[float64]{Set: true}, true
+	}
+	v, ok := boundedNumber(*opt.Value, min, max)
+	if !ok {
+		return store.Optional[float64]{}, false
+	}
+	return store.Optional[float64]{Set: true, Value: &v}, true
+}
+
+func validateIntOpt(opt store.Optional[json.Number], min, max int) (store.Optional[int], bool) {
+	if !opt.Set {
+		return store.Optional[int]{}, true
+	}
+	if opt.Value == nil {
+		return store.Optional[int]{Set: true}, true
+	}
+	v, ok := boundedInt(*opt.Value, min, max)
+	if !ok {
+		return store.Optional[int]{}, false
+	}
+	return store.Optional[int]{Set: true, Value: &v}, true
 }
 
 func boundedNumber(number json.Number, min, max float64) (float64, bool) {
@@ -135,6 +403,17 @@ func boundedNumber(number json.Number, min, max float64) (float64, bool) {
 		return 0, false
 	}
 	return value, true
+}
+
+func boundedInt(number json.Number, min, max int) (int, bool) {
+	value, err := strconv.ParseFloat(string(number), 64)
+	if err != nil || math.IsInf(value, 0) || math.IsNaN(value) || math.Trunc(value) != value {
+		return 0, false
+	}
+	if value < float64(min) || value > float64(max) {
+		return 0, false
+	}
+	return int(value), true
 }
 
 func hasControl(value string) bool {

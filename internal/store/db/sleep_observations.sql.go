@@ -78,29 +78,14 @@ func (q *Queries) InsertSleepObservations(ctx context.Context, arg InsertSleepOb
 }
 
 const listSleepObservationsBySession = `-- name: ListSleepObservationsBySession :many
-SELECT session_id, started_at, ended_at, day_key, is_nap, score, total_mins,
-       deep_mins, rem_mins, light_mins, wake_mins, stages, stages_truncated,
-       observed_at
+SELECT sleep_observations.started_at, sleep_observations.ended_at, sleep_observations.day_key, sleep_observations.is_nap, sleep_observations.score, sleep_observations.total_mins, sleep_observations.deep_mins, sleep_observations.rem_mins, sleep_observations.light_mins, sleep_observations.wake_mins, sleep_observations.stages, sleep_observations.stages_truncated, sleep_observations.observed_at, sleep_observations.session_id
 FROM sleep_observations
 WHERE session_id = $1
 ORDER BY started_at ASC
 `
 
 type ListSleepObservationsBySessionRow struct {
-	SessionID       string             `json:"session_id"`
-	StartedAt       pgtype.Timestamptz `json:"started_at"`
-	EndedAt         pgtype.Timestamptz `json:"ended_at"`
-	DayKey          pgtype.Date        `json:"day_key"`
-	IsNap           bool               `json:"is_nap"`
-	Score           pgtype.Int2        `json:"score"`
-	TotalMins       int16              `json:"total_mins"`
-	DeepMins        int16              `json:"deep_mins"`
-	RemMins         int16              `json:"rem_mins"`
-	LightMins       int16              `json:"light_mins"`
-	WakeMins        int16              `json:"wake_mins"`
-	Stages          []byte             `json:"stages"`
-	StagesTruncated bool               `json:"stages_truncated"`
-	ObservedAt      pgtype.Timestamptz `json:"observed_at"`
+	SleepObservation SleepObservation `json:"sleep_observation"`
 }
 
 func (q *Queries) ListSleepObservationsBySession(ctx context.Context, sessionID string) ([]ListSleepObservationsBySessionRow, error) {
@@ -113,20 +98,20 @@ func (q *Queries) ListSleepObservationsBySession(ctx context.Context, sessionID 
 	for rows.Next() {
 		var i ListSleepObservationsBySessionRow
 		if err := rows.Scan(
-			&i.SessionID,
-			&i.StartedAt,
-			&i.EndedAt,
-			&i.DayKey,
-			&i.IsNap,
-			&i.Score,
-			&i.TotalMins,
-			&i.DeepMins,
-			&i.RemMins,
-			&i.LightMins,
-			&i.WakeMins,
-			&i.Stages,
-			&i.StagesTruncated,
-			&i.ObservedAt,
+			&i.SleepObservation.StartedAt,
+			&i.SleepObservation.EndedAt,
+			&i.SleepObservation.DayKey,
+			&i.SleepObservation.IsNap,
+			&i.SleepObservation.Score,
+			&i.SleepObservation.TotalMins,
+			&i.SleepObservation.DeepMins,
+			&i.SleepObservation.RemMins,
+			&i.SleepObservation.LightMins,
+			&i.SleepObservation.WakeMins,
+			&i.SleepObservation.Stages,
+			&i.SleepObservation.StagesTruncated,
+			&i.SleepObservation.ObservedAt,
+			&i.SleepObservation.SessionID,
 		); err != nil {
 			return nil, err
 		}
@@ -139,9 +124,7 @@ func (q *Queries) ListSleepObservationsBySession(ctx context.Context, sessionID 
 }
 
 const listSleepObservationsOverlapping = `-- name: ListSleepObservationsOverlapping :many
-SELECT session_id, started_at, ended_at, day_key, is_nap, score, total_mins,
-       deep_mins, rem_mins, light_mins, wake_mins, stages, stages_truncated,
-       observed_at
+SELECT sleep_observations.started_at, sleep_observations.ended_at, sleep_observations.day_key, sleep_observations.is_nap, sleep_observations.score, sleep_observations.total_mins, sleep_observations.deep_mins, sleep_observations.rem_mins, sleep_observations.light_mins, sleep_observations.wake_mins, sleep_observations.stages, sleep_observations.stages_truncated, sleep_observations.observed_at, sleep_observations.session_id
 FROM sleep_observations
 WHERE started_at < $1 AND ended_at > $2
 ORDER BY started_at ASC
@@ -153,20 +136,7 @@ type ListSleepObservationsOverlappingParams struct {
 }
 
 type ListSleepObservationsOverlappingRow struct {
-	SessionID       string             `json:"session_id"`
-	StartedAt       pgtype.Timestamptz `json:"started_at"`
-	EndedAt         pgtype.Timestamptz `json:"ended_at"`
-	DayKey          pgtype.Date        `json:"day_key"`
-	IsNap           bool               `json:"is_nap"`
-	Score           pgtype.Int2        `json:"score"`
-	TotalMins       int16              `json:"total_mins"`
-	DeepMins        int16              `json:"deep_mins"`
-	RemMins         int16              `json:"rem_mins"`
-	LightMins       int16              `json:"light_mins"`
-	WakeMins        int16              `json:"wake_mins"`
-	Stages          []byte             `json:"stages"`
-	StagesTruncated bool               `json:"stages_truncated"`
-	ObservedAt      pgtype.Timestamptz `json:"observed_at"`
+	SleepObservation SleepObservation `json:"sleep_observation"`
 }
 
 func (q *Queries) ListSleepObservationsOverlapping(ctx context.Context, arg ListSleepObservationsOverlappingParams) ([]ListSleepObservationsOverlappingRow, error) {
@@ -179,20 +149,20 @@ func (q *Queries) ListSleepObservationsOverlapping(ctx context.Context, arg List
 	for rows.Next() {
 		var i ListSleepObservationsOverlappingRow
 		if err := rows.Scan(
-			&i.SessionID,
-			&i.StartedAt,
-			&i.EndedAt,
-			&i.DayKey,
-			&i.IsNap,
-			&i.Score,
-			&i.TotalMins,
-			&i.DeepMins,
-			&i.RemMins,
-			&i.LightMins,
-			&i.WakeMins,
-			&i.Stages,
-			&i.StagesTruncated,
-			&i.ObservedAt,
+			&i.SleepObservation.StartedAt,
+			&i.SleepObservation.EndedAt,
+			&i.SleepObservation.DayKey,
+			&i.SleepObservation.IsNap,
+			&i.SleepObservation.Score,
+			&i.SleepObservation.TotalMins,
+			&i.SleepObservation.DeepMins,
+			&i.SleepObservation.RemMins,
+			&i.SleepObservation.LightMins,
+			&i.SleepObservation.WakeMins,
+			&i.SleepObservation.Stages,
+			&i.SleepObservation.StagesTruncated,
+			&i.SleepObservation.ObservedAt,
+			&i.SleepObservation.SessionID,
 		); err != nil {
 			return nil, err
 		}

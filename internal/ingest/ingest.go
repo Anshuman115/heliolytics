@@ -88,7 +88,7 @@ func Persist(ctx context.Context, tx *store.Tx, meta store.SessionMeta,
 	for _, blob := range blobs {
 		payloads[blob.TypeCode] = blob.Payload
 	}
-	_, _, mutation, err := write(ctx, tx, meta.Normalized(), catalog, payloads, blobs)
+	_, _, mutation, err := write(ctx, tx, meta, catalog, payloads, blobs)
 	return mutation, err
 }
 
@@ -116,12 +116,17 @@ func write(ctx context.Context, tx *store.Tx, meta store.SessionMeta, catalog []
 	sort.Strings(codes)
 
 	mutation, err := tx.WriteUpload(ctx, store.Upload{
-		Meta:         meta,
-		Catalog:      catalog,
-		Blobs:        blobs,
-		Observations: batch.Observations,
-		TypeCodes:    codes,
-		Cursors:      confirmedCursors(parsedCatalog, batch.Types, payloads),
+		Meta:                meta,
+		Catalog:             catalog,
+		Blobs:               blobs,
+		Observations:        batch.Observations,
+		BatteryReadings:     batch.BatteryReadings,
+		BatteryModules:      batch.BatteryModules,
+		LiveActivity:        batch.LiveActivity,
+		StrapAuthInfo:       batch.StrapAuthInfo,
+		StrapConnectionSize: batch.StrapConnectionSize,
+		TypeCodes:           codes,
+		Cursors:             confirmedCursors(parsedCatalog, batch.Types, payloads),
 	})
 	return batch, codes, mutation, err
 }

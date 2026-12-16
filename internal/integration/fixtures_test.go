@@ -56,6 +56,9 @@ var appTables = []string{
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
 	"pai_scores", "pai_records", "workout_recovery_hr", "coverage", "transfer_cursors", "daily_metrics", "profile", "auth_nonces",
+	"goals",
+	"battery_readings", "battery_module_info", "live_activity_snapshots",
+	"strap_auth_info", "strap_connection_size",
 }
 
 func testKeys() auth.KeySet {
@@ -115,8 +118,8 @@ func newHandler(db *store.Store, keys auth.KeySet) http.Handler {
 			blobs map[string][]byte) (ingest.Result, error) {
 			return ingest.Run(ctx, db, meta, catalog, blobs)
 		},
-		func(ctx context.Context, profile *store.Profile) error {
-			return ingest.UpdateProfile(ctx, db, profile)
+		func(ctx context.Context, patch store.ProfilePatch) error {
+			return ingest.UpdateProfile(ctx, db, patch)
 		},
 	)
 }
@@ -559,6 +562,16 @@ func optionalDayText(value *time.Time) string {
 		return "null"
 	}
 	return value.Format("2006-01-02")
+}
+
+func optionalBoolText(value *bool) string {
+	if value == nil {
+		return "null"
+	}
+	if *value {
+		return "true"
+	}
+	return "false"
 }
 
 type failReader struct {

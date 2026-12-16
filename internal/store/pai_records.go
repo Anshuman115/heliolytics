@@ -6,7 +6,6 @@ import (
 
 	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store/db"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // writePAIRecords stores each decoded record. A copy at a stored time adds its
@@ -37,16 +36,12 @@ func writePAIRecords(ctx context.Context, q *db.Queries, rows []health.PAIRecord
 			RecordType:     int16(r.Kind),
 			NextDayScores:  r.NextDay,
 			ZoneLimits:     widen[uint8, int16](r.ZoneLimits),
+			Gender:         int2Ptr(r.Gender),
+			Age:            int2Ptr(r.Age),
 			Sources:        r.Sources,
 			OutOfRange:     r.OutOfRange,
 			SessionID:      sessionID,
 			ObservedAt:     tsAt(observedAt),
-		}
-		if r.Gender != nil {
-			params.Gender = pgtype.Int2{Int16: int16(*r.Gender), Valid: true}
-		}
-		if r.Age != nil {
-			params.Age = pgtype.Int2{Int16: int16(*r.Age), Valid: true}
 		}
 		if err := q.UpsertPaiRecord(ctx, params); err != nil {
 			return err
@@ -55,7 +50,7 @@ func writePAIRecords(ctx context.Context, q *db.Queries, rows []health.PAIRecord
 	return nil
 }
 
-func widen[From, To ~uint8 | ~uint16 | ~int16 | ~int32](in []From) []To {
+func widen[From, To ~int | ~uint8 | ~uint16 | ~int16 | ~int32](in []From) []To {
 	if in == nil {
 		return nil
 	}

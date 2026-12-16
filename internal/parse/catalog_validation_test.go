@@ -235,10 +235,7 @@ func TestPagesSplitVersionPrefixedPages(t *testing.T) {
 		{ByteOffset: 0},
 		{ByteOffset: len(first)},
 	}}
-	slices, err := pages("0x27", raw, entry)
-	if err != nil {
-		t.Fatalf("pages: %v", err)
-	}
+	slices := pages(raw, entry)
 	if len(slices) != 2 || len(slices[0]) != len(first) || len(slices[1]) != len(second) {
 		t.Fatalf("page lengths = %v, want %d/%d", pageLengths(slices), len(first), len(second))
 	}
@@ -246,10 +243,7 @@ func TestPagesSplitVersionPrefixedPages(t *testing.T) {
 		t.Fatalf("page version bytes = %d/%d", slices[0][0], slices[1][0])
 	}
 
-	whole, err := pages("0x27", raw, &catalogEntry{Code: "0x27"})
-	if err != nil {
-		t.Fatalf("pages without anchors: %v", err)
-	}
+	whole := pages(raw, &catalogEntry{Code: "0x27"})
 	if len(whole) != 1 || len(whole[0]) != len(raw) {
 		t.Fatalf("un-anchored payload split into %v", pageLengths(whole))
 	}

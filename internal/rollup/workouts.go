@@ -6,7 +6,7 @@ func activityCounts(rows []health.ActivityRow) (workouts, autos int, calories *i
 	total := 0
 	reported := false
 	for _, r := range rows {
-		if r.Kind == "auto" {
+		if r.Kind == health.KindAuto {
 			autos++
 			continue
 		}

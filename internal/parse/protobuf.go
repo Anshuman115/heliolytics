@@ -60,7 +60,7 @@ func readLengthDelimited(buf []byte, off int) ([]byte, int, error) {
 	if err != nil {
 		return nil, off, err
 	}
-	if next > len(buf) || length > uint64(len(buf)-next) {
+	if length > uint64(len(buf)-next) {
 		return nil, off, fmt.Errorf("declared length %d exceeds %d remaining bytes", length, len(buf)-next)
 	}
 	end := next + int(length)

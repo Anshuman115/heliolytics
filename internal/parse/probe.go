@@ -20,6 +20,16 @@ type probeEntry struct {
 	ReceivedAt time.Time
 	Bytes      []byte
 	Endpoint   *int
+	offset     int
+}
+
+// truncatedEntry is the rejection for a recognized reply too short for its
+// known fields.
+func truncatedEntry(code string, i int, entry probeEntry) *ParseError {
+	err := newError(code, health.TypeProbe, entry.offset,
+		"probe entry %d is a truncated %s reply", i, entry.Kind)
+	err.entryIndex = new(i)
+	return err
 }
 
 type probeWireEntry struct {
@@ -73,6 +83,7 @@ func parseProbe(raw []byte) ([]probeEntry, TypeResult, error) {
 			ReceivedAt: receivedAt,
 			Bytes:      payload,
 			Endpoint:   item.Endpoint,
+			offset:     offset,
 		})
 	}
 	if _, err := decoder.Token(); err != nil {

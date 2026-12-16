@@ -64,7 +64,7 @@ func TestCoverageTracksExactCanonicalMaxima(t *testing.T) {
 		if _, err := tx.writeSteps(ctx, []health.StepSample{{At: stepAt, Steps: 0}}, sessionID, observedAt); err != nil {
 			return err
 		}
-		if _, err := tx.writeStress(ctx, []health.StressSample{{At: stressAt, Stress: 30}}, sessionID, observedAt); err != nil {
+		if _, err := tx.writeStress(ctx, []health.StressSample{{At: stressAt, Source: health.TypeStress, Stress: 30}}, sessionID, observedAt); err != nil {
 			return err
 		}
 		if _, err := tx.writeTemperature(ctx, []health.TemperatureSample{{At: tempAt, CentiC: 3627}}, sessionID, observedAt); err != nil {
@@ -178,16 +178,19 @@ func TestCoverageDeletesWatermarkWhenCanonicalRowsGoAway(t *testing.T) {
 	seedSession(t, st, "coverage-delete", day, observedAt)
 
 	mustTx(t, st, func(tx *Tx) error {
-		if _, err := tx.writeStress(ctx, []health.StressSample{{At: day.Add(time.Hour), Stress: 30}}, "coverage-delete", observedAt); err != nil {
+		if _, err := tx.writeStress(ctx, []health.StressSample{{At: day.Add(time.Hour), Source: health.TypeStress, Stress: 30}}, "coverage-delete", observedAt); err != nil {
+			return err
+		}
+		if _, err := tx.writeStress(ctx, []health.StressSample{{At: day.Add(25 * time.Hour), Source: health.TypeStressSpot, Stress: 37}}, "coverage-delete", observedAt); err != nil {
 			return err
 		}
 		return tx.refreshTypeCoverage(ctx, []string{"0x13"})
 	})
-	if coverage, err := st.GetCoverage(ctx); err != nil || coverage.Types["0x13"] == nil {
+	if coverage, err := st.GetCoverage(ctx); err != nil || coverage.Types["0x13"] == nil || !coverage.Types["0x13"].Equal(day.Add(time.Hour)) {
 		t.Fatalf("0x13 watermark = %v, err %v", coverage.Types["0x13"], err)
 	}
 
-	if _, err := st.pool.Exec(ctx, `DELETE FROM stress_samples`); err != nil {
+	if _, err := st.pool.Exec(ctx, `DELETE FROM stress_samples WHERE source = '0x13'`); err != nil {
 		t.Fatalf("delete samples: %v", err)
 	}
 	mustTx(t, st, func(tx *Tx) error {

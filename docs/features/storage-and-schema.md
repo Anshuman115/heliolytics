@@ -8,7 +8,7 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 - `databaseIdentitySQL` in `internal/store/replay.go` reads the rebuild identity from `public.rebuild_database_identity()`.
 - `internal/testutil` creates, drops and inspects disposable test databases. This includes the `pg_control_system()` query in `internal/testutil/disposable`.
 
-`schema.sql` is the entire schema. It runs once on an empty database. It is not an upgrade script. The project has no migrations, no compatibility views and no seed rows. The file creates the extensions, tables, indexes, constraints, the `canonical_day_keys` view, the identity function and the grants.
+`schema.sql` is the entire schema. It runs once on an empty database. It is not an upgrade script. The project has no migrations, no compatibility views and no seed rows. The file creates the extensions, tables, indexes, constraints, the `canonical_day_keys` and `heart_rate_minute_mean` views, the identity function and the grants.
 
 ## Tables
 
@@ -17,11 +17,14 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `sync_sessions` | The upload envelope: device, start, end, battery, catalog JSON |
 | `ingest_results` | The original response for each committed upload, preserved across rebuilds |
 | `raw_blobs` | The exact bytes of each session and type, with SHA-256 |
-| `heart_rate_samples` | Heart rate from `0x01` or `0x46`, keyed by instant and source |
+| `heart_rate_samples` | Heart rate keyed by instant and source: `0x01` and manual `0x02` (25 to 250 bpm); `0x4C`, `0x55` and `0x57` (30 to 220 bpm). Only `0x02` stores `tz_quarter_hours`. |
+| `daily_resting_hr` | Strap `0x3A` readings; latest eligible value (30 to 120 bpm) per IST day |
+| `daily_max_hr` | Strap `0x3D` readings; highest eligible value (30 to 220 bpm) per IST day |
 | `step_samples` | Steps per minute, including a measured zero |
-| `temperature_samples` | Celsius with two decimals and the wear proxy flag |
+| `activity_minutes` | All eight `0x01` bytes, low-nibble mode, off-wrist, blank and temporal validity; wear evidence requires `NOT blank AND NOT out_of_range` |
+| `temperature_samples` | Celsius with two decimals and the on-wrist flag |
 | `hrv_samples` | RMSSD in milliseconds |
-| `stress_samples` | Stress score |
+| `stress_samples` | Stress spots (`0x12`) and minute scores (`0x13`), keyed by instant and source; flagged rows are retained separately per session. Only eligible minute scores feed the daily average and coverage. |
 | `resp_samples` | Breaths per minute |
 | `spo2_samples` | `0x25` SpO2 with auto or manual mode |
 | `sleep_sessions` | Canonical sleep winners, with the day key and the stages |
@@ -33,7 +36,13 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `daily_metrics` | One row for each supported day, written by the rollup |
 | `coverage` | One watermark for each measured type |
 | `transfer_cursors` | One confirmed next START for each accepted part key |
-| `profile` | The single profile row |
+| `profile` | The single profile row: core fields, display preferences, extras, sleep need and max HR override |
+| `goals` | The five saved targets in one row, absent until the first save |
+| `battery_readings` | Decoded strap battery replies and pushes, one row per probe entry |
+| `battery_module_info` | Decoded strap battery module version replies |
+| `live_activity_snapshots` | Decoded live-activity replies and pushes, one row per probe entry, keyed by session and entry index |
+| `strap_auth_info` | Decoded auth-info replies: status, fixed fields, an optional bound-app list and tail flags |
+| `strap_connection_size` | Decoded connection-size replies |
 | `auth_nonces` | Consumed request nonces |
 
 The seven sample tables are hypertables on `sampled_at` with 90-day chunks. A policy compresses chunks older than 30 days. Compression is segmented by `source` for heart rate and SpO2 only. The other tables are not hypertables and are not compressed.
@@ -73,7 +82,9 @@ Each canonical write returns a `Mutation`. It holds the affected IST days, the o
 
 ## Daily domain
 
-The `canonical_day_keys` view unions the day keys of the seven sample tables, `sleep_sessions`, `activities` and `pai_scores`. The application code does not query it. The schema tests check it.
+The `canonical_day_keys` view unions the day keys of the seven sample tables (`0x01` only from `heart_rate_samples`), `sleep_sessions`, `activities` and `pai_scores`. The application code does not query it. The schema tests check it.
+
+The `heart_rate_minute_mean` view aggregates eligible non-spot heart rate per UTC minute and source, truncating the mean to whole bpm. The minute input for calorie and intensity calculations takes the first available source: `0x57`, `0x4C`, `0x55`, then `0x01`, leaving missing minutes empty. Only `0x01` heart rate rows trigger legacy daily rollups, drive auto-activity detection, appear in the existing HR endpoints, or support `canonical_day_keys`.
 
 The `ListCanonicalDayKeys` query checks each day with `sampled_at` bounds, so TimescaleDB can skip unrelated chunks. `Tx.ListCanonicalDayKeys` returns the supported subset of the days you pass in. `Tx.NormalizeDailyDomain` deletes the `daily_metrics` rows of unsupported days in that set. It fails if a supported day has no computed row. Raw sessions, the profile, coverage and losing candidates never support a day.
 
@@ -102,10 +113,10 @@ A watermark helps the phone plan what to fetch. It does not prove that every ear
 - The live identity of a store differs from the identity in the scope.
 - The target is not empty or does not have the current schema.
 
-Rebuild is test-only tooling. The production image does not contain it.
+Rebuild copies the saved profile and goals before replaying uploads. It is test-only tooling. The production image does not contain it.
 
 ## Grants
 
-`schema.sql` grants the application role `SELECT, INSERT, UPDATE` on the sample tables, `sleep_sessions`, `activities`, `pai_scores`, `pai_records`, `daily_metrics`, `coverage`, `transfer_cursors`, `profile` and `auth_nonces`. It grants `SELECT, INSERT` on `sync_sessions`, `ingest_results`, `raw_blobs`, `sleep_observations` and `workout_observations`. It grants `DELETE` only on `auth_nonces`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The role can only select from `canonical_day_keys`, and it cannot call the identity function.
+`schema.sql` grants the application role `SELECT, INSERT, UPDATE` on the sample tables, `sleep_sessions`, `activities`, `pai_scores`, `pai_records`, `daily_metrics`, `coverage`, `transfer_cursors`, `profile`, `goals` and `auth_nonces`. It grants `SELECT, INSERT` on `sync_sessions`, `ingest_results`, `raw_blobs`, `sleep_observations` and `workout_observations`. It grants `DELETE` only on `auth_nonces`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The role can only select from `canonical_day_keys` and `heart_rate_minute_mean`, and it cannot call the identity function.
 
 The grants run only when the `heliolytics_app` role exists, so a test database without that role still initializes. The deployment role script creates the role and its password.
