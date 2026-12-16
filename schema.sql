@@ -435,6 +435,19 @@ CREATE TABLE goals (
   active_kcal       INT NOT NULL CHECK (active_kcal BETWEEN 100 AND 2000 AND (active_kcal - 100) % 50 = 0)
 );
 
+CREATE TABLE check_ins (
+  day_key     DATE PRIMARY KEY,
+  score       SMALLINT NOT NULL CHECK (score BETWEEN 1 AND 5),
+  answered_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE notes (
+  day_key DATE NOT NULL,
+  slot    TEXT NOT NULL,
+  text    TEXT NOT NULL,
+  PRIMARY KEY (day_key, slot)
+);
+
 CREATE TABLE auth_nonces (
   kid         TEXT NOT NULL,
   nonce       TEXT NOT NULL CHECK (nonce ~ '^[0-9a-f]{32}$'),
@@ -547,7 +560,7 @@ BEGIN
     daily_resting_hr, daily_max_hr,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
     pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces,
-    goals
+    goals, check_ins, notes
     TO heliolytics_app;
 
   GRANT SELECT, INSERT ON

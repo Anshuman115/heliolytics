@@ -77,6 +77,12 @@ type CanonicalDayKey struct {
 	DayKey pgtype.Date `json:"day_key"`
 }
 
+type CheckIn struct {
+	DayKey     pgtype.Date        `json:"day_key"`
+	Score      int16              `json:"score"`
+	AnsweredAt pgtype.Timestamptz `json:"answered_at"`
+}
+
 type Coverage struct {
 	TypeCode    string             `json:"type_code"`
 	DataThrough pgtype.Timestamptz `json:"data_through"`
@@ -198,6 +204,12 @@ type LiveActivitySnapshot struct {
 	Raw          []byte             `json:"raw"`
 	DayKey       pgtype.Date        `json:"day_key"`
 	ObservedAt   pgtype.Timestamptz `json:"observed_at"`
+}
+
+type Note struct {
+	DayKey pgtype.Date `json:"day_key"`
+	Slot   string      `json:"slot"`
+	Text   string      `json:"text"`
 }
 
 type PaiRecord struct {

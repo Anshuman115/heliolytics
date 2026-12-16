@@ -56,7 +56,7 @@ func yourNormalSpecs() []yourNormalSpec {
 }
 
 func (h *yourNormalHandler) get(w http.ResponseWriter, r *http.Request) {
-	day, failure := h.dayParam(r)
+	day, failure := optionalDay(r, h.now())
 	if failure != nil {
 		middleware.WriteError(w, failure)
 		return
@@ -96,17 +96,6 @@ func (h *yourNormalHandler) get(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, response)
-}
-
-func (h *yourNormalHandler) dayParam(r *http.Request) (time.Time, *middleware.Error) {
-	date, present, failure := singleParam(r.URL.Query(), "date")
-	if failure != nil {
-		return time.Time{}, failure
-	}
-	if !present {
-		return health.DayOf(h.now()), nil
-	}
-	return parseDay(date)
 }
 
 func windowKeys(day time.Time, firstOffset, lastOffset int) []string {

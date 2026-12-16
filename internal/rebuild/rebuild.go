@@ -70,6 +70,14 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 		if err != nil {
 			return err
 		}
+		checkIns, err := src.ListCheckIns(ctx)
+		if err != nil {
+			return err
+		}
+		notes, err := src.ListNotes(ctx)
+		if err != nil {
+			return err
+		}
 		return target.WithTx(ctx, func(dst *store.Tx) error {
 			fresh, err := dst.IsFreshTarget(ctx)
 			if err != nil {
@@ -83,6 +91,16 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 			}
 			if goals != nil {
 				if err := dst.PutGoals(ctx, *goals); err != nil {
+					return err
+				}
+			}
+			for _, checkIn := range checkIns {
+				if err := dst.PutCheckIn(ctx, checkIn.Day, checkIn.Score, checkIn.AnsweredAt); err != nil {
+					return err
+				}
+			}
+			for _, note := range notes {
+				if err := dst.PutNote(ctx, note.Day, note.Slot, note.Text); err != nil {
 					return err
 				}
 			}

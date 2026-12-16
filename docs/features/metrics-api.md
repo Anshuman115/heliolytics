@@ -25,6 +25,9 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `PUT /api/goals` | `phone` only | none | 204 with an empty body |
 | `GET /api/steps` | signed | none | One IST day of hourly steps, goal progress and thirty daily totals |
 | `GET /api/your-normal` | signed | none | Overnight signals against their usual band over the last 30 nights |
+| `GET /api/check-ins` | signed | none | One IST day's check-in answer |
+| `PUT /api/check-ins/{date}` | `phone` only | none | 204 with an empty body |
+| `GET /api/notes` | signed | none | One IST day's note lines by slot |
 | `GET /api/wear-segments` | signed | 31 days | One IST day, or `days` oldest first, of wear segments |
 | `POST /api/ingest` | `phone` only | none | The per-type ingest result |
 
@@ -80,6 +83,14 @@ A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A 
 | `activeKcal` | 100 | 2000 | 50 |
 
 `suggested` is separate from saved targets and uses the previous 30 completed IST days. Steps and sleep are averages over days with a recorded value for that metric, including recorded zeros. Workouts are the recorded workout count multiplied by 7/30, excluding auto activities. A result within its control's bounds rounds to the nearest step, with ties rounded up. Without a result within bounds the suggestion is null; active hours and active kcal are also null because their daily values are not stored. `suggested` itself is null if none are available. Reading suggestions never saves them as targets.
+
+## Check-ins and notes
+
+`GET /api/check-ins?date=YYYY-MM-DD` serves one IST day, today when `date` is absent. A repeated or malformed `date` gets 400 `invalid_date`. An unanswered day returns `{"dayKey":"YYYY-MM-DD"}`. A saved answer returns `dayKey`, `score` from 1 to 5 and `answeredAt` in RFC 3339 UTC.
+
+`PUT /api/check-ins/{date}` accepts `{"score":N}` where `N` is a JSON integer from 1 to 5. Any other score, wrong type, missing or extra key gets 400 `invalid_body`. A malformed or missing date gets 400 `invalid_date`. Success returns 204. The server sets `answeredAt` on the first save and when the score changes; repeating the same score keeps the stored `answeredAt`. A rejected write changes nothing.
+
+`GET /api/notes?date=YYYY-MM-DD` serves one IST day, today when `date` is absent, and validates `date` like check-ins. It returns `dayKey` and `notes`, an object keyed by slot with the text line. A day without notes returns `notes` as `{}`. There is no write route; rows come from import and are copied by rebuild.
 
 ## Battery history
 
@@ -149,7 +160,7 @@ Each request passes these layers in order: the access log, the request timeout, 
 3. It checks the MAC.
 4. It checks the permission.
 5. It applies the kid rate limit.
-6. On `PUT /api/profile`, `PUT /api/goals` and `POST /api/ingest` only, it takes a body slot, reads the bounded body and checks its hash.
+6. On `PUT /api/profile`, `PUT /api/goals`, `PUT /api/check-ins/{date}` and `POST /api/ingest` only, it takes a body slot, reads the bounded body and checks its hash.
 7. It runs the route preparation.
 8. It consumes the nonce.
 

@@ -51,6 +51,18 @@ func invalidDate() *middleware.Error {
 	return middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate)
 }
 
+// optionalDay reads the optional single `date`, defaulting to today IST.
+func optionalDay(r *http.Request, now time.Time) (time.Time, *middleware.Error) {
+	date, present, failure := singleParam(r.URL.Query(), "date")
+	if failure != nil {
+		return time.Time{}, failure
+	}
+	if !present {
+		return health.DayOf(now), nil
+	}
+	return parseDay(date)
+}
+
 // singleParam returns the value of name. It fails when name repeats.
 func singleParam(query url.Values, name string) (string, bool, *middleware.Error) {
 	if !query.Has(name) {

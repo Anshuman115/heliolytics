@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/steps"
 	"github.com/Anshuman115/heliolytics/internal/store"
@@ -32,7 +31,7 @@ type stepsDayResponse struct {
 }
 
 func (h *stepsHandler) get(w http.ResponseWriter, r *http.Request) {
-	day, failure := h.dayParam(r)
+	day, failure := optionalDay(r, h.now())
 	if failure != nil {
 		middleware.WriteError(w, failure)
 		return
@@ -59,18 +58,6 @@ func (h *stepsHandler) get(w http.ResponseWriter, r *http.Request) {
 	}
 	computed := steps.Compute(day, samples, goal, now)
 	writeJSON(w, http.StatusOK, stepsResponseOf(computed))
-}
-
-// dayParam reads the optional single date, once, defaulting to today IST.
-func (h *stepsHandler) dayParam(r *http.Request) (time.Time, *middleware.Error) {
-	date, present, failure := singleParam(r.URL.Query(), "date")
-	if failure != nil {
-		return time.Time{}, failure
-	}
-	if !present {
-		return health.DayOf(h.now()), nil
-	}
-	return parseDay(date)
 }
 
 func stepsResponseOf(day steps.Day) stepsDayResponse {
