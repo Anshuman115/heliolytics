@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -219,6 +220,70 @@ func TestGuardPreAuthRateLimit(t *testing.T) {
 	}
 	if nonces.count() != 0 {
 		t.Fatal("a rate-limited request consumed a nonce")
+	}
+}
+
+func TestGuardPerKeyRateLimit(t *testing.T) {
+	keys := testKeySet()
+	nonces := newNonceRecorder()
+	cfg := testGuard(keys, nonces)
+	fixed := time.Unix(1760000000, 0)
+	cfg.KeyLimit = NewLimiter(2, 4, func() time.Time { return fixed })
+	guard := NewGuard(cfg)
+	handler := guard.Protect(64<<10, nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	for i := range 2 {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, signedRequest(t, keys, "phone", http.MethodPost, "/api/ingest", "multipart/form-data; boundary=x", []byte("{}")))
+		if recorder.Code != http.StatusNoContent {
+			t.Fatalf("request %d status = %d", i, recorder.Code)
+		}
+	}
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, signedRequest(t, keys, "phone", http.MethodPost, "/api/ingest", "multipart/form-data; boundary=x", []byte("{}")))
+	if recorder.Code != http.StatusTooManyRequests {
+		t.Fatalf("status = %d, want 429", recorder.Code)
+	}
+	retry, err := strconv.Atoi(recorder.Header().Get("Retry-After"))
+	if err != nil || retry < 1 {
+		t.Fatalf("Retry-After = %q, want an integer >= 1", recorder.Header().Get("Retry-After"))
+	}
+	if code := recordedCode(t, recorder); code != CodeRateLimited {
+		t.Fatalf("code = %q", code)
+	}
+	if nonces.count() != 2 {
+		t.Fatalf("nonce calls = %d, want 2", nonces.count())
+	}
+}
+
+func TestGuardRejectsWrongKey(t *testing.T) {
+	var phone, web [32]byte
+	for i := range phone {
+		phone[i] = byte(0x90 + i)
+		web[i] = byte(0x30 + i)
+	}
+	wrong := auth.NewKeySet(phone, web)
+	nonces := newNonceRecorder()
+	guard := NewGuard(testGuard(testKeySet(), nonces))
+	handler := guard.Protect(64<<10, nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("handler ran for a request signed with the wrong key")
+	}))
+
+	req := signedRequest(t, wrong, "phone", http.MethodPost, "/api/ingest", "multipart/form-data; boundary=x", []byte("{}"))
+	req.Body = io.NopCloser(unreadBody{t: t})
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", recorder.Code)
+	}
+	if code := recordedCode(t, recorder); code != CodeUnauthorized {
+		t.Fatalf("code = %q", code)
+	}
+	if nonces.count() != 0 {
+		t.Fatal("a wrong-key request consumed a nonce")
 	}
 }
 
