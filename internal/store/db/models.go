@@ -316,6 +316,34 @@ type SleepObservation struct {
 	SessionID       string             `json:"session_id"`
 }
 
+type SleepOxygenEvent struct {
+	BelongTime pgtype.Timestamptz `json:"belong_time"`
+	Slot       int16              `json:"slot"`
+	OdTime     int64              `json:"od_time"`
+	OdValue    int64              `json:"od_value"`
+	OdDuration int64              `json:"od_duration"`
+	SessionID  string             `json:"session_id"`
+	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
+	DayKey     pgtype.Date        `json:"day_key"`
+	FlagKey    string             `json:"flag_key"`
+}
+
+type SleepOxygenNight struct {
+	BelongTime  pgtype.Timestamptz `json:"belong_time"`
+	ValidTime   int64              `json:"valid_time"`
+	OdiRefined  int64              `json:"odi_refined"`
+	OdiScore    int16              `json:"odi_score"`
+	OdiDispCode int16              `json:"odi_disp_code"`
+	Version     int16              `json:"version"`
+	EventCount  int16              `json:"event_count"`
+	SessionID   string             `json:"session_id"`
+	ObservedAt  pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange  bool               `json:"out_of_range"`
+	DayKey      pgtype.Date        `json:"day_key"`
+	FlagKey     string             `json:"flag_key"`
+}
+
 type SleepSession struct {
 	StartedAt       pgtype.Timestamptz `json:"started_at"`
 	EndedAt         pgtype.Timestamptz `json:"ended_at"`

@@ -17,6 +17,8 @@ UNION ALL SELECT EXISTS (SELECT 1 FROM activity_minutes) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM temperature_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM hrv_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM sdnn_samples) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM sleep_oxygen_nights) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM sleep_oxygen_events) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM stress_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM resp_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM spo2_samples) AS present

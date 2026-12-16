@@ -65,18 +65,28 @@ func (h *metricsHandler) sleep(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, sleepResponse{Days: out})
 }
 
-func groupSleepDay(dayKey string, metrics []store.SleepMetric) sleepDay {
-	naps := make([]store.SleepMetric, 0, len(metrics))
+func mainSleepMetric(metrics []store.SleepMetric) *store.SleepMetric {
 	var main *store.SleepMetric
 	for i := range metrics {
 		metric := metrics[i]
 		if metric.Row.IsNap {
-			naps = append(naps, metric)
 			continue
 		}
 		if main == nil || metric.Row.TotalMins > main.Row.TotalMins ||
 			(metric.Row.TotalMins == main.Row.TotalMins && metric.Row.StartedAt.Before(main.Row.StartedAt)) {
 			main = &metric
+		}
+	}
+	return main
+}
+
+func groupSleepDay(dayKey string, metrics []store.SleepMetric) sleepDay {
+	naps := make([]store.SleepMetric, 0, len(metrics))
+	main := mainSleepMetric(metrics)
+	for i := range metrics {
+		metric := metrics[i]
+		if metric.Row.IsNap {
+			naps = append(naps, metric)
 		}
 	}
 

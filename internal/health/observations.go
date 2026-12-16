@@ -22,6 +22,7 @@ const (
 	TypeRecoveryHR     = "0x46"
 	TypeSleep          = "0x48"
 	TypeHRV            = "0x49"
+	TypeBreathing      = "0x4A"
 	TypeSDNN           = "0x4E"
 	TypeHRBlocks       = "0x57"
 	TypeDailyRestingHR = "0x3A"
@@ -44,7 +45,7 @@ var (
 		TypeSpO2Sleep, TypeTemperature, TypeRespiration, TypeRecoveryHR, TypeSleep, TypeHRV,
 		TypeHRBlocks, TypeProbe, TypePAIChannel, TypeStressSpot,
 		TypeHRManual, TypeHRFlatOlder, TypeHRFlat,
-		TypeDailyRestingHR, TypeDailyMaxHR, TypeSDNN,
+		TypeDailyRestingHR, TypeDailyMaxHR, TypeSDNN, TypeBreathing,
 	}
 	MeasuredTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
@@ -55,7 +56,7 @@ var (
 	KnownRawKeys = []string{
 		"0x07", "0x08", "0x0B", "0x11", "0x1E", "0x2C", "0x30",
 		"0x39", "0x3F", "0x40", "0x42",
-		"0x3B", "0x4A", "0x27", "0x58",
+		"0x3B", "0x27", "0x58",
 		"ch0049_08", "ch0049_0c", "ch0049_06",
 	}
 )
@@ -146,6 +147,29 @@ type SDNNSample struct {
 	TZQuarterHours int8
 	SDNNCentiMS    int64
 	OutOfRange     bool
+}
+
+// SleepOxygenNight is one 0x4A header. Units for the oxygen fields are not
+// established, so values stay as sent.
+type SleepOxygenNight struct {
+	BelongTime  time.Time
+	ValidTime   uint32
+	ODIRefined  uint32
+	ODIScore    uint8
+	ODIDispCode uint8
+	Version     uint8
+	EventCount  uint8
+	OutOfRange  bool
+}
+
+// SleepOxygenEvent is one of the 240 fixed 0x4A event slots.
+type SleepOxygenEvent struct {
+	BelongTime time.Time
+	Slot       uint8
+	ODTime     uint32
+	ODValue    int32
+	ODDuration int32
+	OutOfRange bool
 }
 
 type StressSample struct {
@@ -255,21 +279,23 @@ type DailyHRSample struct {
 
 // Observations are the canonical candidates decoded from one upload.
 type Observations struct {
-	HeartRate       []HeartRateSample
-	Steps           []StepSample
-	ActivityMinutes []ActivityMinute
-	Temperature     []TemperatureSample
-	HRV             []HRVSample
-	SDNN            []SDNNSample
-	Stress          []StressSample
-	Resp            []RespSample
-	SpO2            []SpO2Sample
-	Sleep           []SleepRow
-	Workouts        []ActivityRow
-	PAI             []PAIScore
-	RecoveryHR      []RecoveryHRBlock
-	DailyRestingHR  []DailyHRSample
-	DailyMaxHR      []DailyHRSample
+	HeartRate         []HeartRateSample
+	Steps             []StepSample
+	ActivityMinutes   []ActivityMinute
+	Temperature       []TemperatureSample
+	HRV               []HRVSample
+	SDNN              []SDNNSample
+	SleepOxygenNights []SleepOxygenNight
+	SleepOxygenEvents []SleepOxygenEvent
+	Stress            []StressSample
+	Resp              []RespSample
+	SpO2              []SpO2Sample
+	Sleep             []SleepRow
+	Workouts          []ActivityRow
+	PAI               []PAIScore
+	RecoveryHR        []RecoveryHRBlock
+	DailyRestingHR    []DailyHRSample
+	DailyMaxHR        []DailyHRSample
 
 	PAIRecords []PAIRecord
 }

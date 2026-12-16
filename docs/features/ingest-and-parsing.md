@@ -68,6 +68,7 @@ Auto activity detection grows its context around every changed interval and ever
 | `0x46` | Continuous heart rate | `continuous_hr.go` |
 | `0x48` | Main sleep and naps | `sleep.go`, `sleep_nap.go` |
 | `0x49` | HRV records | `series.go` |
+| `0x4A` | Sleep oxygen night and 240 event slots | `breathing.go` |
 | `0x4E` | SDNN records | `sdnn.go` |
 | `0x57` | Per-second heart rate blocks | `hr_blocks.go` |
 | `0x3A`, `0x3D` | Strap daily resting and maximum heart rate | `daily_hr.go` |
@@ -78,6 +79,8 @@ Each `0x3A` or `0x3D` catalog page contains whole six-byte records. The signed t
 
 Each `0x4E` page contains whole nine-byte records: a u32 UTC epoch, a signed quarter-hour timezone byte and a u32 SDNN value in 0.01 ms. The timezone is stored without shifting the timestamp. Eligible SDNN is 100 to 40,000 raw (1 to 400 ms); other values and records outside the time window stay in `sdnn_samples` with `out_of_range`. A fragment rejects the type. Like daily HR, `0x4E` uses transfer cursors, not measured coverage, and never changes readiness or `hrv_rmssd_ms`.
 
+Each `0x4A` page contains whole 2,896-byte records: a 16-byte header (`belongTime`, `validTime`, `odiRefined`, `odiScore`, `odiDispCode`, `version`, `eventCount`) and 240 twelve-byte slots (`odTime`, `odValue`, `odDuration`). All 240 slots are stored whatever `eventCount` says; oxygen units are not established, so values stay as sent. Records outside the S1 window are stored in `sleep_oxygen_nights` and `sleep_oxygen_events` with `out_of_range` on `belong_time`. A page length that is not a multiple of 2,896 rejects the type. Like daily HR, `0x4A` uses transfer cursors, not measured coverage.
+
 Flat heart-rate records contain a UTC epoch timestamp and a BPM byte. The `0x02` record also contains a signed timezone byte before BPM; it is stored in quarter-hours without shifting the timestamp. Each page must contain only complete records. A fragment rejects the type without erasing raw bytes or successful siblings. These types use confirmed transfer cursors, not measured coverage. `0x4C` uses the documented five-byte layout; it has not been re-verified on hardware.
 
 A `0x01` step byte of `0xff` means that the strap recorded nothing. A zero is a measured zero and stays a row. `0x57` decodes blocks within each catalog page (`start ts u32`, `count u16`, `count` bpm bytes, no timezone; zero-count blocks emit no rows, and blocks cannot span pages). Trailing `0xff` slots inside each counted `0x57` block are trimmed as padding (`dropped`), whereas interior `0xff` bytes stay flagged. `0x57` records only transfer cursors (`transfer_cursors`), never writes a `coverage` watermark, and never changes legacy daily metrics or `0x01` HR routes. `0x06` only adds detail to the `0x05` workouts in the same upload. Alone, it produces no workout. `0x26` always returns the status `raw_only`, with a warning for its placeholder or unvalidated records. It writes no SpO2 row and never advances SpO2 coverage. Only `0x25` rows are measured SpO2.
@@ -87,7 +90,7 @@ A summary-only workout can displace a detailed winner. A `0x05` upload therefore
 A known key without a parser is stored in `raw_blobs`, is never deleted, and gets the status `raw_only`. It writes no canonical row, so its `dataThrough` is null. It gets no warning. The known keys are listed in `health.KnownRawKeys`:
 
 - Types whose layout is not established: `0x07`, `0x2C`, `0x30`, `0x3F`, `0x40`, `0x08`, `0x0B`, `0x11`, `0x1E`.
-- Types whose decoding lands in later work: `0x39`, `0x42`, `0x3B`, `0x4A`, `0x27`, `0x58`.
+- Types whose decoding lands in later work: `0x39`, `0x42`, `0x3B`, `0x27`, `0x58`.
 - Channel jobs: `ch0049_08`, `ch0049_0c` and `ch0049_06` (readiness) are raw only. `ch0022_0c` (PAI channel) is parsed with the `0x0D` record decoder.
 
 `probe_raw.bin` is a UTF-8 JSON array in receipt order. Entries carry `kind`, an RFC3339 `receivedAt`, lowercase `hex` bytes and an optional integer `endpoint`. Empty replies and unknown kinds keep their positions. A malformed entry rejects only the probe part, not the other recordings. The original array remains in `raw_blobs`; no probe reading changes measured coverage.

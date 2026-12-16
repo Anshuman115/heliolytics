@@ -233,6 +233,16 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 		adapt(&out, health.TypeSDNN, func(raw []byte) ([]health.SDNNSample, TypeResult, error) {
 			return parseSDNN(raw, catalog, window)
 		}, assign(&obs.SDNN)),
+		{health.TypeBreathing, func(raw []byte) error {
+			nights, events, result, err := parseBreathing(raw, catalog, window)
+			if err != nil {
+				return err
+			}
+			obs.SleepOxygenNights = nights
+			obs.SleepOxygenEvents = events
+			out.Types[health.TypeBreathing] = result
+			return nil
+		}},
 		adapt(&out, health.TypeHRBlocks, func(raw []byte) ([]health.HeartRateSample, TypeResult, error) {
 			return parseHRBlocks(raw, catalog, window)
 		}, appendTo(&obs.HeartRate)),

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -408,6 +409,140 @@ var sdnnTable = sampleTable[health.SDNNSample, sdnnValue]{
 			p.OutOfRange = append(p.OutOfRange, r.OutOfRange)
 		}
 		return q.UpsertSdnnSamples(ctx, p)
+	},
+}
+
+type breathingNightValue struct {
+	validTime   int64
+	odiRefined  int64
+	odiScore    int64
+	odiDispCode int64
+	version     int64
+	eventCount  int64
+	outOfRange  bool
+}
+
+var sleepOxygenNightTable = sampleTable[health.SleepOxygenNight, breathingNightValue]{
+	name: "sleep_oxygen_nights",
+	normalize: func(r health.SleepOxygenNight) (health.SleepOxygenNight, error) {
+		var err error
+		r.BelongTime, err = sampleInstant(r.BelongTime, "sleep_oxygen_nights")
+		return r, err
+	},
+	key: func(r health.SleepOxygenNight) sampleKey {
+		return keyOfFlag(r.BelongTime, "", r.OutOfRange)
+	},
+	value: func(r health.SleepOxygenNight) breathingNightValue {
+		return breathingNightValue{
+			int64(r.ValidTime), int64(r.ODIRefined), int64(r.ODIScore),
+			int64(r.ODIDispCode), int64(r.Version), int64(r.EventCount), r.OutOfRange,
+		}
+	},
+	touch: func(*mutationBuilder, health.SleepOxygenNight) {},
+	stored: func(ctx context.Context, q *db.Queries, chunk []health.SleepOxygenNight, sessionID string) (map[sampleKey]storedSample[breathingNightValue], error) {
+		rows, err := q.ListSleepOxygenNightsByKeys(ctx, db.ListSleepOxygenNightsByKeysParams{
+			Keys:      instantKeys(chunk, func(r health.SleepOxygenNight) time.Time { return r.BelongTime }),
+			SessionID: sessionID,
+		})
+		return storedBy(rows,
+			func(r db.ListSleepOxygenNightsByKeysRow) sampleKey {
+				return keyOfFlag(r.BelongTime.Time, "", r.OutOfRange)
+			},
+			func(r db.ListSleepOxygenNightsByKeysRow) storedSample[breathingNightValue] {
+				return storedSample[breathingNightValue]{
+					breathingNightValue{
+						r.ValidTime, r.OdiRefined, int64(r.OdiScore), int64(r.OdiDispCode),
+						int64(r.Version), int64(r.EventCount), r.OutOfRange,
+					}, r.ObservedAt.Time, r.SessionID,
+				}
+			}), err
+	},
+	upsert: func(ctx context.Context, q *db.Queries, rows []health.SleepOxygenNight, sessionID string, observedAt time.Time) error {
+		n := len(rows)
+		p := db.UpsertSleepOxygenNightsParams{
+			SessionID:   sessionID,
+			ObservedAt:  tsAt(observedAt),
+			BelongTime:  make([]pgtype.Timestamptz, 0, n),
+			ValidTime:   make([]int64, 0, n),
+			OdiRefined:  make([]int64, 0, n),
+			OdiScore:    make([]int16, 0, n),
+			OdiDispCode: make([]int16, 0, n),
+			Version:     make([]int16, 0, n),
+			EventCount:  make([]int16, 0, n),
+			OutOfRange:  make([]bool, 0, n),
+		}
+		for _, r := range rows {
+			p.BelongTime = append(p.BelongTime, tsAt(r.BelongTime))
+			p.ValidTime = append(p.ValidTime, int64(r.ValidTime))
+			p.OdiRefined = append(p.OdiRefined, int64(r.ODIRefined))
+			p.OdiScore = append(p.OdiScore, int16(r.ODIScore))
+			p.OdiDispCode = append(p.OdiDispCode, int16(r.ODIDispCode))
+			p.Version = append(p.Version, int16(r.Version))
+			p.EventCount = append(p.EventCount, int16(r.EventCount))
+			p.OutOfRange = append(p.OutOfRange, r.OutOfRange)
+		}
+		return q.UpsertSleepOxygenNights(ctx, p)
+	},
+}
+
+type breathingEventValue struct {
+	odTime     int64
+	odValue    int64
+	odDuration int64
+	outOfRange bool
+}
+
+var sleepOxygenEventTable = sampleTable[health.SleepOxygenEvent, breathingEventValue]{
+	name: "sleep_oxygen_events",
+	normalize: func(r health.SleepOxygenEvent) (health.SleepOxygenEvent, error) {
+		var err error
+		r.BelongTime, err = sampleInstant(r.BelongTime, "sleep_oxygen_events")
+		return r, err
+	},
+	key: func(r health.SleepOxygenEvent) sampleKey {
+		return keyOfFlag(r.BelongTime, strconv.Itoa(int(r.Slot)), r.OutOfRange)
+	},
+	value: func(r health.SleepOxygenEvent) breathingEventValue {
+		return breathingEventValue{int64(r.ODTime), int64(r.ODValue), int64(r.ODDuration), r.OutOfRange}
+	},
+	touch: func(*mutationBuilder, health.SleepOxygenEvent) {},
+	stored: func(ctx context.Context, q *db.Queries, chunk []health.SleepOxygenEvent, sessionID string) (map[sampleKey]storedSample[breathingEventValue], error) {
+		rows, err := q.ListSleepOxygenEventsByKeys(ctx, db.ListSleepOxygenEventsByKeysParams{
+			Keys:      instantKeys(chunk, func(r health.SleepOxygenEvent) time.Time { return r.BelongTime }),
+			SessionID: sessionID,
+		})
+		return storedBy(rows,
+			func(r db.ListSleepOxygenEventsByKeysRow) sampleKey {
+				return keyOfFlag(r.BelongTime.Time, strconv.Itoa(int(r.Slot)), r.OutOfRange)
+			},
+			func(r db.ListSleepOxygenEventsByKeysRow) storedSample[breathingEventValue] {
+				return storedSample[breathingEventValue]{
+					breathingEventValue{r.OdTime, r.OdValue, r.OdDuration, r.OutOfRange},
+					r.ObservedAt.Time, r.SessionID,
+				}
+			}), err
+	},
+	upsert: func(ctx context.Context, q *db.Queries, rows []health.SleepOxygenEvent, sessionID string, observedAt time.Time) error {
+		n := len(rows)
+		p := db.UpsertSleepOxygenEventsParams{
+			SessionID:  sessionID,
+			ObservedAt: tsAt(observedAt),
+			BelongTime: make([]pgtype.Timestamptz, 0, n),
+			Slot:       make([]int16, 0, n),
+			OdTime:     make([]int64, 0, n),
+			OdValue:    make([]int64, 0, n),
+			OdDuration: make([]int64, 0, n),
+			OutOfRange: make([]bool, 0, n),
+		}
+		for _, r := range rows {
+			p.BelongTime = append(p.BelongTime, tsAt(r.BelongTime))
+			p.Slot = append(p.Slot, int16(r.Slot))
+			p.OdTime = append(p.OdTime, int64(r.ODTime))
+			p.OdValue = append(p.OdValue, int64(r.ODValue))
+			p.OdDuration = append(p.OdDuration, int64(r.ODDuration))
+			p.OutOfRange = append(p.OutOfRange, r.OutOfRange)
+		}
+		return q.UpsertSleepOxygenEvents(ctx, p)
 	},
 }
 

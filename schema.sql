@@ -225,6 +225,38 @@ CREATE TABLE sdnn_samples (
 );
 CREATE INDEX sdnn_samples_day ON sdnn_samples (day_key, sampled_at DESC) WHERE NOT out_of_range;
 
+CREATE TABLE sleep_oxygen_nights (
+  belong_time     TIMESTAMPTZ NOT NULL,
+  valid_time      BIGINT NOT NULL CHECK (valid_time BETWEEN 0 AND 4294967295),
+  odi_refined     BIGINT NOT NULL CHECK (odi_refined BETWEEN 0 AND 4294967295),
+  odi_score       SMALLINT NOT NULL CHECK (odi_score BETWEEN 0 AND 255),
+  odi_disp_code   SMALLINT NOT NULL CHECK (odi_disp_code BETWEEN 0 AND 255),
+  version         SMALLINT NOT NULL CHECK (version BETWEEN 0 AND 255),
+  event_count     SMALLINT NOT NULL CHECK (event_count BETWEEN 0 AND 255),
+  session_id      TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  observed_at     TIMESTAMPTZ NOT NULL,
+  out_of_range    BOOLEAN NOT NULL DEFAULT false,
+  day_key         DATE GENERATED ALWAYS AS (((belong_time AT TIME ZONE 'Asia/Kolkata') + INTERVAL '2 hours')::date) STORED,
+  flag_key        TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
+  PRIMARY KEY (belong_time, flag_key)
+);
+CREATE INDEX sleep_oxygen_nights_day ON sleep_oxygen_nights (day_key) WHERE NOT out_of_range;
+
+CREATE TABLE sleep_oxygen_events (
+  belong_time    TIMESTAMPTZ NOT NULL,
+  slot           SMALLINT NOT NULL CHECK (slot BETWEEN 0 AND 239),
+  od_time        BIGINT NOT NULL CHECK (od_time BETWEEN 0 AND 4294967295),
+  od_value       BIGINT NOT NULL CHECK (od_value BETWEEN -2147483648 AND 2147483647),
+  od_duration    BIGINT NOT NULL CHECK (od_duration BETWEEN -2147483648 AND 2147483647),
+  session_id     TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  observed_at    TIMESTAMPTZ NOT NULL,
+  out_of_range   BOOLEAN NOT NULL DEFAULT false,
+  day_key        DATE GENERATED ALWAYS AS (((belong_time AT TIME ZONE 'Asia/Kolkata') + INTERVAL '2 hours')::date) STORED,
+  flag_key       TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
+  PRIMARY KEY (belong_time, slot, flag_key)
+);
+CREATE INDEX sleep_oxygen_events_day ON sleep_oxygen_events (day_key) WHERE NOT out_of_range;
+
 CREATE TABLE stress_samples (
   sampled_at    TIMESTAMPTZ NOT NULL,
   source        TEXT NOT NULL CHECK (source IN ('0x12', '0x13')),
@@ -590,6 +622,7 @@ BEGIN
   GRANT SELECT, INSERT, UPDATE ON
     heart_rate_samples, step_samples, activity_minutes, temperature_samples, hrv_samples,
     sdnn_samples, daily_resting_hr, daily_max_hr,
+    sleep_oxygen_nights, sleep_oxygen_events,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
     pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces,
     goals, check_ins, notes, sleep_edits

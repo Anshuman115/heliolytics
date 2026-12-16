@@ -31,6 +31,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `PUT /api/goals` | `phone` only | none | 204 with an empty body |
 | `GET /api/steps` | signed | none | One IST day of hourly steps, goal progress and thirty daily totals |
 | `GET /api/your-normal` | signed | none | Overnight signals against their usual band over the last 30 nights |
+| `GET /api/breathing` | signed | none | One IST night's breathing disturbances, personal band and seven-night series |
 | `GET /api/check-ins` | signed | none | One IST day's check-in answer |
 | `PUT /api/check-ins/{date}` | `phone` only | none | 204 with an empty body |
 | `GET /api/notes` | signed | none | One IST day's note lines by slot |
@@ -86,6 +87,14 @@ The served session is the strap row with its edit applied. `GET /api/sleep/{id}`
 `DELETE /api/sleep/{id}` soft deletes a session and `POST /api/sleep/{id}/restore` clears the delete within seven days. Both are idempotent 204 writes: a repeated delete keeps `deletedAt`, and restoring a session that is not deleted changes nothing. Restoring once `deletedAt + 7 days` has passed gets 409 `restore_expired`. Unknown or deleted ids answer 404 `not_found` on PATCH, and unknown ids answer 404 on DELETE and restore. Deleting removes the session from `GET /api/sleep` and from daily totals; restoring puts it back. Every write reruns the rollup for the session's sleep day in the same transaction.
 
 `GET /api/sleep/deleted` returns `count` and `items` for soft deleted sessions whose `deletedAt + 7 days` is still after now, ordered by `dayKey` descending then served `start` descending. Each item has `id`, `dayKey`, `start`, `end`, `nap`, `score`, `deletedAt` and `restoreUntil`. `start` and `end` are the served bounds, and `score` is null for naps or when absent.
+
+## Breathing
+
+`GET /api/breathing?date=YYYY-MM-DD` serves the requested IST night, today when `date` is absent. A repeated or malformed `date` gets 400 `invalid_date`. Every key is present: `dayKey`, `events`, `perHour`, `band`, `nights7` and `reason`.
+
+An unflagged `0x4A` night joins the requested sleep day when the IST date of `belong_time` plus two hours equals `date`. Exactly one unflagged night gives `events` from its event count, even when the main sleep is missing or trimmed. `perHour` is `events * 60 / asleep minutes`, rounded to one decimal, only with a served main sleep that is not trimmed and has at least 120 asleep minutes; asleep minutes are the served `totalMins`. More than one unflagged night gives null `events` and `perHour` with reason `multiple_nights`.
+
+When `perHour` is null, `reason` is the first match: `no_night` (no unflagged night), `multiple_nights`, `no_main_sleep` (missing or deleted main sleep), `trimmed` (trimmed main sleep) or `short_sleep` (under 120 asleep minutes). It is null when `perHour` has a value. `nights7` lists the seven nights ending on `date`, oldest first, with `perHour` null where missing; the last entry is the requested night. `band` is the 25th and 75th percentile of the prior fourteen nights' `perHour` values (`date - 14` to `date - 1`, nights with a value only), rounded to one decimal, and null with fewer than seven values.
 
 ## Coverage
 

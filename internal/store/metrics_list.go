@@ -52,6 +52,7 @@ type SleepMetric struct {
 	DayKey string
 	ID     string
 	Row    health.SleepRow
+	Edited bool
 }
 
 type ActivityMetric struct {
@@ -171,6 +172,7 @@ func (s *Store) ListSleep(ctx context.Context, from, to string) ([]SleepMetric, 
 			DayKey: view.Row.DayKey.Format(health.DateLayout),
 			ID:     view.ID,
 			Row:    view.Row,
+			Edited: view.Edited,
 		})
 	}
 	return out, nil

@@ -25,6 +25,8 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `temperature_samples` | Celsius with two decimals and the on-wrist flag |
 | `hrv_samples` | RMSSD in milliseconds |
 | `sdnn_samples` | SDNN in raw 0.01 ms (`sdnn_centi_ms`, served 1 to 400 ms) with the signed quarter-hour timezone |
+| `sleep_oxygen_nights` | `0x4A` header fields keyed by `belong_time`, with out-of-range flag and sleep-day key |
+| `sleep_oxygen_events` | All 240 `0x4A` slots per night, keyed by `belong_time` and slot |
 | `stress_samples` | Stress spots (`0x12`) and minute scores (`0x13`), keyed by instant and source; flagged rows are retained separately per session. Only eligible minute scores feed the daily average and coverage. |
 | `resp_samples` | Breaths per minute |
 | `spo2_samples` | `0x25` SpO2 with auto or manual mode |
