@@ -135,11 +135,13 @@ func formatOptional(t *time.Time) *string {
 	return &formatted
 }
 
+func roundOne(v float64) float64 { return math.Round(v*10) / 10 }
+
 func round1(v *float64) *float64 {
 	if v == nil {
 		return nil
 	}
-	rounded := math.Round(*v*10) / 10
+	rounded := roundOne(*v)
 	return &rounded
 }
 

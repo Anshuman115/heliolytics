@@ -68,13 +68,13 @@ func (h *metricsHandler) sleep(w http.ResponseWriter, r *http.Request) {
 func mainSleepMetric(metrics []store.SleepMetric) *store.SleepMetric {
 	var main *store.SleepMetric
 	for i := range metrics {
-		metric := metrics[i]
+		metric := &metrics[i]
 		if metric.Row.IsNap {
 			continue
 		}
 		if main == nil || metric.Row.TotalMins > main.Row.TotalMins ||
 			(metric.Row.TotalMins == main.Row.TotalMins && metric.Row.StartedAt.Before(main.Row.StartedAt)) {
-			main = &metric
+			main = metric
 		}
 	}
 	return main
@@ -82,13 +82,12 @@ func mainSleepMetric(metrics []store.SleepMetric) *store.SleepMetric {
 
 func groupSleepDay(dayKey string, metrics []store.SleepMetric) sleepDay {
 	naps := make([]store.SleepMetric, 0, len(metrics))
-	main := mainSleepMetric(metrics)
-	for i := range metrics {
-		metric := metrics[i]
+	for _, metric := range metrics {
 		if metric.Row.IsNap {
 			naps = append(naps, metric)
 		}
 	}
+	main := mainSleepMetric(metrics)
 
 	out := sleepDay{DayKey: dayKey, Naps: make([]sleepSession, 0, len(naps))}
 	if main != nil {

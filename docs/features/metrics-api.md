@@ -17,6 +17,8 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `DELETE /api/sleep/{id}` | `phone` only | none | 204 with an empty body |
 | `POST /api/sleep/{id}/restore` | `phone` only | none | 204 with an empty body |
 | `GET /api/sleep/deleted` | signed | none | `{count, items}` of soft deleted sessions |
+| `GET /api/sleep/{date}/score` | signed | none | One sleep day's score, band, factor ratings and thresholds |
+| `GET /api/nights/{date}/vitals` | signed | none | One sleep day's night heart rate, HRV and breathing series |
 | `GET /api/activities` | signed | 366 days | `activities`: workouts and auto activities |
 | `GET /api/week-summary` | signed | none | Seven days from a Monday `weekStart`, last week's totals and the busiest day |
 | `GET /api/metrics/hr` | signed | 31 days | `days`: compact heart rate blocks; single-day reads add `latest`, `minuteSummary`, `secondBySecond`, `spotReadings` |
@@ -95,6 +97,12 @@ The served session is the strap row with its edit applied. `GET /api/sleep/{id}`
 An unflagged `0x4A` night joins the requested sleep day when the IST date of `belong_time` plus two hours equals `date`. Exactly one unflagged night gives `events` from its event count, even when the main sleep is missing or trimmed. `perHour` is `events * 60 / asleep minutes`, rounded to one decimal, only with a served main sleep that is not trimmed and has at least 120 asleep minutes; asleep minutes are the served `totalMins`. More than one unflagged night gives null `events` and `perHour` with reason `multiple_nights`.
 
 When `perHour` is null, `reason` is the first match: `no_night` (no unflagged night), `multiple_nights`, `no_main_sleep` (missing or deleted main sleep), `trimmed` (trimmed main sleep) or `short_sleep` (under 120 asleep minutes). It is null when `perHour` has a value. `nights7` lists the seven nights ending on `date`, oldest first, with `perHour` null where missing; the last entry is the requested night. `band` is the 25th and 75th percentile of the prior fourteen nights' `perHour` values (`date - 14` to `date - 1`, nights with a value only), rounded to one decimal, and null with fewer than seven values.
+
+## Sleep score and night vitals
+
+`GET /api/sleep/{date}/score` answers the main sleep of sleep day `date`, after edits. `dayKey` is `date`. `score` is the strap score of that session, null when trimmed or absent; `band` is the readiness band (`good` at 67 or more, `fair` at 34 to 66, `low` at 33 or less), null without a score. `factors` always holds `asleep` and `awakeAfterOnset`, each with `key`, `label`, `value`, `unit` (`min`), `rating` and `need` when one applies. `asleep` has the session's asleep minutes and the target from goals `sleepMin`, else the profile sleep need; its rating is `onTrack` at 90% or more, `holdingBackALittle` at 75% to 89% and `holdingBack` below 75%. `awakeAfterOnset` has the wake minutes after the first asleep stage (light, deep or REM); its rating is `helping` under 20 minutes, `onTrack` up to 30, `holdingBackALittle` up to 45 and `holdingBack` above 45. A factor without the input to rate has a null `rating`. `thresholds` carries the fixed bounds `onTrackPct` 90, `holdingBackPct` 75 and `awake {helpingMaxMin 20, onTrackMaxMin 30, holdingBackMaxMin 45}`. A bad date gets 400 `invalid_date`.
+
+`GET /api/nights/{date}/vitals` answers the same main sleep. `sleepStart` and `sleepEnd` are the served session bounds in UTC. `hrMin`, `hrMinAt` and `hrAvgAsleep` come from minute heart rate from source `0x01` inside asleep stages only, with the earliest minute on a tie. `hrv` is the mean RMSSD of the night's HRV samples. `hrSeries` and `breathSeries` are five-minute UTC bucket means inside asleep stages with no interpolation. A night with no asleep heart rate returns null heart-rate fields and both series as empty arrays. A deleted or absent sleep day returns `dayKey` with every other field null and both series empty. A bad date gets 400 `invalid_date`.
 
 ## Coverage
 

@@ -85,21 +85,20 @@ func profileResponseOf(p store.Profile, today time.Time) profileResponse {
 		formatted := p.BirthDate.Format(health.DateLayout)
 		birthDate = &formatted
 	}
-	var rangeMin, rangeMax, needMin *int
-	var needSource *string
+	var rangeMin, rangeMax *int
 	if p.BirthDate != nil {
 		if age := health.CompletedAge(today, *p.BirthDate); age >= 0 {
-			lo, hi, mid := sleepGuideline(age)
+			lo, hi, _ := sleepGuideline(age)
 			rangeMin, rangeMax = &lo, &hi
-			needMin = &mid
-			src := "age"
-			needSource = &src
 		}
 	}
+	needMin := profileSleepNeed(p, today)
+	var needSource *string
 	if p.SleepNeedMin != nil {
-		v := *p.SleepNeedMin
-		needMin = &v
 		src := "profile"
+		needSource = &src
+	} else if needMin != nil {
+		src := "age"
 		needSource = &src
 	}
 	return profileResponse{
@@ -135,6 +134,21 @@ func hrZonesResponseOf(p store.Profile, today time.Time) hrZonesResponse {
 		}
 	}
 	return hrZonesResponse{}
+}
+
+// profileSleepNeed is the explicit sleep need, else the age guideline midpoint.
+func profileSleepNeed(p store.Profile, today time.Time) *int {
+	if p.SleepNeedMin != nil {
+		v := *p.SleepNeedMin
+		return &v
+	}
+	if p.BirthDate != nil {
+		if age := health.CompletedAge(today, *p.BirthDate); age >= 0 {
+			_, _, mid := sleepGuideline(age)
+			return &mid
+		}
+	}
+	return nil
 }
 
 func sleepGuideline(age int) (min, max, mid int) {
