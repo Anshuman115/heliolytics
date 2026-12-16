@@ -244,6 +244,10 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/api/metrics/temperature": {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.temperature)}},
 		"/api/metrics/series":      {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.series)}},
 		"/api/metrics/coverage":    {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.coverage)}},
+		"/api/metrics/{metricId}/trend": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.yearTrend)},
+		},
+		"/api/compare": {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.compare)}},
 
 		"/api/profile": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(profile.get)},

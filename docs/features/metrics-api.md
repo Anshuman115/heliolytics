@@ -42,6 +42,8 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/morning-summary` | signed | none | One night ending on `date` against its plan |
 | `GET /api/wear-segments` | signed | 31 days | One IST day, or `days` oldest first, of wear segments |
 | `GET /api/regularity` | signed | none | Sleep regularity index, seven nights, usual times and thirty-night strip |
+| `GET /api/metrics/{metricId}/trend` | signed | none | Weekly averages and readiness week counts over the last 12 months |
+| `GET /api/compare` | signed | none | Two metrics over a period, with per-day state, shared-day count and moved-together count |
 | `POST /api/ingest` | `phone` only | none | The per-type ingest result |
 
 An unknown path gets 404 `not_found`. A known path with another method, including `HEAD`, gets 405 `method_not_allowed`. The `Allow` header lists the accepted methods.
@@ -204,6 +206,24 @@ Each day has `dayKey`, `wornMin`, `partial`, `thresholdMin` (600) and `segments`
 
 Each IST minute of a completed day is asleep inside a served main sleep interval, awake when worn outside sleep, and unknown otherwise. The index and nightly scores compare asleep and awake minutes at the same IST minute 24 hours apart on consecutive days; unknown minutes are skipped. A nightly score uses the pair ending that night and is null without comparable minutes. A score is round half up of `max(0, 200 * matches / compared - 100)`. The band thresholds are regular at 70 or more, fair at 50 to 69, and irregular below 50; the route does not send a band field.
 
+## Year trend
+
+`GET /api/metrics/{metricId}/trend?range=year` serves exactly 52 Monday weeks ending with the week containing today IST. `range` must be `year`; a missing or other value gets 400 `invalid_range`. The metric must be `hrv`, `sleepScore`, `restingHr`, `stressAvg`, `steps`, `regularity`, `readiness`, `energy`, `vo2max` or `recoveryTime`; an unknown id gets 400 `invalid_metric`. Every key is present: `metricId`, `range`, `from` (the Monday of the oldest of the 52 weeks, 51 weeks before the current week's Monday), `to` (today), `label` (`Last 12 months`), `points` and `counts`.
+
+Daily values come from `daily_metrics`: `hrv` is `hrv_rmssd_ms`, `sleepScore` is `sleep_score`, `restingHr` is `resting_hr`, `stressAvg` is `stress_avg`, `steps` is `steps` and `readiness` is `readiness`. `regularity` is the nightly regularity score for that day, the same score `/api/regularity` reports. `energy`, `vo2max` and `recoveryTime` have no values and return null points.
+
+`points` has exactly 52 entries, one for each Monday week from the week containing `to` back to `from`, newest first. The newest week is partial: it covers its days up to `to`. Each point is `{weekStart, avg, daysWithData}`: `avg` is the rounded mean of the daily values in that week, and null for an empty week; `daysWithData` counts the days in the week with a value, 0 for an empty week.
+
+`counts` is `{good, fair, low}`: the number of the same 52 weeks with at least one readiness value, banded by the rounded mean readiness with `readiness.Band` (`good` 67 or more, `fair` 34 to 66, `low` 33 or less).
+
+## Compare
+
+`GET /api/compare?metrics=A,B&range=day|week|month|6m|year` compares two distinct allowlisted metric ids in the order given. The range covers 1, 7, 30, 180 or 365 IST days ending today; `from` is `to - (days - 1)`. A missing, repeated or unknown `range` gets 400 `invalid_range`; a missing, repeated, malformed or wrong-length metrics list, the same id twice or an unknown id gets 400 `invalid_metric`. The reply echoes `range` and `metrics` in request order and has `sharedDays`, `movedTogetherDays`, `link` and `series`.
+
+`series` is oldest first, one entry for each day in the range where at least one metric has a value. Each entry has `dayKey`, `a`, `b` and `state`: `a` and `b` are the rounded daily values of the first and second metric, null when that metric has no reading on the day. A metric's band on day D is the 25th and 75th percentile of its values over the 30 days `D-30` to `D-1`, present only with at least 14 values. A value above its band's high is above, below its low is below, otherwise inside. `state` is `together` when both values are outside their bands on the same side, `apart` when they are outside on opposite sides, `mixed` when either value is inside its band, and null when either value or band is missing.
+
+`sharedDays` counts days with both values and both bands, and `movedTogetherDays` counts days with state `together`. `link` is always null.
+
 ## Writes
 
 `PUT /api/profile` accepts a non-empty JSON object containing any subset of the 13 writable profile fields and preserves omitted fields. Explicit null clears `name`, `birthDate`, `sex`, `heightCm`, `weightKg`, `activityLevel`, `sleepNeedMin` and `maxHr`. `units`, `timeFormat`, `weekStart`, `onBetaBlockers` and `pregnant` must not be null. The rules are:
@@ -251,5 +271,6 @@ Then the handler runs.
 - `internal/api/ingest.go` and `internal/api/profile.go`: the write bodies.
 - `internal/store/metrics_list.go`: stored rows to models.
 - `internal/api/week_summary.go` and `internal/health/intensity.go`: the week summary and minute intensity.
+- `internal/api/trends_compare.go`: the year trend and compare routes; `internal/api/regularity.go` shares the nightly regularity score.
 
 See [the request walkthrough](go-request-walkthrough.md) for a step-by-step example.

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -51,68 +52,14 @@ func (h *metricsHandler) regularity(w http.ResponseWriter, r *http.Request) {
 	}
 	today := health.DayOf(h.now())
 	seriesStart := day.AddDate(0, 0, -(regularitySeriesNights - 1))
-	stateStart := seriesStart.AddDate(0, 0, -1)
-	sleepFrom := stateStart.AddDate(0, 0, -1)
-	sleepTo := day.AddDate(0, 0, 1)
-
-	sleeps, err := h.st.ListSleep(r.Context(), formatDay(sleepFrom), formatDay(sleepTo))
+	scores, err := h.regularityScores(r.Context(), seriesStart, day, today)
 	if err != nil {
 		writeStoreFailure(w, "regularity", err, "")
 		return
 	}
-	wearMinutes, err := h.st.ListWearMinutes(r.Context(), stateStart, day.AddDate(0, 0, 1))
-	if err != nil {
-		writeStoreFailure(w, "regularity", err, "")
-		return
-	}
-
-	mainByDay := make(map[string]health.SleepRow)
-	for key, main := range mainSleepByDay(sleeps) {
-		if health.DayOf(main.Row.DayKey).Before(today) {
-			mainByDay[key] = main.Row
-		}
-	}
-
-	states := make(map[string][]health.RegularityState, regularitySeriesNights+1)
-	for d := stateStart; !d.After(day); d = d.AddDate(0, 0, 1) {
-		if !d.Before(today) {
-			continue
-		}
-		states[formatDay(d)] = make([]health.RegularityState, health.MinutesPerDay)
-	}
-	for _, minute := range wearMinutes {
-		if wear.MinuteState(minute) != wear.StateWorn {
-			continue
-		}
-		d := health.DayOf(minute.At)
-		if !d.Before(today) {
-			continue
-		}
-		arr, ok := states[formatDay(d)]
-		if !ok {
-			continue
-		}
-		pos := int(minute.At.In(health.IST).Sub(d) / time.Minute)
-		if pos >= 0 && pos < len(arr) {
-			arr[pos] = health.RegularityAwake
-		}
-	}
-	for _, row := range mainByDay {
-		markRegularityAsleep(states, row.StartedAt, row.EndedAt)
-	}
-
-	nightly := make(map[string]*int, regularitySeriesNights)
-	for d := seriesStart; !d.After(day); d = d.AddDate(0, 0, 1) {
-		if !d.Before(today) {
-			continue
-		}
-		previous := states[formatDay(d.AddDate(0, 0, -1))]
-		current := states[formatDay(d)]
-		if previous == nil || current == nil {
-			continue
-		}
-		nightly[formatDay(d)] = health.RegularityPairScore(previous, current)
-	}
+	nightly := scores.nightly
+	states := scores.states
+	mainByDay := scores.mainByDay
 
 	windowStart := day.AddDate(0, 0, -(regularityWindowNights - 1))
 	nights := make([]regularityNight, 0, regularityWindowNights)
@@ -166,6 +113,78 @@ func (h *metricsHandler) regularity(w http.ResponseWriter, r *http.Request) {
 		DayKey: formatDay(day), Index: index, NightsUsed: nightsUsed,
 		MinNights: health.RegularityMinNights, Usual: usual, Nights: nights, Series30: series,
 	})
+}
+
+type regularityScores struct {
+	states    map[string][]health.RegularityState
+	nightly   map[string]*int
+	mainByDay map[string]health.SleepRow
+}
+
+// regularityScores builds each completed day's minute states and nightly
+// regularity scores for from..to inclusive.
+func (h *metricsHandler) regularityScores(ctx context.Context, from, to, today time.Time) (regularityScores, error) {
+	stateStart := from.AddDate(0, 0, -1)
+	sleepFrom := stateStart.AddDate(0, 0, -1)
+	sleepTo := to.AddDate(0, 0, 1)
+
+	sleeps, err := h.st.ListSleep(ctx, formatDay(sleepFrom), formatDay(sleepTo))
+	if err != nil {
+		return regularityScores{}, err
+	}
+	wearMinutes, err := h.st.ListWearMinutes(ctx, stateStart, to.AddDate(0, 0, 1))
+	if err != nil {
+		return regularityScores{}, err
+	}
+
+	mainByDay := make(map[string]health.SleepRow)
+	for key, main := range mainSleepByDay(sleeps) {
+		if health.DayOf(main.Row.DayKey).Before(today) {
+			mainByDay[key] = main.Row
+		}
+	}
+
+	states := make(map[string][]health.RegularityState, daysInclusive(stateStart, to))
+	for d := stateStart; !d.After(to); d = d.AddDate(0, 0, 1) {
+		if !d.Before(today) {
+			continue
+		}
+		states[formatDay(d)] = make([]health.RegularityState, health.MinutesPerDay)
+	}
+	for _, minute := range wearMinutes {
+		if wear.MinuteState(minute) != wear.StateWorn {
+			continue
+		}
+		d := health.DayOf(minute.At)
+		if !d.Before(today) {
+			continue
+		}
+		arr, ok := states[formatDay(d)]
+		if !ok {
+			continue
+		}
+		pos := int(minute.At.In(health.IST).Sub(d) / time.Minute)
+		if pos >= 0 && pos < len(arr) {
+			arr[pos] = health.RegularityAwake
+		}
+	}
+	for _, row := range mainByDay {
+		markRegularityAsleep(states, row.StartedAt, row.EndedAt)
+	}
+
+	nightly := make(map[string]*int, daysInclusive(from, to))
+	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
+		if !d.Before(today) {
+			continue
+		}
+		previous := states[formatDay(d.AddDate(0, 0, -1))]
+		current := states[formatDay(d)]
+		if previous == nil || current == nil {
+			continue
+		}
+		nightly[formatDay(d)] = health.RegularityPairScore(previous, current)
+	}
+	return regularityScores{states: states, nightly: nightly, mainByDay: mainByDay}, nil
 }
 
 func markRegularityAsleep(states map[string][]health.RegularityState, start, end time.Time) {
