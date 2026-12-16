@@ -24,6 +24,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/goals` | signed | none | Saved targets, `limits` and `suggested` |
 | `PUT /api/goals` | `phone` only | none | 204 with an empty body |
 | `GET /api/steps` | signed | none | One IST day of hourly steps, goal progress and thirty daily totals |
+| `GET /api/your-normal` | signed | none | Overnight signals against their usual band over the last 30 nights |
 | `GET /api/wear-segments` | signed | 31 days | One IST day, or `days` oldest first, of wear segments |
 | `POST /api/ingest` | `phone` only | none | The per-type ingest result |
 
@@ -99,6 +100,14 @@ A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A 
 - `asOfAt` is the latest eligible minute of the day, or null with no samples.
 
 A zero-step minute is a recorded observation: it sets `asOfAt` and makes the day appear in `totals30`, but it adds nothing to goal progress. Late data moves `asOfAt` only when it is newer.
+
+## Your normal
+
+`GET /api/your-normal?date=YYYY-MM-DD` serves the requested IST day, today when `date` is absent, and compares four overnight signals with the user's own recent band. A repeated or malformed `date` gets 400 `invalid_date`. `dayKey`, `baseline {nights, of}` and `signals` are always present. `of` is the 14 eligible nights a band needs, and `nights` is the number of nights with a main sleep in the 30-night reference window before `date`.
+
+The reference window is the 30 nights before `date`; the target night never enters it, and later nights do not change it. `low` and `high` are the 25th and 75th percentiles with linear interpolation at p × (n − 1), present only with at least 14 eligible nights. `previousLow` and `previousHigh` use the 30 nights before that window. `nightsCounted` is the nights in the reference window with a value, and `partialNights` is the nights with a main sleep but no value for that signal. A signal absent from today, the reference window and the previous window is omitted.
+
+The four signals, in order, are `hrv` (`HRV`, `hrv_rmssd_ms`), `rhr` (`Resting HR`, `resting_hr`), `breath` (`Breath`, `resp_rate`) and `temp` (`Skin temperature`, `skin_temp_dev_c`). With no stored data, `baseline.nights` is 0 and `signals` is `[]`.
 
 ## Wear segments
 

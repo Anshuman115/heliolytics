@@ -174,6 +174,25 @@ func (s *Store) ListSleep(ctx context.Context, from, to string) ([]SleepMetric, 
 	return out, nil
 }
 
+func (s *Store) ListMainSleepDays(ctx context.Context, from, to string) ([]string, error) {
+	fromDay, toDay, err := dayBounds(from, to)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.q.ListMainSleepDays(ctx, db.ListMainSleepDaysParams{
+		FromDay: pgDate(fromDay),
+		ToDay:   pgDate(toDay),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, dayKeyOf(r))
+	}
+	return out, nil
+}
+
 func (s *Store) ListActivities(ctx context.Context, from, to string) ([]ActivityMetric, error) {
 	fromDay, toDay, err := dayBounds(from, to)
 	if err != nil {

@@ -209,6 +209,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	profile := &profileHandler{st: st, update: profileFn, now: now}
 	goals := &goalsHandler{st: st, now: now}
 	stepsDay := &stepsHandler{st: st, now: now}
+	yourNormal := &yourNormalHandler{st: st, now: now}
 	version := &versionHandler{commit: optionalString(cfg.Commit), builtAt: optionalString(cfg.BuiltAt)}
 
 	routes := map[string]map[string]routeEntry{
@@ -238,6 +239,9 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		},
 		"/api/steps": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(stepsDay.get)},
+		},
+		"/api/your-normal": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(yourNormal.get)},
 		},
 		"/api/wear-segments": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.wearSegments)},

@@ -20,6 +20,38 @@ func (q *Queries) DeleteSleepSessionsIn(ctx context.Context, keys []pgtype.Times
 	return err
 }
 
+const listMainSleepDays = `-- name: ListMainSleepDays :many
+SELECT DISTINCT day_key FROM sleep_sessions
+WHERE day_key >= $1 AND day_key <= $2
+  AND NOT is_nap
+ORDER BY day_key ASC
+`
+
+type ListMainSleepDaysParams struct {
+	FromDay pgtype.Date `json:"from_day"`
+	ToDay   pgtype.Date `json:"to_day"`
+}
+
+func (q *Queries) ListMainSleepDays(ctx context.Context, arg ListMainSleepDaysParams) ([]pgtype.Date, error) {
+	rows, err := q.db.Query(ctx, listMainSleepDays, arg.FromDay, arg.ToDay)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.Date{}
+	for rows.Next() {
+		var day_key pgtype.Date
+		if err := rows.Scan(&day_key); err != nil {
+			return nil, err
+		}
+		items = append(items, day_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSleepSessions = `-- name: ListSleepSessions :many
 SELECT sleep_sessions.started_at, sleep_sessions.ended_at, sleep_sessions.day_key, sleep_sessions.is_nap, sleep_sessions.score, sleep_sessions.total_mins, sleep_sessions.deep_mins, sleep_sessions.rem_mins, sleep_sessions.light_mins, sleep_sessions.wake_mins, sleep_sessions.stages, sleep_sessions.stages_truncated, sleep_sessions.observed_at, sleep_sessions.session_id
 FROM sleep_sessions
