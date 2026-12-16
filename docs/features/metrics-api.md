@@ -35,6 +35,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `PUT /api/check-ins/{date}` | `phone` only | none | 204 with an empty body |
 | `GET /api/notes` | signed | none | One IST day's note lines by slot |
 | `GET /api/wear-segments` | signed | 31 days | One IST day, or `days` oldest first, of wear segments |
+| `GET /api/regularity` | signed | none | Sleep regularity index, seven nights, usual times and thirty-night strip |
 | `POST /api/ingest` | `phone` only | none | The per-type ingest result |
 
 An unknown path gets 404 `not_found`. A known path with another method, including `HEAD`, gets 405 `method_not_allowed`. The `Allow` header lists the accepted methods.
@@ -161,6 +162,19 @@ The four signals, in order, are `hrv` (`HRV`, `hrv_rmssd_ms`), `rhr` (`Resting H
 Each day has `dayKey`, `wornMin`, `partial`, `thresholdMin` (600) and `segments`. Segments come from usable `activity_minutes` rows: not blank and not flagged. A minute is `charging` when its first byte is `0x76`, `off` when it is off wrist (`0x73`, `0x7E`, or low nibble 3 or 6), and `worn` otherwise. Adjacent minutes of one state merge into one segment with IST `HH:MM` `start` and exclusive `end`, clipped to the day; a run ending at midnight ends at `24:00`. A blank, flagged or missing minute ends the segment and is never filled.
 
 `wornMin` is the count of worn minutes: null when the day has no usable minute, and 0 when every usable minute is off or charging. `partial` is true when `wornMin` is null or below `thresholdMin`. With no evidence `segments` is `[]`.
+
+## Regularity
+
+`GET /api/regularity?date=YYYY-MM-DD` serves the requested IST day, today when `date` is absent. A repeated or malformed `date` gets 400 `invalid_date`. Only completed sleep days strictly before today IST count. Every key is present:
+
+- `dayKey` is the requested date.
+- `index` is the Sleep Regularity Index for the last seven completed sleep days, or null with fewer than `minNights` (always 5) main sleeps in those seven days or with no comparable minutes. Naps and deleted sessions never count.
+- `nightsUsed` is the number of main sleeps in the last seven days.
+- `usual` holds the circular median onset and wake in IST `HH:MM` over the last thirty nights, or null without a main sleep.
+- `nights` has one entry per calendar day of the last seven ending on `date`, oldest first, with `dayKey`, nullable `onset`, `wake` and `score`.
+- `series30` has one entry per calendar day of the last thirty ending on `date`, oldest first, with `dayKey` and nullable `score`.
+
+Each IST minute of a completed day is asleep inside a served main sleep interval, awake when worn outside sleep, and unknown otherwise. The index and nightly scores compare asleep and awake minutes at the same IST minute 24 hours apart on consecutive days; unknown minutes are skipped. A nightly score uses the pair ending that night and is null without comparable minutes. A score is round half up of `max(0, 200 * matches / compared - 100)`. The band thresholds are regular at 70 or more, fair at 50 to 69, and irregular below 50; the route does not send a band field.
 
 ## Writes
 

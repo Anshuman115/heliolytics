@@ -267,6 +267,9 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/api/wear-segments": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.wearSegments)},
 		},
+		"/api/regularity": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.regularity)},
+		},
 		"/api/ingest": {
 			http.MethodPost: {protected: true, maxBody: maxIngestLargeBody, prepare: upload.prepare, handler: http.HandlerFunc(upload.serve)},
 		},
