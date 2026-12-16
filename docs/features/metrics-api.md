@@ -50,6 +50,10 @@ Every key is present. A metric that the store does not hold is null, never zero.
 
 `readiness` and `readinessComponents` come from the stored row. `readinessStatus` is the `status` field inside the components. `readinessBand` comes from the stored score: `good` at 67 or more, `fair` at 34 to 66, and `low` at 33 or less. Clients do not compute the band. A day with too few inputs keeps its status and has a null score.
 
+`verdict` is `Push` at 80 or more, `Train` from 67 to 79, `Easy` from 34 to 66 and `Rest` below 34, only when the day's readiness status is `scored`; otherwise null. `recoveryBaseline` is `{average,nightsScored}` over the scored readiness days in the 30 IST days before the row's day; `average` is rounded half up and null when `nightsScored` is 0. `sleepDebtMin` is `max(0, target - asleep minutes of the day's main sleep and naps)`, where `target` is the saved `sleep_min` goal, else the profile sleep need; it is null when the target or sleep is missing.
+
+Each `readinessComponents.components` entry adds `series7` (the contributor's `value` for the seven IST days ending on the row's day, oldest first, null where missing), `delta` (`value - center`, null if either is null) and `effect`. `effect` orients `z` toward benefit: `hrv` and `hrv_balance` higher helps; `sleeping_hr` and `resp_rate` higher holds back; `skin_temp` is two-sided (`-abs(z)`). Oriented z `>= 0.5` is `helping`, `> -0.5` and `< 0.5` is `normal`, `> -1` and `<= -0.5` is `holdingBackALittle`, and `<= -1` is `holdingBack`; a null `z` or an unmapped contributor is null.
+
 Only stored IST days appear. A calendar gap has no row. Clients draw a gap as a gap, never as a zero or a `no_data` day. The sleep, activity and series routes follow the same rule.
 
 A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A client adds each offset to `startTime` to get the time of the matching value. The `sdnn` blocks hold eligible SDNN samples in milliseconds.
