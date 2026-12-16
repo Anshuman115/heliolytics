@@ -40,17 +40,137 @@ type routeEntry struct {
 	handler   http.Handler
 }
 
-// router resolves the exact escaped path and method before any auth or body
-// work. It never redirects and never canonicalizes a path.
+type routeSegment struct {
+	literal string
+	param   string
+}
+
+type routePattern struct {
+	key      string
+	segments []routeSegment
+	byMethod map[string]routeEntry
+}
+
+// router resolves the escaped path and method before any auth or body work. It
+// never redirects and never canonicalizes a path.
 type router struct {
-	routes map[string]map[string]routeEntry
-	allow  map[string]string
+	literals map[string]map[string]routeEntry
+	patterns []routePattern
+	allow    map[string]string
+}
+
+func newRouter(routes map[string]map[string]routeEntry) *router {
+	rt := &router{
+		literals: make(map[string]map[string]routeEntry, len(routes)),
+		allow:    make(map[string]string, len(routes)),
+	}
+	for key, byMethod := range routes {
+		methods := make([]string, 0, len(byMethod))
+		for method := range byMethod {
+			methods = append(methods, method)
+		}
+		sort.Strings(methods)
+		rt.allow[key] = strings.Join(methods, ", ")
+
+		pattern, parameterized := compilePattern(key)
+		if !parameterized {
+			rt.literals[key] = byMethod
+			continue
+		}
+		pattern.byMethod = byMethod
+		rt.patterns = append(rt.patterns, pattern)
+	}
+	sort.Slice(rt.patterns, func(i, j int) bool {
+		return moreSpecific(rt.patterns[i], rt.patterns[j])
+	})
+	return rt
+}
+
+func compilePattern(key string) (routePattern, bool) {
+	parts := strings.Split(key, "/")
+	pattern := routePattern{key: key, segments: make([]routeSegment, len(parts))}
+	parameterized := false
+	for i, part := range parts {
+		if len(part) > 2 && part[0] == '{' && part[len(part)-1] == '}' {
+			pattern.segments[i] = routeSegment{param: part[1 : len(part)-1]}
+			parameterized = true
+			continue
+		}
+		pattern.segments[i] = routeSegment{literal: part}
+	}
+	return pattern, parameterized
+}
+
+func moreSpecific(a, b routePattern) bool {
+	for i := 0; i < len(a.segments) && i < len(b.segments); i++ {
+		aLiteral := a.segments[i].param == ""
+		bLiteral := b.segments[i].param == ""
+		if aLiteral != bLiteral {
+			return aLiteral
+		}
+	}
+	if len(a.segments) != len(b.segments) {
+		return len(a.segments) > len(b.segments)
+	}
+	return a.key < b.key
+}
+
+func matchPattern(pattern routePattern, path string) (map[string]string, bool) {
+	var params map[string]string
+	remaining := path
+	last := len(pattern.segments) - 1
+	for i, segment := range pattern.segments {
+		slash := strings.IndexByte(remaining, '/')
+		var part string
+		if i == last {
+			if slash >= 0 {
+				return nil, false
+			}
+			part = remaining
+			remaining = ""
+		} else {
+			if slash < 0 {
+				return nil, false
+			}
+			part = remaining[:slash]
+			remaining = remaining[slash+1:]
+		}
+		if segment.param == "" {
+			if part != segment.literal {
+				return nil, false
+			}
+			continue
+		}
+		if part == "" {
+			return nil, false
+		}
+		if params == nil {
+			params = make(map[string]string, 1)
+		}
+		params[segment.param] = part
+	}
+	if remaining != "" {
+		return nil, false
+	}
+	return params, true
+}
+
+func (rt *router) resolve(path string) (string, map[string]routeEntry, map[string]string, bool) {
+	if byMethod, ok := rt.literals[path]; ok {
+		return path, byMethod, nil, true
+	}
+	for _, pattern := range rt.patterns {
+		params, ok := matchPattern(pattern, path)
+		if ok {
+			return pattern.key, pattern.byMethod, params, true
+		}
+	}
+	return "", nil, nil, false
 }
 
 func (rt *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	outcome := middleware.OutcomeFrom(r)
-	path := r.URL.EscapedPath()
-	byMethod, known := rt.routes[path]
+	key, byMethod, params, known := rt.resolve(r.URL.EscapedPath())
 	if !known {
 		outcome.SetReason(middleware.ReasonNotFound)
 		middleware.WriteCode(w, http.StatusNotFound, middleware.CodeNotFound)
@@ -59,12 +179,19 @@ func (rt *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	entry, ok := byMethod[r.Method]
 	if !ok {
 		outcome.SetReason(middleware.ReasonMethodNotAllowed)
-		w.Header().Set("Allow", rt.allow[path])
+		w.Header().Set("Allow", rt.allow[key])
 		middleware.WriteCode(w, http.StatusMethodNotAllowed, middleware.CodeMethodNotAllowed)
 		return
 	}
-	outcome.SetRoute(path)
+	for name, value := range params {
+		r.SetPathValue(name, value)
+	}
+	outcome.SetRoute(key)
 	entry.handler.ServeHTTP(w, r)
+}
+
+func pathParam(r *http.Request, name string) string {
+	return r.PathValue(name)
 }
 
 func NewMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn ProfileFunc) http.Handler {
@@ -130,21 +257,16 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		Clock:    now,
 	})
 
-	allow := make(map[string]string, len(routes))
-	for path, byMethod := range routes {
-		methods := make([]string, 0, len(byMethod))
+	for _, byMethod := range routes {
 		for method, entry := range byMethod {
-			methods = append(methods, method)
 			if entry.protected {
 				entry.handler = guard.Protect(entry.maxBody, entry.prepare, entry.handler)
 				byMethod[method] = entry
 			}
 		}
-		sort.Strings(methods)
-		allow[path] = strings.Join(methods, ", ")
 	}
 
-	var handler http.Handler = &router{routes: routes, allow: allow}
+	var handler http.Handler = newRouter(routes)
 	handler = middleware.Recover(nil)(handler)
 	handler = middleware.Timeout(cfg.RequestTimeout, handler)
 	return middleware.RequestLog(nil)(handler)
