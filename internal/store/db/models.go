@@ -280,6 +280,17 @@ type RespSample struct {
 	FlagKey    string             `json:"flag_key"`
 }
 
+type SdnnSample struct {
+	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
+	TzQuarterHours int16              `json:"tz_quarter_hours"`
+	SdnnCentiMs    int64              `json:"sdnn_centi_ms"`
+	SessionID      string             `json:"session_id"`
+	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange     bool               `json:"out_of_range"`
+	DayKey         pgtype.Date        `json:"day_key"`
+	FlagKey        string             `json:"flag_key"`
+}
+
 type SleepObservation struct {
 	StartedAt       pgtype.Timestamptz `json:"started_at"`
 	EndedAt         pgtype.Timestamptz `json:"ended_at"`

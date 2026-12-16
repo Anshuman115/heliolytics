@@ -53,6 +53,17 @@ func TestPercentileBand(t *testing.T) {
 	}
 }
 
+func TestPercentileBandMin(t *testing.T) {
+	values := []float64{10, 20, 30, 40, 50}
+	wantLow, wantHigh := 20.0, 40.0
+	low, high := PercentileBandMin(values, 5)
+	assertFloatPtr(t, "low", low, &wantLow)
+	assertFloatPtr(t, "high", high, &wantHigh)
+	low, high = PercentileBandMin(values[:4], 5)
+	assertFloatPtr(t, "low", low, nil)
+	assertFloatPtr(t, "high", high, nil)
+}
+
 func assertFloatPtr(t *testing.T, name string, got, want *float64) {
 	t.Helper()
 	if want == nil {

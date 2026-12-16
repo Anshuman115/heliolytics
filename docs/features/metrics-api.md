@@ -15,7 +15,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/activities` | signed | 366 days | `activities`: workouts and auto activities |
 | `GET /api/metrics/hr` | signed | 31 days | `days`: compact heart rate blocks; single-day reads add `latest`, `minuteSummary`, `secondBySecond`, `spotReadings` |
 | `GET /api/metrics/temperature` | signed | 31 days | `days`: compact temperature blocks |
-| `GET /api/metrics/series` | signed | 31 days | `days`: compact blocks with a `metric` key |
+| `GET /api/metrics/series` | signed | 31 days | `days`: compact blocks with a `metric` key (`hrv`, `stress`, `resp`, `spo2`, `sdnn`) |
 | `GET /api/metrics/coverage` | signed | no parameters | `hasData`, `lastIngestAt`, `dataThrough`, `types`, `cursors` |
 | `GET /api/profile` | signed | none | Profile, preferences, extras and sleep need |
 | `GET /api/hr-zones` | signed | none | `maxHr` and `source` (`profile`, `age` or null) |
@@ -47,7 +47,9 @@ Every key is present. A metric that the store does not hold is null, never zero.
 
 Only stored IST days appear. A calendar gap has no row. Clients draw a gap as a gap, never as a zero or a `no_data` day. The sleep, activity and series routes follow the same rule.
 
-A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A client adds each offset to `startTime` to get the time of the matching value.
+A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A client adds each offset to `startTime` to get the time of the matching value. The `sdnn` blocks hold eligible SDNN samples in milliseconds.
+
+`hrvSdnn` carries the SDNN summary for each row. It is null when the day has no eligible SDNN value in its 30-day window. Otherwise it has `todayMs` (the last eligible sample on that day, null when the day has none), `avg7Ms`, `min7Ms`, `max7Ms`, `days7` over daily means in the seven IST days ending on the row's day, and the same 30-day fields over the thirty IST days ending on that day. Days with no SDNN value are skipped, never zero. `usualLow7Ms` and `usualHigh7Ms` are the 25th and 75th daily-value percentiles when at least 5 of the 7 days have a value; `usualLow30Ms` and `usualHigh30Ms` use the same 14-day minimum as the other normal bands. SDNN never changes `hrvRmssd` or readiness.
 
 ## Heart rate
 
@@ -68,7 +70,7 @@ A sleep day is the IST date of the record's belong time (offset 4) plus 2 hours.
 
 ## Coverage
 
-`types` has exactly the eleven measured codes: `0x01`, `0x05`, `0x06`, `0x0D`, `0x13`, `0x25`, `0x2E`, `0x38`, `0x46`, `0x48` and `0x49`. Each value is the watermark of the stored canonical rows, or null when there are none. `0x26` is raw only and never appears. `lastIngestAt` is the time the server received the latest stored session. `dataThrough` is the latest watermark of all types. `cursors` is a separate object of confirmed transfer marks keyed by part key (for example `0x57`), each the RFC3339 next START the phone supplied for a complete transfer. It is `{}` until a mark exists and never depends on `types`.
+`types` has exactly the eleven measured codes: `0x01`, `0x05`, `0x06`, `0x0D`, `0x13`, `0x25`, `0x2E`, `0x38`, `0x46`, `0x48` and `0x49`. `0x4E` uses cursors only and never appears in `types`. Each value is the watermark of the stored canonical rows, or null when there are none. `0x26` is raw only and never appears. `lastIngestAt` is the time the server received the latest stored session. `dataThrough` is the latest watermark of all types. `cursors` is a separate object of confirmed transfer marks keyed by part key (for example `0x57`), each the RFC3339 next START the phone supplied for a complete transfer. It is `{}` until a mark exists and never depends on `types`.
 
 ## Profile and HR zones
 

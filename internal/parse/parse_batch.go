@@ -230,6 +230,9 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 		adapt(&out, health.TypeHRV, func(raw []byte) ([]health.HRVSample, TypeResult, error) {
 			return parseScalarRecords(hrvSpec, raw, window)
 		}, assign(&obs.HRV)),
+		adapt(&out, health.TypeSDNN, func(raw []byte) ([]health.SDNNSample, TypeResult, error) {
+			return parseSDNN(raw, catalog, window)
+		}, assign(&obs.SDNN)),
 		adapt(&out, health.TypeHRBlocks, func(raw []byte) ([]health.HeartRateSample, TypeResult, error) {
 			return parseHRBlocks(raw, catalog, window)
 		}, appendTo(&obs.HeartRate)),

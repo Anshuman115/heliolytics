@@ -26,6 +26,9 @@ WHERE EXISTS (SELECT 1 FROM heart_rate_samples s
    OR EXISTS (SELECT 1 FROM hrv_samples s
               WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
                 AND NOT s.out_of_range)
+   OR EXISTS (SELECT 1 FROM sdnn_samples s
+              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM stress_samples s
               WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
                 AND s.source = '0x13' AND NOT s.out_of_range)
@@ -59,6 +62,10 @@ FROM (
   (SELECT day_key FROM hrv_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
   UNION ALL
   (SELECT day_key FROM hrv_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM sdnn_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM sdnn_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
   UNION ALL
   (SELECT day_key FROM stress_samples WHERE source = '0x13' AND NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
   UNION ALL

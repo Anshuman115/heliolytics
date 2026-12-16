@@ -354,6 +354,63 @@ var hrvTable = sampleTable[health.HRVSample, floatSampleValue]{
 	},
 }
 
+type sdnnValue struct {
+	centiMS    int64
+	tz         int8
+	outOfRange bool
+}
+
+var sdnnTable = sampleTable[health.SDNNSample, sdnnValue]{
+	name: "sdnn_samples",
+	normalize: func(r health.SDNNSample) (health.SDNNSample, error) {
+		if r.SDNNCentiMS < 0 || r.SDNNCentiMS > 4294967295 {
+			return r, invalidRow("sdnn_samples", "sdnn raw value out of range")
+		}
+		if !r.OutOfRange && (r.SDNNCentiMS < health.MinSDNNCentiMS || r.SDNNCentiMS > health.MaxSDNNCentiMS) {
+			return r, invalidRow("sdnn_samples", "sdnn out of range")
+		}
+		var err error
+		r.At, err = sampleInstant(r.At, "sdnn_samples")
+		return r, err
+	},
+	key: func(r health.SDNNSample) sampleKey { return keyOfFlag(r.At, "", r.OutOfRange) },
+	value: func(r health.SDNNSample) sdnnValue {
+		return sdnnValue{r.SDNNCentiMS, r.TZQuarterHours, r.OutOfRange}
+	},
+	touch: touchPoint(func(r health.SDNNSample) time.Time { return r.At }),
+	stored: func(ctx context.Context, q *db.Queries, chunk []health.SDNNSample, sessionID string) (map[sampleKey]storedSample[sdnnValue], error) {
+		rows, err := q.ListSdnnSamplesByKeys(ctx, db.ListSdnnSamplesByKeysParams{
+			Keys:      instantKeys(chunk, func(r health.SDNNSample) time.Time { return r.At }),
+			SessionID: sessionID,
+		})
+		return storedBy(rows,
+			func(r db.ListSdnnSamplesByKeysRow) sampleKey { return keyOfFlag(r.SampledAt.Time, "", r.OutOfRange) },
+			func(r db.ListSdnnSamplesByKeysRow) storedSample[sdnnValue] {
+				return storedSample[sdnnValue]{
+					sdnnValue{r.SdnnCentiMs, int8(r.TzQuarterHours), r.OutOfRange}, r.ObservedAt.Time, r.SessionID,
+				}
+			}), err
+	},
+	upsert: func(ctx context.Context, q *db.Queries, rows []health.SDNNSample, sessionID string, observedAt time.Time) error {
+		n := len(rows)
+		p := db.UpsertSdnnSamplesParams{
+			SampledAt:      make([]pgtype.Timestamptz, 0, n),
+			TzQuarterHours: make([]int16, 0, n),
+			SdnnCentiMs:    make([]int64, 0, n),
+			SessionID:      sessionID,
+			ObservedAt:     tsAt(observedAt),
+			OutOfRange:     make([]bool, 0, n),
+		}
+		for _, r := range rows {
+			p.SampledAt = append(p.SampledAt, tsAt(r.At))
+			p.TzQuarterHours = append(p.TzQuarterHours, int16(r.TZQuarterHours))
+			p.SdnnCentiMs = append(p.SdnnCentiMs, r.SDNNCentiMS)
+			p.OutOfRange = append(p.OutOfRange, r.OutOfRange)
+		}
+		return q.UpsertSdnnSamples(ctx, p)
+	},
+}
+
 var stressTable = sampleTable[health.StressSample, intSampleValue]{
 	name: "stress_samples",
 	normalize: func(r health.StressSample) (health.StressSample, error) {

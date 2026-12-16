@@ -12,7 +12,12 @@ const BandMinNights = 14
 // interpolation at p*(n-1) over the sorted values. It returns nil edges with
 // fewer than BandMinNights values. The input is not changed.
 func PercentileBand(values []float64) (*float64, *float64) {
-	if len(values) < BandMinNights {
+	return PercentileBandMin(values, BandMinNights)
+}
+
+// PercentileBandMin is PercentileBand with a caller-supplied minimum count.
+func PercentileBandMin(values []float64, minimum int) (*float64, *float64) {
+	if len(values) < minimum {
 		return nil, nil
 	}
 	sorted := slices.Clone(values)
