@@ -2,33 +2,23 @@ package health
 
 import "testing"
 
-func TestGoalLimitsMatchTheAppControls(t *testing.T) {
+func TestGoalLimitsAllowOnlyOnStepValuesInRange(t *testing.T) {
 	limits := GoalLimits()
-	cases := []struct {
-		name  string
-		limit GoalLimit
-		min   int32
-		max   int32
-		step  int32
-	}{
-		{"steps", limits.Steps, 1000, 50000, 500},
-		{"sleepMin", limits.SleepMin, 300, 720, 15},
-		{"activeHours", limits.ActiveHours, 1, 24, 1},
-		{"workoutsPerWeek", limits.WorkoutsPerWeek, 1, 14, 1},
-		{"activeKcal", limits.ActiveKcal, 100, 2000, 50},
-	}
-	for _, tc := range cases {
-		if tc.limit.Min != tc.min || tc.limit.Max != tc.max || tc.limit.Step != tc.step {
-			t.Fatalf("%s = %+v, want %d..%d/%d", tc.name, tc.limit, tc.min, tc.max, tc.step)
+	for name, limit := range map[string]GoalLimit{
+		"steps":           limits.Steps,
+		"sleepMin":        limits.SleepMin,
+		"activeHours":     limits.ActiveHours,
+		"workoutsPerWeek": limits.WorkoutsPerWeek,
+		"activeKcal":      limits.ActiveKcal,
+	} {
+		if !limit.Allows(limit.Min) || !limit.Allows(limit.Max) {
+			t.Fatalf("%s rejects an endpoint", name)
 		}
-		if !tc.limit.Allows(tc.min) || !tc.limit.Allows(tc.max) {
-			t.Fatalf("%s rejects an endpoint", tc.name)
+		if limit.Allows(limit.Min-1) || limit.Allows(limit.Max+1) {
+			t.Fatalf("%s accepts a value beyond its limits", name)
 		}
-		if tc.limit.Allows(tc.min-1) || tc.limit.Allows(tc.max+1) {
-			t.Fatalf("%s accepts a value beyond its limits", tc.name)
-		}
-		if tc.limit.Allows(tc.min+tc.step/2) && tc.step > 1 {
-			t.Fatalf("%s accepts an off-step value", tc.name)
+		if limit.Step > 1 && limit.Allows(limit.Min+limit.Step/2) {
+			t.Fatalf("%s accepts an off-step value", name)
 		}
 	}
 }

@@ -10,10 +10,9 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
-// outOfRangeDay builds one rolled-up day. Every value is in range. With
-// flagged set, one row per sample table carries a value that would change the
-// served metric if the readers did not exclude it, plus a flagged step row on
-// a day with no other data.
+// outOfRangeDay builds one rolled-up day of in-range values. With flagged set,
+// one row per sample table carries a value that would change the served metric
+// unless readers exclude it, plus a flagged step row on an otherwise empty day.
 func outOfRangeDay(flagged bool) health.Observations {
 	hr := make([]health.HeartRateSample, 0, 180)
 	hrv := make([]health.HRVSample, 0, 180)

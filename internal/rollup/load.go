@@ -2,21 +2,16 @@ package rollup
 
 import (
 	"math"
-	"sort"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
+	"github.com/Anshuman115/heliolytics/internal/readiness"
 )
 
 const (
-	loadMinMinutes      = 720
-	loadMinIntensity    = 0.30
-	restingBaselineDays = 60
-	restingRecencyDays  = 28
-	restingMinValues    = 3
+	loadMinMinutes   = 720
+	loadMinIntensity = 0.30
 )
-
-func completedAge(day, birth time.Time) int { return health.CompletedAge(day, birth) }
 
 func maxHeartRate(age int) float64 { return 208 - 0.7*float64(age) }
 
@@ -30,35 +25,29 @@ func loadCoefficients(sex string) (a, b float64, ok bool) {
 	return 0, 0, false
 }
 
+// trimp reads hr in time order and keeps the last sample of each minute.
 func trimp(day time.Time, hr []health.HeartRateSample, hrRest *float64,
 	birth *time.Time, sex string) *float64 {
-	if birth == nil || sex == "" || hrRest == nil {
+	if birth == nil || sex == "" || hrRest == nil || len(hr) < loadMinMinutes {
 		return nil
 	}
 	a, b, ok := loadCoefficients(sex)
 	if !ok {
 		return nil
 	}
-	reserve := maxHeartRate(completedAge(day, *birth)) - *hrRest
+	reserve := maxHeartRate(health.CompletedAge(day, *birth)) - *hrRest
 	if math.IsNaN(reserve) || math.IsInf(reserve, 0) || reserve <= 0 {
 		return nil
 	}
-	slots := make(map[int64]int, len(hr))
-	for _, r := range hr {
-		slots[r.At.Unix()/60] = r.BPM
-	}
-	if len(slots) < loadMinMinutes {
-		return nil
-	}
-	keys := make([]int64, 0, len(slots))
-	for k := range slots {
-		keys = append(keys, k)
-	}
-	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
 
 	total := 0.0
-	for _, k := range keys {
-		r := (float64(slots[k]) - *hrRest) / reserve
+	minutes := 0
+	for i, s := range hr {
+		if i+1 < len(hr) && hr[i+1].At.Unix()/60 == s.At.Unix()/60 {
+			continue
+		}
+		minutes++
+		r := (float64(s.BPM) - *hrRest) / reserve
 		if r < 0 {
 			r = 0
 		}
@@ -70,40 +59,31 @@ func trimp(day time.Time, hr []health.HeartRateSample, hrRest *float64,
 		}
 		total += a * r * math.Exp(b*r)
 	}
+	if minutes < loadMinMinutes {
+		return nil
+	}
 	return new(total)
 }
 
-func restingHRBaseline(history map[int]float64, day time.Time, current *float64) *float64 {
-	all := make([]float64, 0, restingBaselineDays)
+func restingHRBaseline(history map[int]float64, day time.Time, current *float64,
+	p readiness.Params) *float64 {
+	all := make([]float64, 0, p.BaselineDays)
 	recent := 0
-	for i := 1; i <= restingBaselineDays; i++ {
-		v, ok := history[dayKeyOf(day.AddDate(0, 0, -i))]
+	for i := 1; i <= p.BaselineDays; i++ {
+		v, ok := history[readiness.DateKey(day.AddDate(0, 0, -i))]
 		if !ok {
 			continue
 		}
 		all = append(all, v)
-		if i <= restingRecencyDays {
+		if i <= p.RecencyDays {
 			recent++
 		}
 	}
-	if len(all) >= restingMinValues && recent >= restingMinValues {
-		return new(medianOf(all))
+	if len(all) >= p.MinBaseline && recent >= p.MinRecent {
+		return new(health.Median(all))
 	}
 	if current == nil {
 		return nil
 	}
 	return new(*current)
-}
-
-func medianOf(values []float64) float64 {
-	if len(values) == 0 {
-		return 0
-	}
-	sorted := append([]float64(nil), values...)
-	sort.Float64s(sorted)
-	n := len(sorted)
-	if n%2 == 1 {
-		return sorted[n/2]
-	}
-	return (sorted[n/2-1] + sorted[n/2]) / 2
 }

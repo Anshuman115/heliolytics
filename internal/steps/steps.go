@@ -54,7 +54,7 @@ func Compute(day time.Time, samples []health.StepSample, goal *int, now time.Tim
 	out := Day{DayKey: day.Format(health.DateLayout)}
 	end := day.AddDate(0, 0, 1)
 
-	hourlyByDay := map[string][]int{}
+	hourlyByDay := map[int64][]int{}
 	var current []health.StepSample
 	hourly := make([]int, 24)
 	for _, sample := range samples {
@@ -63,7 +63,7 @@ func Compute(day time.Time, samples []health.StepSample, goal *int, now time.Tim
 			continue
 		}
 		local := at.In(health.IST)
-		key := health.DayOf(at).Format(health.DateLayout)
+		key := dayKey(at)
 		hours := hourlyByDay[key]
 		if hours == nil {
 			hours = make([]int, 24)
@@ -92,16 +92,14 @@ func Compute(day time.Time, samples []health.StepSample, goal *int, now time.Tim
 	return out
 }
 
+// dayKey identifies the IST day of t.
+func dayKey(t time.Time) int64 { return health.DayOf(t).Unix() }
+
 // firstCrossing returns the earliest minute whose cumulative steps reach the
 // goal. Samples arrive oldest first.
 func firstCrossing(samples []health.StepSample, goal int) *time.Time {
-	if len(samples) == 0 {
-		return nil
-	}
-	ordered := append([]health.StepSample(nil), samples...)
-	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].At.Before(ordered[j].At) })
 	running := 0
-	for _, sample := range ordered {
+	for _, sample := range samples {
 		running += sample.Steps
 		if running >= goal {
 			return new(sample.At)
@@ -113,11 +111,11 @@ func firstCrossing(samples []health.StepSample, goal int) *time.Time {
 // usualByNow is the median cumulative steps through the end of the current
 // IST hour over the recorded days of the prior six weeks. It is nil without a
 // recorded day.
-func usualByNow(hourlyByDay map[string][]int, day, now time.Time) *int {
+func usualByNow(hourlyByDay map[int64][]int, day, now time.Time) *int {
 	hour := now.In(health.IST).Hour()
 	values := make([]int, 0, HistoryDays)
 	for offset := 1; offset <= HistoryDays; offset++ {
-		hours, ok := hourlyByDay[day.AddDate(0, 0, -offset).Format(health.DateLayout)]
+		hours, ok := hourlyByDay[dayKey(day.AddDate(0, 0, -offset))]
 		if !ok {
 			continue
 		}
@@ -140,11 +138,11 @@ func usualByNow(hourlyByDay map[string][]int, day, now time.Time) *int {
 
 // totals30 lists the recorded days of the thirty-day strip ending on the
 // requested day, oldest first. A day with no eligible observation is omitted.
-func totals30(hourlyByDay map[string][]int, day time.Time, goal *int) []Total {
+func totals30(hourlyByDay map[int64][]int, day time.Time, goal *int) []Total {
 	out := make([]Total, 0, TotalsDays)
 	for offset := TotalsDays - 1; offset >= 0; offset-- {
-		key := day.AddDate(0, 0, -offset).Format(health.DateLayout)
-		hours, ok := hourlyByDay[key]
+		d := day.AddDate(0, 0, -offset)
+		hours, ok := hourlyByDay[dayKey(d)]
 		if !ok {
 			continue
 		}
@@ -152,7 +150,7 @@ func totals30(hourlyByDay map[string][]int, day time.Time, goal *int) []Total {
 		for _, steps := range hours {
 			total += steps
 		}
-		out = append(out, Total{DayKey: key, Steps: total, Band: band(total, goal)})
+		out = append(out, Total{DayKey: d.Format(health.DateLayout), Steps: total, Band: band(total, goal)})
 	}
 	return out
 }

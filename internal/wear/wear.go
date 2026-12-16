@@ -55,11 +55,11 @@ func MinuteState(m health.WearMinute) State {
 // IST day are ignored, a gap between minutes ends a run, and adjacent minutes
 // of one state merge.
 func Compute(day time.Time, minutes []health.WearMinute) Day {
-	out := Day{
-		DayKey:       day.Format(health.DateLayout),
-		ThresholdMin: ThresholdMin,
-		Segments:     []Segment{},
+	type run struct {
+		start, end int
+		state      State
 	}
+	var runs []run
 	end := day.AddDate(0, 0, 1)
 	worn := 0
 	for _, minute := range minutes {
@@ -72,16 +72,21 @@ func Compute(day time.Time, minutes []health.WearMinute) Day {
 			worn++
 		}
 		pos := int(at.Sub(day) / time.Minute)
-		if n := len(out.Segments); n > 0 {
-			last := &out.Segments[n-1]
-			if last.State == state && last.End == clock(pos) {
-				last.End = clock(pos + 1)
-				continue
-			}
+		if n := len(runs); n > 0 && runs[n-1].state == state && runs[n-1].end == pos {
+			runs[n-1].end = pos + 1
+			continue
 		}
-		out.Segments = append(out.Segments, Segment{Start: clock(pos), End: clock(pos + 1), State: state})
+		runs = append(runs, run{start: pos, end: pos + 1, state: state})
 	}
-	if len(out.Segments) > 0 {
+	out := Day{
+		DayKey:       day.Format(health.DateLayout),
+		ThresholdMin: ThresholdMin,
+		Segments:     make([]Segment, 0, len(runs)),
+	}
+	for _, r := range runs {
+		out.Segments = append(out.Segments, Segment{Start: clock(r.start), End: clock(r.end), State: r.state})
+	}
+	if len(runs) > 0 {
 		out.WornMin = &worn
 	}
 	out.Partial = out.WornMin == nil || *out.WornMin < ThresholdMin

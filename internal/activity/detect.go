@@ -1,7 +1,6 @@
 package activity
 
 import (
-	"sort"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -82,7 +81,11 @@ func DetectWithParams(minutes []Minute, workouts []Interval, p Params) []Session
 	if len(minutes) == 0 {
 		return nil
 	}
-	barriers := coalesce(workouts)
+	spans := make([]health.InstantInterval, len(workouts))
+	for i, w := range workouts {
+		spans[i] = health.InstantInterval{From: w.Start, To: w.End}
+	}
+	barriers := health.MergeIntervals(spans)
 	var (
 		out  []Session
 		run  runState
@@ -96,10 +99,10 @@ func DetectWithParams(minutes []Minute, workouts []Interval, p Params) []Session
 		prev = m.At
 
 		end := m.At.Add(time.Minute)
-		for bi < len(barriers) && !barriers[bi].End.After(m.At) {
+		for bi < len(barriers) && !barriers[bi].To.After(m.At) {
 			bi++
 		}
-		if bi < len(barriers) && barriers[bi].Start.Before(end) {
+		if bi < len(barriers) && barriers[bi].From.Before(end) {
 			out = run.close(p, out)
 			continue
 		}
@@ -206,33 +209,5 @@ func (r *runState) close(p Params, out []Session) []Session {
 		out = append(out, session)
 	}
 	r.reset()
-	return out
-}
-
-func coalesce(intervals []Interval) []Interval {
-	if len(intervals) == 0 {
-		return nil
-	}
-	sorted := make([]Interval, len(intervals))
-	copy(sorted, intervals)
-	sort.SliceStable(sorted, func(i, j int) bool {
-		if sorted[i].Start.Equal(sorted[j].Start) {
-			return sorted[i].End.Before(sorted[j].End)
-		}
-		return sorted[i].Start.Before(sorted[j].Start)
-	})
-	out := make([]Interval, 0, len(sorted))
-	for _, interval := range sorted {
-		if !interval.End.After(interval.Start) {
-			continue
-		}
-		if last := len(out); last > 0 && !interval.Start.After(out[last-1].End) {
-			if interval.End.After(out[last-1].End) {
-				out[last-1].End = interval.End
-			}
-			continue
-		}
-		out = append(out, interval)
-	}
 	return out
 }

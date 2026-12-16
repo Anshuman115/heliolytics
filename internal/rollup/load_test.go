@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
+	"github.com/Anshuman115/heliolytics/internal/readiness"
 )
 
 func hrSeries(n, bpm int) []health.HeartRateSample {
@@ -110,17 +111,7 @@ func TestTRIMPUnavailableInputs(t *testing.T) {
 	}
 }
 
-func TestCompletedAgeAndLeapBirthday(t *testing.T) {
-	leap := time.Date(2000, 2, 29, 0, 0, 0, 0, health.IST)
-	if got := completedAge(time.Date(2026, 2, 28, 0, 0, 0, 0, health.IST), leap); got != 25 {
-		t.Fatalf("day before the anniversary = %d, want 25", got)
-	}
-	if got := completedAge(time.Date(2026, 3, 1, 0, 0, 0, 0, health.IST), leap); got != 26 {
-		t.Fatalf("March 1 in a non-leap year = %d, want 26", got)
-	}
-	if got := completedAge(time.Date(2024, 2, 29, 0, 0, 0, 0, health.IST), leap); got != 24 {
-		t.Fatalf("leap anniversary = %d, want 24", got)
-	}
+func TestMaxHeartRate(t *testing.T) {
 	if got := maxHeartRate(36); math.Abs(got-182.8) > 1e-9 {
 		t.Fatalf("HRmax(36) = %v, want 182.8", got)
 	}
@@ -128,24 +119,24 @@ func TestCompletedAgeAndLeapBirthday(t *testing.T) {
 
 func TestRestingHRBaselineMedianAndFallback(t *testing.T) {
 	history := map[int]float64{
-		dayKeyOf(testDay.AddDate(0, 0, -1)): 50,
-		dayKeyOf(testDay.AddDate(0, 0, -2)): 60,
-		dayKeyOf(testDay.AddDate(0, 0, -3)): 70,
+		readiness.DateKey(testDay.AddDate(0, 0, -1)): 50,
+		readiness.DateKey(testDay.AddDate(0, 0, -2)): 60,
+		readiness.DateKey(testDay.AddDate(0, 0, -3)): 70,
 	}
-	got := restingHRBaseline(history, testDay, new(58.0))
+	got := restingHRBaseline(history, testDay, new(58.0), readiness.DefaultParams())
 	if got == nil || *got != 60 {
 		t.Fatalf("baseline = %v, want the median 60", got)
 	}
 
 	thin := map[int]float64{
-		dayKeyOf(testDay.AddDate(0, 0, -1)): 50,
-		dayKeyOf(testDay.AddDate(0, 0, -2)): 60,
+		readiness.DateKey(testDay.AddDate(0, 0, -1)): 50,
+		readiness.DateKey(testDay.AddDate(0, 0, -2)): 60,
 	}
-	got = restingHRBaseline(thin, testDay, new(58.0))
+	got = restingHRBaseline(thin, testDay, new(58.0), readiness.DefaultParams())
 	if got == nil || *got != 58 {
 		t.Fatalf("thin baseline = %v, want the day's own 58", got)
 	}
-	if restingHRBaseline(thin, testDay, nil) != nil {
+	if restingHRBaseline(thin, testDay, nil, readiness.DefaultParams()) != nil {
 		t.Fatal("no baseline and no daily value must stay NULL")
 	}
 }
