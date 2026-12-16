@@ -102,6 +102,9 @@ func TestParseDeviceInfoAuthTail(t *testing.T) {
 			name: "empty hex stays raw", authHex: "",
 		},
 		{
+			name: "truncated header", authHex: "10", malformed: true,
+		},
+		{
 			name: "truncated status", authHex: "1000", malformed: true,
 		},
 		{

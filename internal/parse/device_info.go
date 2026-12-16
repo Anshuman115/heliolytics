@@ -42,7 +42,7 @@ func parseDeviceInfo(entries []probeEntry) ([]health.StrapAuthInfo, []health.Str
 		}
 		switch entry.Kind {
 		case "auth_info":
-			if raw[0] != 0x10 || raw[1] != 0x00 {
+			if raw[0] != 0x10 || len(raw) > 1 && raw[1] != 0x00 {
 				continue
 			}
 			if len(raw) < 3 {
