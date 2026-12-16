@@ -31,16 +31,19 @@ type wearDaysResponse struct {
 // oldest first. Without any bound it reads today, like the steps route.
 func (h *metricsHandler) wearSegments(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	if query.Has("date") {
-		if query.Has("from") || query.Has("to") || len(query["date"]) != 1 {
-			middleware.WriteError(w, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate))
-			return
-		}
-		day, err := health.ParseDay(query.Get("date"))
-		if err != nil {
-			middleware.WriteError(w, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate))
-			return
-		}
+	date, hasDate, failure := singleParam(query, "date")
+	if failure == nil && hasDate && (query.Has("from") || query.Has("to")) {
+		failure = invalidDate()
+	}
+	var day time.Time
+	if failure == nil && hasDate {
+		day, failure = parseDay(date)
+	}
+	if failure != nil {
+		middleware.WriteError(w, failure)
+		return
+	}
+	if hasDate {
 		days, err := h.wearDays(r, day, day)
 		if err != nil {
 			writeStoreFailure(w, "wear-segments", err, "")
@@ -54,9 +57,7 @@ func (h *metricsHandler) wearSegments(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	start, _ := health.ParseDay(from)
-	last, _ := health.ParseDay(to)
-	days, err := h.wearDays(r, start, last)
+	days, err := h.wearDays(r, from, to)
 	if err != nil {
 		writeStoreFailure(w, "wear-segments", err, "")
 		return
@@ -71,16 +72,16 @@ func (h *metricsHandler) wearDays(r *http.Request, from, to time.Time) ([]wearDa
 	if err != nil {
 		return nil, err
 	}
-	byDay := make(map[string][]health.WearMinute)
+	byDay := make(map[int64][]health.WearMinute)
 	for _, minute := range minutes {
-		key := health.DayOf(minute.At).Format(health.DateLayout)
+		key := health.DayOf(minute.At).Unix()
 		byDay[key] = append(byDay[key], minute)
 	}
-	count := int(to.Sub(from)/(24*time.Hour)) + 1
+	count := daysInclusive(from, to)
 	out := make([]wearDay, 0, count)
 	for offset := range count {
 		day := from.AddDate(0, 0, offset)
-		computed := wear.Compute(day, byDay[day.Format(health.DateLayout)])
+		computed := wear.Compute(day, byDay[day.Unix()])
 		segments := make([]wearSegment, 0, len(computed.Segments))
 		for _, segment := range computed.Segments {
 			segments = append(segments, wearSegment{Start: segment.Start, End: segment.End, State: segment.State})

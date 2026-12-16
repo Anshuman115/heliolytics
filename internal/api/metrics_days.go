@@ -54,7 +54,7 @@ func (h *metricsHandler) days(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	rows, err := h.st.ListDays(r.Context(), from, to)
+	rows, err := h.st.ListDays(r.Context(), formatDay(from), formatDay(to))
 	if err != nil {
 		writeStoreFailure(w, "days", err, "")
 		return

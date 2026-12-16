@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Anshuman115/heliolytics/internal/config"
 	"github.com/Anshuman115/heliolytics/internal/ingest"
 	"github.com/Anshuman115/heliolytics/internal/store"
 	"github.com/jackc/pgx/v5"
@@ -43,15 +42,6 @@ func TestIngestNonStringCatalogSessionIDIs422(t *testing.T) {
 	}
 	if recorder := upload(`"session-1"`); recorder.Code != http.StatusOK {
 		t.Fatalf("string sessionId status = %d body = %s, want 200", recorder.Code, recorder.Body.String())
-	}
-}
-
-func TestZeroLimitsMuxServesHealth(t *testing.T) {
-	cfg := config.Config{Keys: testKeys()}
-	mux := newMux(offlineStore(t), cfg, (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
-	recorder := serve(mux, httptest.NewRequest(http.MethodGet, "/health", nil))
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d body = %s, want 200", recorder.Code, recorder.Body.String())
 	}
 }
 

@@ -63,18 +63,14 @@ func (h *stepsHandler) get(w http.ResponseWriter, r *http.Request) {
 
 // dayParam reads the optional single date, once, defaulting to today IST.
 func (h *stepsHandler) dayParam(r *http.Request) (time.Time, *middleware.Error) {
-	query := r.URL.Query()
-	if !query.Has("date") {
+	date, present, failure := singleParam(r.URL.Query(), "date")
+	if failure != nil {
+		return time.Time{}, failure
+	}
+	if !present {
 		return health.DayOf(h.now()), nil
 	}
-	if len(query["date"]) != 1 {
-		return time.Time{}, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate)
-	}
-	day, err := health.ParseDay(query.Get("date"))
-	if err != nil {
-		return time.Time{}, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate)
-	}
-	return day, nil
+	return parseDay(date)
 }
 
 func stepsResponseOf(day steps.Day) stepsDayResponse {

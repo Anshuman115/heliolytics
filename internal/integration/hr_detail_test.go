@@ -36,7 +36,7 @@ type hrDetailBody struct {
 			Source    string `json:"source"`
 		} `json:"points"`
 	} `json:"secondBySecond"`
-	SpotReadings *[]struct {
+	SpotReadings []struct {
 		Kind      string  `json:"kind"`
 		SampledAt string  `json:"sampledAt"`
 		Value     float64 `json:"value"`
@@ -108,10 +108,10 @@ func TestHRDetailDayFields(t *testing.T) {
 		if body.SecondBySecond != nil {
 			t.Fatalf("secondBySecond served without detail bounds: %+v", body.SecondBySecond)
 		}
-		if body.SpotReadings == nil || len(*body.SpotReadings) != 2 {
+		if body.SpotReadings == nil || len(body.SpotReadings) != 2 {
 			t.Fatalf("spotReadings = %v, want the 0x02 and 0x12 spots", body.SpotReadings)
 		}
-		spots := *body.SpotReadings
+		spots := body.SpotReadings
 		if spots[0].Kind != "heartRate" || spots[0].Value != 72 || spots[0].Source != "0x02" || spots[0].Unit != "bpm" {
 			t.Fatalf("heart rate spot = %+v", spots[0])
 		}
@@ -189,7 +189,7 @@ func TestHRDetailWindow(t *testing.T) {
 			t.Fatalf("point %d = %+v, want %+v", i, p, w)
 		}
 	}
-	if body.SpotReadings == nil || len(*body.SpotReadings) != 1 || (*body.SpotReadings)[0].Kind != "heartRate" {
+	if body.SpotReadings == nil || len(body.SpotReadings) != 1 || body.SpotReadings[0].Kind != "heartRate" {
 		t.Fatalf("same-second spot missing: %v", body.SpotReadings)
 	}
 
@@ -265,7 +265,7 @@ func TestHRDetailSearchedButEmpty(t *testing.T) {
 	if body.Latest != nil || body.MinuteSummary != nil || body.SecondBySecond != nil {
 		t.Fatalf("day fields = %+v %+v %+v, want null", body.Latest, body.MinuteSummary, body.SecondBySecond)
 	}
-	if body.SpotReadings == nil || len(*body.SpotReadings) != 0 {
+	if body.SpotReadings == nil || len(body.SpotReadings) != 0 {
 		t.Fatalf("spotReadings = %v, want []", body.SpotReadings)
 	}
 

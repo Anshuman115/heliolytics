@@ -33,7 +33,7 @@ func (h *metricsHandler) activities(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	rows, err := h.st.ListActivities(r.Context(), from, to)
+	rows, err := h.st.ListActivities(r.Context(), formatDay(from), formatDay(to))
 	if err != nil {
 		writeStoreFailure(w, "activities", err, "")
 		return

@@ -27,7 +27,7 @@ func (h *metricsHandler) batteryHistory(w http.ResponseWriter, r *http.Request) 
 		middleware.WriteError(w, failure)
 		return
 	}
-	history, err := h.st.BatteryHistory(r.Context(), from, to)
+	history, err := h.st.BatteryHistory(r.Context(), formatDay(from), formatDay(to))
 	if err != nil {
 		writeStoreFailure(w, "battery-history", err, "")
 		return

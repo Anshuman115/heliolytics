@@ -199,8 +199,8 @@ func TestDefaultRangeIsThirtyISTDays(t *testing.T) {
 	if failure != nil {
 		t.Fatalf("default range rejected: %v", failure)
 	}
-	if from != "2026-09-21" || to != "2026-10-20" {
-		t.Fatalf("from=%s to=%s, want 2026-09-21 and 2026-10-20", from, to)
+	if formatDay(from) != "2026-09-21" || formatDay(to) != "2026-10-20" {
+		t.Fatalf("from=%s to=%s, want 2026-09-21 and 2026-10-20", formatDay(from), formatDay(to))
 	}
 }
 

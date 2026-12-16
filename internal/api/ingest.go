@@ -5,11 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
 	"mime"
 	"mime/multipart"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -48,6 +46,19 @@ type sessionFields struct {
 	battery   *json.Number
 }
 
+// envelope collects the parts of one upload.
+type envelope struct {
+	// large is set when the body is above the normal cap; the shape must then
+	// be eligible for the large caps.
+	large       bool
+	parts       int
+	session     []byte
+	catalog     []byte
+	haveSession bool
+	haveCatalog bool
+	blobs       map[string][]byte
+}
+
 // Reject structural envelope errors before consuming the nonce.
 func (h *ingestHandler) prepare(r *http.Request, body []byte) (any, error) {
 	_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -57,92 +68,34 @@ func (h *ingestHandler) prepare(r *http.Request, body []byte) (any, error) {
 	reader := multipart.NewReader(bytes.NewReader(body), params["boundary"])
 	// The body is already bounded by the route guard at the large cap. Above the
 	// normal cap it is accepted only when its shape is eligible.
-	large := int64(len(body)) > maxIngestBody
-
-	var (
-		sessionPart []byte
-		catalogPart []byte
-		haveSession bool
-		haveCatalog bool
-		parts       int
-	)
-	blobs := make(map[string][]byte, len(health.ParsedTypes))
+	env := envelope{
+		large: int64(len(body)) > maxIngestBody,
+		blobs: make(map[string][]byte, len(health.ParsedTypes)),
+	}
 	for {
 		part, err := reader.NextRawPart()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			if large {
+			if env.large {
 				// Framing that cannot be walked cannot show the eligible shape.
 				return nil, middleware.Fail(http.StatusRequestEntityTooLarge, middleware.CodePayloadTooLarge)
 			}
 			return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
 		}
-		parts++
-		if parts > maxIngestParts {
-			return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
-		}
-		if encoding := part.Header.Get("Content-Transfer-Encoding"); encoding != "" &&
-			!strings.EqualFold(encoding, "identity") {
-			return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
-		}
-		if mediaType := part.Header.Get("Content-Type"); strings.HasPrefix(
-			strings.ToLower(strings.TrimSpace(mediaType)), "multipart/") {
-			return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
-		}
-		name := part.FormName()
-		if name == "" {
-			return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
-		}
-		limit := maxIngestBody
-		if large {
-			if parts > largeShapeSize || (name != "session" && name != "catalog" && name != largePartName) {
-				return nil, middleware.Fail(http.StatusRequestEntityTooLarge, middleware.CodePayloadTooLarge)
-			}
-			if name == largePartName {
-				limit = maxIngestLargeBody
-			}
-		}
-		data, err := io.ReadAll(io.LimitReader(part, limit+1))
-		if err != nil {
-			return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
-		}
-		if int64(len(data)) > limit {
-			return nil, middleware.Fail(http.StatusRequestEntityTooLarge, middleware.CodePayloadTooLarge)
-		}
-		switch name {
-		case "session":
-			if haveSession {
-				return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
-			}
-			haveSession = true
-			sessionPart = data
-		case "catalog":
-			if haveCatalog {
-				return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
-			}
-			haveCatalog = true
-			catalogPart = data
-		default:
-			code, ok := rawTypeCode(name)
-			if !ok {
-				return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeUnknownPart)
-			}
-			if _, duplicate := blobs[code]; duplicate {
-				return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
-			}
-			blobs[code] = data
+		if failure := env.readPart(part); failure != nil {
+			return nil, failure
 		}
 	}
-	if !haveSession || !haveCatalog {
+	if !env.haveSession || !env.haveCatalog {
 		return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
 	}
-	if !hasNonEmptyBlob(blobs) {
+	if !hasNonEmptyBlob(env.blobs) {
 		return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeEmptyUpload)
 	}
 
-	fields, failure := strictObject(sessionPart)
+	fields, failure := strictObject(env.session)
 	if failure != nil {
 		return nil, failure
 	}
@@ -150,15 +103,71 @@ func (h *ingestHandler) prepare(r *http.Request, body []byte) (any, error) {
 	if failure != nil {
 		return nil, failure
 	}
-	return &ingestPayload{session: session, catalog: catalogPart, blobs: blobs}, nil
+	return &ingestPayload{session: session, catalog: env.catalog, blobs: env.blobs}, nil
+}
+
+// readPart checks one part against the envelope rules and stores its bytes.
+func (e *envelope) readPart(part *multipart.Part) *middleware.Error {
+	e.parts++
+	if e.parts > maxIngestParts {
+		return middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
+	}
+	if encoding := part.Header.Get("Content-Transfer-Encoding"); encoding != "" &&
+		!strings.EqualFold(encoding, "identity") {
+		return middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
+	}
+	if mediaType := part.Header.Get("Content-Type"); strings.HasPrefix(
+		strings.ToLower(strings.TrimSpace(mediaType)), "multipart/") {
+		return middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
+	}
+	name := part.FormName()
+	if name == "" {
+		return middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
+	}
+	limit := maxIngestBody
+	if e.large {
+		if e.parts > largeShapeSize || (name != "session" && name != "catalog" && name != largePartName) {
+			return middleware.Fail(http.StatusRequestEntityTooLarge, middleware.CodePayloadTooLarge)
+		}
+		if name == largePartName {
+			limit = maxIngestLargeBody
+		}
+	}
+	data, err := io.ReadAll(io.LimitReader(part, limit+1))
+	if err != nil {
+		return middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
+	}
+	if int64(len(data)) > limit {
+		return middleware.Fail(http.StatusRequestEntityTooLarge, middleware.CodePayloadTooLarge)
+	}
+	switch name {
+	case "session":
+		if e.haveSession {
+			return middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
+		}
+		e.haveSession = true
+		e.session = data
+	case "catalog":
+		if e.haveCatalog {
+			return middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
+		}
+		e.haveCatalog = true
+		e.catalog = data
+	default:
+		code, ok := rawTypeCode(name)
+		if !ok {
+			return middleware.Fail(http.StatusBadRequest, middleware.CodeUnknownPart)
+		}
+		if _, duplicate := e.blobs[code]; duplicate {
+			return middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
+		}
+		e.blobs[code] = data
+	}
+	return nil
 }
 
 func (h *ingestHandler) serve(w http.ResponseWriter, r *http.Request) {
-	payload, ok := middleware.Payload(r).(*ingestPayload)
-	if !ok {
-		middleware.WriteCode(w, http.StatusInternalServerError, middleware.CodeInternal)
-		return
-	}
+	payload := middleware.Payload(r).(*ingestPayload)
 	meta, failure := payload.session.meta()
 	if failure != nil {
 		middleware.WriteError(w, failure)
@@ -185,11 +194,11 @@ func (f sessionFields) meta() (store.SessionMeta, *middleware.Error) {
 	}
 	var battery *int
 	if f.battery != nil {
-		value, err := strconv.ParseFloat(string(*f.battery), 64)
-		if err != nil || math.Trunc(value) != value || value < 0 || value > 100 {
+		value, ok := boundedInt(*f.battery, 0, 100)
+		if !ok {
 			return store.SessionMeta{}, invalid
 		}
-		battery = new(int(value))
+		battery = &value
 	}
 	meta := store.SessionMeta{
 		ID:         f.sessionID,

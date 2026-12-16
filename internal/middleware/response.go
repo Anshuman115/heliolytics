@@ -87,24 +87,9 @@ func WriteCode(w http.ResponseWriter, status int, code string) {
 }
 
 func WriteError(w http.ResponseWriter, e *Error) {
-	status := e.Status
-	if status == 0 {
-		status = http.StatusInternalServerError
-	}
-	message := e.Message
-	if message == "" {
-		message = errorMessages[e.Code]
-	}
-	if message == "" {
-		message = errorMessages[CodeInternal]
-	}
-	body, err := json.Marshal(errorEnvelope{Error: errorBody{Code: e.Code, Message: message}})
-	if err != nil {
-		http.Error(w, errorMessages[CodeInternal], http.StatusInternalServerError)
-		return
-	}
+	body, _ := json.Marshal(errorEnvelope{Error: errorBody{Code: e.Code, Message: e.Error()}})
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
+	w.WriteHeader(e.Status)
 	_, _ = w.Write(append(body, '\n'))
 }
 

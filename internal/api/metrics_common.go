@@ -7,6 +7,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -46,35 +47,70 @@ func writeStoreFailure(w http.ResponseWriter, route string, err error, invalidCo
 	}
 }
 
-func (h *metricsHandler) rangeBounds(r *http.Request, maxDays int) (string, string, *middleware.Error) {
-	query := r.URL.Query()
-	hasFrom := query.Has("from")
-	hasTo := query.Has("to")
-	if !hasFrom && !hasTo {
+func invalidDate() *middleware.Error {
+	return middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate)
+}
+
+// singleParam returns the value of name. It fails when name repeats.
+func singleParam(query url.Values, name string) (string, bool, *middleware.Error) {
+	if !query.Has(name) {
+		return "", false, nil
+	}
+	if len(query[name]) != 1 {
+		return "", false, invalidDate()
+	}
+	return query.Get(name), true, nil
+}
+
+// pairedParams returns a and b when both are present once each. It fails when
+// only one is present or either repeats.
+func pairedParams(query url.Values, a, b string) (string, string, bool, *middleware.Error) {
+	hasA, hasB := query.Has(a), query.Has(b)
+	if !hasA && !hasB {
+		return "", "", false, nil
+	}
+	if hasA != hasB || len(query[a]) != 1 || len(query[b]) != 1 {
+		return "", "", false, invalidDate()
+	}
+	return query.Get(a), query.Get(b), true, nil
+}
+
+func parseDay(value string) (time.Time, *middleware.Error) {
+	day, err := health.ParseDay(value)
+	if err != nil {
+		return time.Time{}, invalidDate()
+	}
+	return day, nil
+}
+
+func formatDay(day time.Time) string { return day.Format(health.DateLayout) }
+
+func daysInclusive(from, to time.Time) int { return int(to.Sub(from)/(24*time.Hour)) + 1 }
+
+func (h *metricsHandler) rangeBounds(r *http.Request, maxDays int) (time.Time, time.Time, *middleware.Error) {
+	fromText, toText, present, failure := pairedParams(r.URL.Query(), "from", "to")
+	if failure != nil {
+		return time.Time{}, time.Time{}, failure
+	}
+	if !present {
 		today := health.DayOf(h.now())
-		return today.AddDate(0, 0, -(defaultRangeDays - 1)).Format(health.DateLayout), today.Format(health.DateLayout), nil
+		return today.AddDate(0, 0, -(defaultRangeDays - 1)), today, nil
 	}
-	if hasFrom != hasTo {
-		return "", "", middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate)
+	from, failure := parseDay(fromText)
+	if failure != nil {
+		return time.Time{}, time.Time{}, failure
 	}
-	if len(query["from"]) != 1 || len(query["to"]) != 1 {
-		return "", "", middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate)
-	}
-	from, err := health.ParseDay(query.Get("from"))
-	if err != nil {
-		return "", "", middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate)
-	}
-	to, err := health.ParseDay(query.Get("to"))
-	if err != nil {
-		return "", "", middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate)
+	to, failure := parseDay(toText)
+	if failure != nil {
+		return time.Time{}, time.Time{}, failure
 	}
 	if from.After(to) {
-		return "", "", middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidRange)
+		return time.Time{}, time.Time{}, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidRange)
 	}
-	if days := int(to.Sub(from)/(24*time.Hour)) + 1; days > maxDays {
-		return "", "", middleware.Fail(http.StatusBadRequest, middleware.CodeRangeTooLarge)
+	if daysInclusive(from, to) > maxDays {
+		return time.Time{}, time.Time{}, middleware.Fail(http.StatusBadRequest, middleware.CodeRangeTooLarge)
 	}
-	return from.Format(health.DateLayout), to.Format(health.DateLayout), nil
+	return from, to, nil
 }
 
 func formatInstant(t time.Time) string { return t.UTC().Format(time.RFC3339) }

@@ -26,11 +26,12 @@ var commit, builtAt string
 const (
 	healthcheckTimeout = 2 * time.Second
 	noncePurgeInterval = 10 * time.Minute
+	noncePurgeTimeout  = 10 * time.Minute
 	shutdownTimeout    = 30 * time.Second
 
 	readHeaderTimeout = 5 * time.Second
-	readTimeout       = 95 * time.Second
-	writeTimeout      = 95 * time.Second
+	readTimeout       = config.MaxRequestTimeout + 5*time.Second
+	writeTimeout      = config.MaxRequestTimeout + 5*time.Second
 	idleTimeout       = 60 * time.Second
 	maxHeaderBytes    = 16 << 10
 )
@@ -152,7 +153,7 @@ func purgeNonces(ctx context.Context, st *store.Store, logger *log.Logger) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			purgeCtx, cancel := context.WithTimeout(ctx, noncePurgeInterval)
+			purgeCtx, cancel := context.WithTimeout(ctx, noncePurgeTimeout)
 			removed, err := st.PurgeNonces(purgeCtx, time.Now())
 			cancel()
 			if err != nil {
@@ -201,7 +202,7 @@ func checkHealth(ctx context.Context, target string) error {
 		return fmt.Errorf("status %d", response.StatusCode)
 	}
 	if text := string(body); text != "ok" && text != "ok\n" {
-		return fmt.Errorf("body is not ok")
+		return errors.New("body is not ok")
 	}
 	return nil
 }

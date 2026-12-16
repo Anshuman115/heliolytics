@@ -19,9 +19,8 @@ type ProfileFunc func(ctx context.Context, patch store.ProfilePatch) error
 
 const (
 	// The signed multipart envelope counts toward the body cap. Only an upload of
-	// exactly session, catalog and one 0x07 part may exceed maxIngestBody, up to
-	// maxIngestLargeBody; ingestHandler.prepare enforces that. The route guard
-	// reads up to maxIngestLargeBody, so it is the only place the cap is wider.
+	// session, catalog and one 0x07 part may exceed maxIngestBody, up to
+	// maxIngestLargeBody; ingestHandler.prepare enforces that.
 	maxIngestBody      int64 = 16 << 20
 	maxIngestLargeBody int64 = 32 << 20
 	maxProfileBody     int64 = 64 << 10
@@ -76,7 +75,6 @@ func NewMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 }
 
 func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn ProfileFunc, nonces middleware.NonceStore) http.Handler {
-	cfg = withDefaults(cfg)
 	now := time.Now
 
 	metrics := &metricsHandler{st: st, now: now}
@@ -150,21 +148,4 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	handler = middleware.Recover(nil)(handler)
 	handler = middleware.Timeout(cfg.RequestTimeout, handler)
 	return middleware.RequestLog(nil)(handler)
-}
-
-func withDefaults(cfg config.Config) config.Config {
-	d := config.Defaults()
-	if cfg.RateLimitPerMin <= 0 {
-		cfg.RateLimitPerMin = d.RateLimitPerMin
-	}
-	if cfg.RateLimitPerKeyPerMin <= 0 {
-		cfg.RateLimitPerKeyPerMin = d.RateLimitPerKeyPerMin
-	}
-	if cfg.RequestTimeout <= 0 {
-		cfg.RequestTimeout = d.RequestTimeout
-	}
-	if cfg.MaxConcurrentBodyReads <= 0 {
-		cfg.MaxConcurrentBodyReads = d.MaxConcurrentBodyReads
-	}
-	return cfg
 }

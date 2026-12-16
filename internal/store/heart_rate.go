@@ -91,10 +91,6 @@ func (s *Store) ListHeartRateMinuteMean(ctx context.Context, from, to time.Time)
 	return listHeartRateMinuteMean(ctx, s.q, from, to)
 }
 
-func (t *Tx) ListHeartRateMinuteMean(ctx context.Context, from, to time.Time) ([]HeartRateMinuteMean, error) {
-	return listHeartRateMinuteMean(ctx, t.q, from, to)
-}
-
 func listHeartRateMinuteMean(ctx context.Context, q *db.Queries, from, to time.Time) ([]HeartRateMinuteMean, error) {
 	if !to.After(from) {
 		return []HeartRateMinuteMean{}, nil
@@ -138,20 +134,6 @@ func (s *Store) ListHeartRateSamplesCompact(ctx context.Context, from, to string
 	return out, nil
 }
 
-// HRPoint is one sampled heart rate with the strap source that recorded it.
-type HRPoint struct {
-	At     time.Time
-	BPM    int
-	Source string
-}
-
-// HRLatest is the newest continuous reading of the day.
-type HRLatest struct {
-	At     time.Time
-	BPM    int
-	Source string
-}
-
 // HRSpot is one manual reading kept apart from the continuous series.
 type HRSpot struct {
 	Kind   string
@@ -161,19 +143,8 @@ type HRSpot struct {
 	Unit   string
 }
 
-func (s *Store) ListHeartRateDetail(ctx context.Context, from, to time.Time) ([]HRPoint, error) {
-	rows, err := s.q.ListHighResolutionHeartRate(ctx, db.ListHighResolutionHeartRateParams{FromAt: tsAt(from), ToAt: tsAt(to)})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]HRPoint, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, HRPoint{At: r.SampledAt.Time.UTC(), BPM: int(r.Bpm), Source: r.Source})
-	}
-	return out, nil
-}
-
-func (s *Store) LatestHeartRate(ctx context.Context, from, to time.Time) (*HRLatest, error) {
+// LatestHeartRate is the newest continuous reading in [from, to), or nil.
+func (s *Store) LatestHeartRate(ctx context.Context, from, to time.Time) (*health.HeartRateSample, error) {
 	row, err := s.q.LatestHeartRateSample(ctx, db.LatestHeartRateSampleParams{FromAt: tsAt(from), ToAt: tsAt(to)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -181,7 +152,7 @@ func (s *Store) LatestHeartRate(ctx context.Context, from, to time.Time) (*HRLat
 	if err != nil {
 		return nil, err
 	}
-	return &HRLatest{At: row.SampledAt.Time.UTC(), BPM: int(row.Bpm), Source: row.Source}, nil
+	return &health.HeartRateSample{At: row.SampledAt.Time.UTC(), Source: row.Source, BPM: int(row.Bpm)}, nil
 }
 
 func (s *Store) ListHRSpots(ctx context.Context, from, to time.Time) ([]HRSpot, error) {

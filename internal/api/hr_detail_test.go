@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
@@ -11,43 +12,43 @@ func TestSelectHRPointsPrefersHighestSourcePerSecond(t *testing.T) {
 	at := time.Date(2026, 6, 20, 4, 0, 0, 0, time.UTC)
 	cases := []struct {
 		name string
-		rows []store.HRPoint
-		want []hrPoint
+		rows []health.HeartRateSample
+		want []hrReading
 	}{
 		{
 			name: "57 beats 4C and 55",
-			rows: []store.HRPoint{
+			rows: []health.HeartRateSample{
 				{At: at, BPM: 55, Source: "0x55"},
 				{At: at, BPM: 44, Source: "0x4C"},
 				{At: at, BPM: 57, Source: "0x57"},
 			},
-			want: []hrPoint{{BPM: 57, SampledAt: "2026-06-20T04:00:00Z", Source: "0x57"}},
+			want: []hrReading{{BPM: 57, SampledAt: "2026-06-20T04:00:00Z", Source: "0x57"}},
 		},
 		{
 			name: "4C beats 55",
-			rows: []store.HRPoint{
+			rows: []health.HeartRateSample{
 				{At: at, BPM: 55, Source: "0x55"},
 				{At: at, BPM: 44, Source: "0x4C"},
 			},
-			want: []hrPoint{{BPM: 44, SampledAt: "2026-06-20T04:00:00Z", Source: "0x4C"}},
+			want: []hrReading{{BPM: 44, SampledAt: "2026-06-20T04:00:00Z", Source: "0x4C"}},
 		},
 		{
 			name: "a lower-priority source alone is kept",
-			rows: []store.HRPoint{{At: at, BPM: 55, Source: "0x55"}},
-			want: []hrPoint{{BPM: 55, SampledAt: "2026-06-20T04:00:00Z", Source: "0x55"}},
+			rows: []health.HeartRateSample{{At: at, BPM: 55, Source: "0x55"}},
+			want: []hrReading{{BPM: 55, SampledAt: "2026-06-20T04:00:00Z", Source: "0x55"}},
 		},
 		{
 			name: "02 is a spot, never continuous",
-			rows: []store.HRPoint{{At: at, BPM: 72, Source: "0x02"}},
-			want: []hrPoint{},
+			rows: []health.HeartRateSample{{At: at, BPM: 72, Source: "0x02"}},
+			want: []hrReading{},
 		},
 		{
 			name: "gaps stay gaps and order is by second",
-			rows: []store.HRPoint{
+			rows: []health.HeartRateSample{
 				{At: at.Add(2 * time.Second), BPM: 90, Source: "0x57"},
 				{At: at, BPM: 80, Source: "0x57"},
 			},
-			want: []hrPoint{
+			want: []hrReading{
 				{BPM: 80, SampledAt: "2026-06-20T04:00:00Z", Source: "0x57"},
 				{BPM: 90, SampledAt: "2026-06-20T04:00:02Z", Source: "0x57"},
 			},
@@ -73,7 +74,7 @@ func TestWindowExtremesEmptyAndFilled(t *testing.T) {
 	if maxBPM != nil || minBPM != nil {
 		t.Fatalf("empty window extrema = %v, %v; want nil, nil", maxBPM, minBPM)
 	}
-	points := []hrPoint{{BPM: 88}, {BPM: 131}, {BPM: 97}}
+	points := []hrReading{{BPM: 88}, {BPM: 131}, {BPM: 97}}
 	maxBPM, minBPM = windowExtremes(points)
 	if maxBPM == nil || minBPM == nil || *maxBPM != 131 || *minBPM != 88 {
 		t.Fatalf("extrema = %v, %v; want 131, 88", maxBPM, minBPM)
@@ -92,7 +93,7 @@ func TestLatestReadingFallsBackToMinutes(t *testing.T) {
 	if got := latestReading(nil, minutes); got == nil || got.BPM != 64 || got.SampledAt != "2026-06-20T09:02:00Z" || got.Source != "0x01" {
 		t.Fatalf("minute fallback = %+v", got)
 	}
-	latest := &store.HRLatest{At: at, BPM: 78, Source: "0x57"}
+	latest := &health.HeartRateSample{At: at, BPM: 78, Source: "0x57"}
 	if got := latestReading(latest, minutes); got == nil || got.BPM != 78 || got.Source != "0x57" {
 		t.Fatalf("continuous latest = %+v", got)
 	}

@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
@@ -24,7 +23,7 @@ func (h *metricsHandler) hr(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	days, err := h.st.ListHeartRateSamplesCompact(r.Context(), from, to)
+	days, err := h.st.ListHeartRateSamplesCompact(r.Context(), formatDay(from), formatDay(to))
 	if err != nil {
 		writeStoreFailure(w, "hr", err, "")
 		return
@@ -32,16 +31,11 @@ func (h *metricsHandler) hr(w http.ResponseWriter, r *http.Request) {
 	for i := range days {
 		normalizeCompact(&days[i])
 	}
-	if from != to {
+	if !from.Equal(to) {
 		writeJSON(w, http.StatusOK, hrResponse{Days: days})
 		return
 	}
-	day, err := health.ParseDay(from)
-	if err != nil {
-		writeStoreFailure(w, "hr", err, "")
-		return
-	}
-	out, err := h.hrDay(r, days, day, detailFrom, detailTo, hasDetail)
+	out, err := h.hrDay(r, days, from, detailFrom, detailTo, hasDetail)
 	if err != nil {
 		writeStoreFailure(w, "hr", err, "")
 		return
@@ -65,15 +59,14 @@ func (h *metricsHandler) hrDay(r *http.Request, days []store.CompactDay,
 	if err != nil {
 		return hrResponse{}, err
 	}
-	served := hrSpots(spots)
 	out := hrResponse{
 		Days:          days,
 		Latest:        latestReading(latest, minutes),
 		MinuteSummary: summarizeMinutes(minutes),
-		SpotReadings:  &served,
+		SpotReadings:  hrSpots(spots),
 	}
 	if hasDetail {
-		rows, err := h.st.ListHeartRateDetail(r.Context(), detailFrom, detailTo)
+		rows, err := h.st.ListHighResolutionHeartRate(r.Context(), detailFrom, detailTo)
 		if err != nil {
 			return hrResponse{}, err
 		}

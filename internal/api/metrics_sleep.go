@@ -44,7 +44,7 @@ func (h *metricsHandler) sleep(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	rows, err := h.st.ListSleep(r.Context(), from, to)
+	rows, err := h.st.ListSleep(r.Context(), formatDay(from), formatDay(to))
 	if err != nil {
 		writeStoreFailure(w, "sleep", err, "")
 		return

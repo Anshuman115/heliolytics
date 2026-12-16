@@ -22,6 +22,9 @@ const (
 
 	maxRequestTimeoutSeconds = defaultRequestTimeoutSeconds
 	defaultAddr              = ":8080"
+
+	// MaxRequestTimeout is the longest REQUEST_TIMEOUT_SECONDS Load accepts.
+	MaxRequestTimeout = maxRequestTimeoutSeconds * time.Second
 )
 
 type Config struct {
@@ -105,7 +108,14 @@ func Load() (Config, error) {
 }
 
 func addrEnv() (string, error) {
-	return stringEnv("ADDR", defaultAddr)
+	value, ok := os.LookupEnv("ADDR")
+	if !ok {
+		return defaultAddr, nil
+	}
+	if value == "" {
+		return "", errors.New("config: ADDR must not be empty")
+	}
+	return value, nil
 }
 
 // HealthURL returns the loopback /health URL for the port in ADDR. It reads
@@ -129,17 +139,6 @@ func requiredEnv(name string) (string, error) {
 	value, ok := os.LookupEnv(name)
 	if !ok || value == "" {
 		return "", fmt.Errorf("config: %s is required", name)
-	}
-	return value, nil
-}
-
-func stringEnv(name, def string) (string, error) {
-	value, ok := os.LookupEnv(name)
-	if !ok {
-		return def, nil
-	}
-	if value == "" {
-		return "", fmt.Errorf("config: %s must not be empty", name)
 	}
 	return value, nil
 }

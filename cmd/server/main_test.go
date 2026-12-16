@@ -162,7 +162,9 @@ func TestNewHandlerRejectsNilStore(t *testing.T) {
 			t.Fatalf("panic = %q", text)
 		}
 	}()
-	_ = newHandler(nil, config.Config{Keys: testKeys()})
+	cfg := config.Defaults()
+	cfg.Keys = testKeys()
+	_ = newHandler(nil, cfg)
 }
 
 func TestRunRejectsInvalidConfig(t *testing.T) {

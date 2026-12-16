@@ -26,18 +26,12 @@ type hrMinuteSummary struct {
 	PointCount int `json:"pointCount"`
 }
 
-type hrPoint struct {
-	BPM       int    `json:"bpm"`
-	SampledAt string `json:"sampledAt"`
-	Source    string `json:"source"`
-}
-
 type hrSecondBySecond struct {
-	From   string    `json:"from"`
-	To     string    `json:"to"`
-	MaxBPM *int      `json:"maxBpm"`
-	MinBPM *int      `json:"minBpm"`
-	Points []hrPoint `json:"points"`
+	From   string      `json:"from"`
+	To     string      `json:"to"`
+	MaxBPM *int        `json:"maxBpm"`
+	MinBPM *int        `json:"minBpm"`
+	Points []hrReading `json:"points"`
 }
 
 type hrSpot struct {
@@ -53,35 +47,26 @@ type hrResponse struct {
 	Latest         *hrReading         `json:"latest"`
 	MinuteSummary  *hrMinuteSummary   `json:"minuteSummary"`
 	SecondBySecond *hrSecondBySecond  `json:"secondBySecond"`
-	SpotReadings   *[]hrSpot          `json:"spotReadings"`
+	SpotReadings   []hrSpot           `json:"spotReadings"`
 }
 
 // detailBounds parses an optional paired [detailFrom, detailTo) window inside
-// one requested IST day and returns it only when both are present.
-func (h *metricsHandler) detailBounds(r *http.Request, from, to string) (time.Time, time.Time, bool, *middleware.Error) {
-	query := r.URL.Query()
-	hasFrom := query.Has("detailFrom")
-	hasTo := query.Has("detailTo")
-	if !hasFrom && !hasTo {
-		return time.Time{}, time.Time{}, false, nil
+// the one requested IST day and returns it only when both are present.
+func (h *metricsHandler) detailBounds(r *http.Request, from, to time.Time) (time.Time, time.Time, bool, *middleware.Error) {
+	fromText, toText, present, failure := pairedParams(r.URL.Query(), "detailFrom", "detailTo")
+	if failure != nil || !present {
+		return time.Time{}, time.Time{}, false, failure
 	}
-	if hasFrom != hasTo || len(query["detailFrom"]) != 1 || len(query["detailTo"]) != 1 {
-		return time.Time{}, time.Time{}, false, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate)
-	}
-	if from != to {
+	if !from.Equal(to) {
 		return time.Time{}, time.Time{}, false, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidRange)
 	}
-	start, err := time.Parse(time.RFC3339, query.Get("detailFrom"))
+	start, err := time.Parse(time.RFC3339, fromText)
 	if err != nil {
-		return time.Time{}, time.Time{}, false, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate)
+		return time.Time{}, time.Time{}, false, invalidDate()
 	}
-	end, err := time.Parse(time.RFC3339, query.Get("detailTo"))
+	end, err := time.Parse(time.RFC3339, toText)
 	if err != nil {
-		return time.Time{}, time.Time{}, false, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate)
-	}
-	day, err := health.ParseDay(from)
-	if err != nil {
-		return time.Time{}, time.Time{}, false, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate)
+		return time.Time{}, time.Time{}, false, invalidDate()
 	}
 	if start.After(end) {
 		return time.Time{}, time.Time{}, false, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidRange)
@@ -89,7 +74,7 @@ func (h *metricsHandler) detailBounds(r *http.Request, from, to string) (time.Ti
 	if end.Sub(start) > maxHRDetailWindow {
 		return time.Time{}, time.Time{}, false, middleware.Fail(http.StatusBadRequest, middleware.CodeRangeTooLarge)
 	}
-	if start.Before(day) || end.After(day.AddDate(0, 0, 1)) {
+	if start.Before(from) || end.After(from.AddDate(0, 0, 1)) {
 		return time.Time{}, time.Time{}, false, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidRange)
 	}
 	return start, end, true, nil
@@ -112,8 +97,8 @@ func hrSourcePriority(source string) int {
 
 // selectHRPoints keeps one continuous reading per exact second, the highest
 // priority source present, in time order.
-func selectHRPoints(rows []store.HRPoint) []hrPoint {
-	bySecond := make(map[time.Time]store.HRPoint, len(rows))
+func selectHRPoints(rows []health.HeartRateSample) []hrReading {
+	bySecond := make(map[time.Time]health.HeartRateSample, len(rows))
 	order := make([]time.Time, 0, len(rows))
 	for _, r := range rows {
 		if hrSourcePriority(r.Source) < 0 {
@@ -128,17 +113,17 @@ func selectHRPoints(rows []store.HRPoint) []hrPoint {
 		}
 	}
 	sort.Slice(order, func(i, j int) bool { return order[i].Before(order[j]) })
-	out := make([]hrPoint, 0, len(order))
+	out := make([]hrReading, 0, len(order))
 	for _, at := range order {
 		r := bySecond[at]
-		out = append(out, hrPoint{BPM: r.BPM, SampledAt: formatInstant(r.At), Source: r.Source})
+		out = append(out, hrReading{BPM: r.BPM, SampledAt: formatInstant(r.At), Source: r.Source})
 	}
 	return out
 }
 
 // windowExtremes returns the max and min of the window's points, both nil when
 // it has none.
-func windowExtremes(points []hrPoint) (*int, *int) {
+func windowExtremes(points []hrReading) (*int, *int) {
 	if len(points) == 0 {
 		return nil, nil
 	}
@@ -152,7 +137,7 @@ func windowExtremes(points []hrPoint) (*int, *int) {
 
 // latestReading is the newest eligible continuous reading, or the newest
 // minute reading when no continuous source recorded anything that day.
-func latestReading(latest *store.HRLatest, minutes []store.HeartRateMinuteMean) *hrReading {
+func latestReading(latest *health.HeartRateSample, minutes []store.HeartRateMinuteMean) *hrReading {
 	if latest != nil {
 		return &hrReading{BPM: latest.BPM, SampledAt: formatInstant(latest.At), Source: latest.Source}
 	}

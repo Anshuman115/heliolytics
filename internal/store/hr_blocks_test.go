@@ -157,16 +157,16 @@ func TestHeartRateMinuteMeanViewAndQuery(t *testing.T) {
 		t.Fatalf("sub-minute = %+v, want only min2=80", sub)
 	}
 
-	// Tx.ListHeartRateMinuteMean sees in-transaction writes and empty on zero/negative width.
+	// A transaction's minute means see in-transaction writes and are empty on zero/negative width.
 	mustTx(t, st, func(tx *Tx) error {
-		inTx, err := tx.ListHeartRateMinuteMean(ctx, min1, min2)
+		inTx, err := listHeartRateMinuteMean(ctx, tx.q, min1, min2)
 		if err != nil {
 			return err
 		}
 		if len(inTx) != 2 || inTx[1].BPM != 81 {
 			t.Fatalf("tx ListHeartRateMinuteMean = %+v, want 2 rows", inTx)
 		}
-		empty, err := tx.ListHeartRateMinuteMean(ctx, min1, min1)
+		empty, err := listHeartRateMinuteMean(ctx, tx.q, min1, min1)
 		if err != nil {
 			return err
 		}
