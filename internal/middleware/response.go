@@ -9,6 +9,7 @@ import (
 const (
 	CodeInvalidDate        = "invalid_date"
 	CodeInvalidRange       = "invalid_range"
+	CodeInvalidMetric      = "invalid_metric"
 	CodeRangeTooLarge      = "range_too_large"
 	CodeInvalidBody        = "invalid_body"
 	CodeUnknownPart        = "unknown_part"
@@ -19,12 +20,14 @@ const (
 	CodeInvalidType        = "invalid_type"
 	CodeInvalidProfile     = "invalid_profile"
 	CodeGoalOutOfRange     = "goal_out_of_range"
+	CodeInvalidSleepPlan   = "invalid_sleep_plan"
 	CodeSessionConflict    = "session_conflict"
 	CodePayloadTooLarge    = "payload_too_large"
 	CodeUnauthorized       = "unauthorized"
 	CodeForbidden          = "forbidden"
 	CodeRateLimited        = "rate_limited"
 	CodeNotFound           = "not_found"
+	CodeRestoreExpired     = "restore_expired"
 	CodeMethodNotAllowed   = "method_not_allowed"
 	CodeServerBusy         = "server_busy"
 	CodeRequestTimeout     = "request_timeout"
@@ -36,6 +39,7 @@ const (
 var errorMessages = map[string]string{
 	CodeInvalidDate:        "from and to must be YYYY-MM-DD and must appear together",
 	CodeInvalidRange:       "from must not be after to",
+	CodeInvalidMetric:      "unknown or repeated metric",
 	CodeRangeTooLarge:      "the requested range is too large",
 	CodeInvalidBody:        "the request body is not valid",
 	CodeUnknownPart:        "an unknown part was submitted",
@@ -46,12 +50,14 @@ var errorMessages = map[string]string{
 	CodeInvalidType:        "a submitted band type is not valid",
 	CodeInvalidProfile:     "the profile is not valid",
 	CodeGoalOutOfRange:     "every goal must match its allowed range and step",
+	CodeInvalidSleepPlan:   "the sleep plan is not valid",
 	CodeSessionConflict:    "the session was already stored with different content",
 	CodePayloadTooLarge:    "the request body is too large",
 	CodeUnauthorized:       "authentication failed",
 	CodeForbidden:          "this credential cannot write",
 	CodeRateLimited:        "too many requests",
 	CodeNotFound:           "no such route",
+	CodeRestoreExpired:     "the restore window has passed",
 	CodeMethodNotAllowed:   "method not allowed for this route",
 	CodeServerBusy:         "the server is busy",
 	CodeRequestTimeout:     "the request timed out",

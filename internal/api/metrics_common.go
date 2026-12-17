@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"math"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -49,6 +52,18 @@ func writeStoreFailure(w http.ResponseWriter, route string, err error, invalidCo
 
 func invalidDate() *middleware.Error {
 	return middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidDate)
+}
+
+// optionalDay reads the optional single `date`, defaulting to today IST.
+func optionalDay(r *http.Request, now time.Time) (time.Time, *middleware.Error) {
+	date, present, failure := singleParam(r.URL.Query(), "date")
+	if failure != nil {
+		return time.Time{}, failure
+	}
+	if !present {
+		return health.DayOf(now), nil
+	}
+	return parseDay(date)
 }
 
 // singleParam returns the value of name. It fails when name repeats.
@@ -123,11 +138,13 @@ func formatOptional(t *time.Time) *string {
 	return &formatted
 }
 
+func roundOne(v float64) float64 { return math.Round(v*10) / 10 }
+
 func round1(v *float64) *float64 {
 	if v == nil {
 		return nil
 	}
-	rounded := math.Round(*v*10) / 10
+	rounded := roundOne(*v)
 	return &rounded
 }
 
@@ -146,4 +163,51 @@ func normalizeCompact(day *store.CompactDay) {
 	if day.Values == nil {
 		day.Values = []float64{}
 	}
+}
+
+var clockPattern = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+
+func clockMinute(at time.Time) int {
+	local := at.In(health.IST)
+	return local.Hour()*60 + local.Minute()
+}
+
+func clockIST(at time.Time) string { return formatClock(clockMinute(at)) }
+
+func clockMinutes(value string) (int, bool) {
+	if !clockPattern.MatchString(value) {
+		return 0, false
+	}
+	hour, _ := strconv.Atoi(value[:2])
+	minute, _ := strconv.Atoi(value[3:])
+	return hour*60 + minute, true
+}
+
+func wrapMinutes(minutes int) int {
+	day := health.MinutesPerDay
+	return (minutes%day + day) % day
+}
+
+// formatClock renders minutes as HH:MM, wrapping into one day.
+func formatClock(minutes int) string {
+	minutes = wrapMinutes(minutes)
+	return fmt.Sprintf("%02d:%02d", minutes/60, minutes%60)
+}
+
+func plannedBedMinutes(wake, target int) int {
+	return wrapMinutes(wake - target)
+}
+
+// shortestClockDelta is target − from on the 24-hour wall clock, in
+// [-720, 720].
+func shortestClockDelta(from, to int) int {
+	day := health.MinutesPerDay
+	diff := (to - from) % day
+	if diff > day/2 {
+		diff -= day
+	}
+	if diff <= -day/2 {
+		diff += day
+	}
+	return diff
 }

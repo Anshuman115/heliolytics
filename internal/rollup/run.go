@@ -39,6 +39,9 @@ func runAt(ctx context.Context, tx *store.Tx, in RunInput, today time.Time) erro
 		return err
 	}
 	start := affected.min()
+	if last7 := today.AddDate(0, 0, -6); last7.Before(start) {
+		start = last7
+	}
 	end := today
 	if latest := affected.max(); latest.After(end) {
 		end = latest
@@ -53,8 +56,12 @@ func runAt(ctx context.Context, tx *store.Tx, in RunInput, today time.Time) erro
 		return err
 	}
 	if len(supported) == 0 {
-		_, err := tx.NormalizeDailyDomain(ctx, days)
-		return err
+		deleted, err := tx.NormalizeDailyDomain(ctx, days)
+		if err != nil {
+			return err
+		}
+		deleteDays := append(append([]time.Time(nil), days...), deleted...)
+		return tx.WriteDailyEnergy(ctx, nilEnergyUpdates(deleteDays))
 	}
 	if err := tx.EnsureDailyMetricsRows(ctx, supported); err != nil {
 		return err
@@ -108,8 +115,75 @@ func runAt(ctx context.Context, tx *store.Tx, in RunInput, today time.Time) erro
 	if err := tx.WriteReadiness(ctx, ready); err != nil {
 		return err
 	}
-	_, err = tx.NormalizeDailyDomain(ctx, days)
-	return err
+	deleted, err := tx.NormalizeDailyDomain(ctx, days)
+	if err != nil {
+		return err
+	}
+	return writeDailyEnergy(ctx, tx, supported, deleted, profile)
+}
+
+func writeDailyEnergy(ctx context.Context, tx *store.Tx, days, deleted []time.Time,
+	profile store.Profile) error {
+	updates := make([]store.EnergyUpdate, 0, len(days)+len(deleted))
+	if len(days) > 0 {
+		from, to := days[0], days[0]
+		for _, day := range days[1:] {
+			if day.Before(from) {
+				from = day
+			}
+			if day.After(to) {
+				to = day
+			}
+		}
+		energyInputs, err := tx.ReadEnergyInputs(ctx, from, to)
+		if err != nil {
+			return err
+		}
+		hr := make([]EnergyHRMinute, 0, len(energyInputs.HeartRate))
+		for _, row := range energyInputs.HeartRate {
+			hr = append(hr, EnergyHRMinute{Minute: row.MinuteAt, BPM: row.BPM})
+		}
+		workouts := make([]EnergyWorkout, 0, len(energyInputs.Workouts))
+		for _, row := range energyInputs.Workouts {
+			workouts = append(workouts, EnergyWorkout{
+				Start: row.StartedAt, End: row.EndedAt, Calories: row.Calories,
+			})
+		}
+		for _, day := range days {
+			res := EnergyForDay(EnergyDayInput{
+				Day:             day,
+				WeightKg:        profile.WeightKg,
+				HeightCm:        profile.HeightCm,
+				BirthDate:       profile.BirthDate,
+				Sex:             sexOf(profile),
+				MaxHR:           profile.MaxHR,
+				Steps:           energyInputs.Steps,
+				HeartRate:       hr,
+				Sleep:           energyInputs.Sleep,
+				Workouts:        workouts,
+				DailyRestingHR:  energyInputs.DailyRestingHR,
+				ServedRestingHR: energyInputs.ServedRestingHR,
+			})
+			update := store.EnergyUpdate{DayKey: day}
+			if res != nil {
+				update.TotalKcal = new(res.TotalKcal)
+				update.MinutesWithData = new(res.MinutesWithData)
+			}
+			updates = append(updates, update)
+		}
+	}
+	for _, day := range deleted {
+		updates = append(updates, store.EnergyUpdate{DayKey: day})
+	}
+	return tx.WriteDailyEnergy(ctx, updates)
+}
+
+func nilEnergyUpdates(days []time.Time) []store.EnergyUpdate {
+	updates := make([]store.EnergyUpdate, 0, len(days))
+	for _, day := range days {
+		updates = append(updates, store.EnergyUpdate{DayKey: day})
+	}
+	return updates
 }
 
 // affectedDays applies the wear, sleep and auto-activity side effects of the

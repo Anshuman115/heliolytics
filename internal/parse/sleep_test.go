@@ -283,3 +283,143 @@ func TestSleepRecordWithoutMidnightIsDropped(t *testing.T) {
 		t.Fatalf("rows=%d dropped=%d, want the record dropped", len(rows), result.Dropped)
 	}
 }
+func TestSleepDayAndMinuteFieldsUseBelongTimePlusTwoHours(t *testing.T) {
+	cases := []struct {
+		name    string
+		belong  time.Time
+		wantDay time.Time
+	}{
+		{"late evening belongs to next day", time.Date(2026, 6, 20, 23, 0, 0, 0, health.IST), health.Day(2026, time.June, 21)},
+		{"evening belongs to same day", time.Date(2026, 6, 21, 20, 0, 0, 0, health.IST), health.Day(2026, time.June, 21)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			record := sleepRecord(sleepFixtureWrite, tc.belong.Unix(), 1440, 1500)
+			record[sleepMainCountOff] = 1
+			putSleepStage(record, 0, 1440, 1499, 4)
+			putSleepTotals(record, 0, 60, 0, 0)
+
+			rows, _ := parseOneSleep(t, record)
+			if len(rows) != 1 {
+				t.Fatalf("sleep rows = %d, want 1", len(rows))
+			}
+			row := rows[0]
+			if !row.DayKey.Equal(tc.wantDay) || !row.StartedAt.Equal(tc.wantDay) ||
+				!row.EndedAt.Equal(tc.wantDay.Add(time.Hour)) {
+				t.Fatalf("row = day=%s start=%s end=%s, want day=%s start=%s end=%s",
+					row.DayKey.Format(health.DateLayout), formatFixtureTime(row.StartedAt), formatFixtureTime(row.EndedAt),
+					tc.wantDay.Format(health.DateLayout), formatFixtureTime(tc.wantDay),
+					formatFixtureTime(tc.wantDay.Add(time.Hour)))
+			}
+		})
+	}
+}
+
+func TestSleepNapMinuteFieldsUseSleepDayMidnight(t *testing.T) {
+	belong := time.Date(2026, 6, 20, 23, 0, 0, 0, health.IST)
+	record := sleepRecord(sleepFixtureWrite, belong.Unix(), 0, 0)
+	record[sleepFlagsOff+1] = 0
+	putNap(record, 0, 1440, 1499, 60)
+	putNapStage(record, 0, 1440, 1499, 4)
+
+	rows, _ := parseOneSleep(t, record)
+	if len(rows) != 1 || !rows[0].IsNap {
+		t.Fatalf("rows = %+v, want one nap", rows)
+	}
+	day := health.Day(2026, time.June, 21)
+	if !rows[0].DayKey.Equal(day) || !rows[0].StartedAt.Equal(day) ||
+		!rows[0].EndedAt.Equal(day.Add(time.Hour)) {
+		t.Fatalf("nap = day=%s start=%s end=%s, want day=2026-06-21 start=%s end=%s",
+			rows[0].DayKey.Format(health.DateLayout), formatFixtureTime(rows[0].StartedAt),
+			formatFixtureTime(rows[0].EndedAt), formatFixtureTime(day),
+			formatFixtureTime(day.Add(time.Hour)))
+	}
+}
+
+func TestSleepIntervalTwentyHourBoundary(t *testing.T) {
+	const (
+		dayStart    = 1440
+		twentyHours = 20 * 60
+	)
+	cases := []struct {
+		name     string
+		nap      bool
+		start    int
+		end      int
+		wantRows int
+	}{
+		{"main exactly 20 hours served", false, dayStart, dayStart + twentyHours, 1},
+		{"main 20 hours 1 minute not served", false, dayStart, dayStart + twentyHours + 1, 0},
+		{"main zero interval not served", false, 1500, 1500, 0},
+		{"main negative interval not served", false, 1500, 1499, 0},
+		{"nap exactly 20 hours served", true, dayStart, dayStart + twentyHours - 1, 1},
+		{"nap 20 hours 1 minute not served", true, dayStart, dayStart + twentyHours, 0},
+		{"nap zero interval not served", true, 1500, 1499, 0},
+		{"nap negative interval not served", true, 1500, 1498, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			record := sleepRecord(sleepFixtureWrite, sleepFixtureMidnight, 0, 0)
+			if tc.nap {
+				record[sleepFlagsOff+1] = 0
+				putNap(record, 0, tc.start, tc.end, tc.end-tc.start+1)
+				putNapStage(record, 0, tc.start, tc.end, 4)
+			} else {
+				record[sleepMainCountOff] = 1
+				putSleepStage(record, 0, tc.start, tc.end-1, 4)
+				putSleepTotals(record, 0, twentyHours, 0, 0)
+				binary.LittleEndian.PutUint16(record[sleepHeaderStartOff:], uint16(tc.start))
+				binary.LittleEndian.PutUint16(record[sleepHeaderEndOff:], uint16(tc.end))
+			}
+			rows, _ := parseOneSleep(t, record)
+			if len(rows) != tc.wantRows {
+				t.Fatalf("rows = %d, want %d", len(rows), tc.wantRows)
+			}
+		})
+	}
+}
+
+func TestSleepLastEligibleRecordWinsItsDayGroup(t *testing.T) {
+	base := sleepFixtureBase
+	first := sleepRecord(sleepFixtureWrite, sleepFixtureMidnight, 1500, 1560)
+	first[sleepMainCountOff] = 1
+	first[sleepScoreOff] = 70
+	putSleepStage(first, 0, 1500, 1559, 4)
+	putSleepTotals(first, 0, 60, 0, 0)
+	putNap(first, 0, 1800, 1859, 60)
+	putNapStage(first, 0, 1800, 1859, 4)
+
+	second := sleepRecord(sleepFixtureWrite, sleepFixtureMidnight, 1600, 1660)
+	second[sleepMainCountOff] = 1
+	second[sleepScoreOff] = 80
+	putSleepStage(second, 0, 1600, 1659, 4)
+	putSleepTotals(second, 0, 60, 0, 0)
+
+	rows, _ := parseOneSleep(t, append(append([]byte{}, first...), second...))
+	if len(rows) != 1 || rows[0].IsNap {
+		t.Fatalf("rows = %+v, want only the later main", rows)
+	}
+	if !rows[0].StartedAt.Equal(epochUTC(base + 1600*60)) {
+		t.Fatalf("start = %s, want the later record", formatFixtureTime(rows[0].StartedAt))
+	}
+	if rows[0].Score == nil || *rows[0].Score != 80 {
+		t.Fatalf("score = %v, want the later record's 80", rows[0].Score)
+	}
+
+	invalid := sleepRecord(sleepFixtureWrite, sleepFixtureMidnight, 1500, 2701)
+	invalid[sleepMainCountOff] = 1
+	putSleepTotals(invalid, 0, 1200, 0, 0)
+	kept, _ := parseOneSleep(t, append(append([]byte{}, first...), invalid...))
+	if len(kept) != 2 || kept[0].IsNap || !kept[1].IsNap {
+		t.Fatalf("rows after an ineligible record = %+v, want the earlier main and nap", kept)
+	}
+
+	napOnly := sleepRecord(sleepFixtureWrite, sleepFixtureMidnight, 0, 0)
+	napOnly[sleepFlagsOff+1] = 0
+	putNap(napOnly, 0, 1900, 1959, 60)
+	putNapStage(napOnly, 0, 1900, 1959, 4)
+	won, _ := parseOneSleep(t, append(append([]byte{}, first...), napOnly...))
+	if len(won) != 1 || !won[0].IsNap || !won[0].StartedAt.Equal(epochUTC(base+1900*60)) {
+		t.Fatalf("rows after a nap-only record = %+v, want only the nap", won)
+	}
+}

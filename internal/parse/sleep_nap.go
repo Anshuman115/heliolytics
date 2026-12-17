@@ -35,7 +35,7 @@ type sleepNapWindow struct {
 
 // napSleepRows builds one row per nap table entry. The table end minute is
 // inclusive, so the half-open window ends one minute later.
-func napSleepRows(record []byte, base int64, window Window) ([]health.SleepRow, int) {
+func napSleepRows(record []byte, base int64, dayKey time.Time, window Window) ([]health.SleepRow, int) {
 	windows := napWindows(record, base)
 	if len(windows) == 0 {
 		return nil, 0
@@ -45,7 +45,8 @@ func napSleepRows(record []byte, base int64, window Window) ([]health.SleepRow, 
 	var out []health.SleepRow
 	dropped := 0
 	for _, nap := range windows {
-		if !nap.end.After(nap.start) || !window.containsInterval(nap.start, nap.end) {
+		if !nap.end.After(nap.start) || nap.end.Sub(nap.start) > sleepMaxSpan ||
+			!window.containsInterval(nap.start, nap.end) {
 			dropped++
 			continue
 		}
@@ -84,7 +85,7 @@ func napSleepRows(record []byte, base int64, window Window) ([]health.SleepRow, 
 		wake := stageMinutes(stages, 7)
 		out = append(out, health.SleepRow{
 			StartedAt: nap.start, EndedAt: nap.end,
-			DayKey: health.DayOf(nap.start), IsNap: true,
+			DayKey: health.DayOf(dayKey), IsNap: true,
 			TotalMins: light + deep + rem,
 			DeepMins:  deep, RemMins: rem, LightMins: light, WakeMins: wake,
 			Stages: stages,

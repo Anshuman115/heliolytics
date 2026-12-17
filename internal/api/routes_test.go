@@ -1,11 +1,16 @@
 package api
 
 import (
+	"bytes"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/middleware"
 )
 
 func TestNewMuxPanicsOnNilDependency(t *testing.T) {
@@ -221,5 +226,145 @@ func TestRangeCapsAcceptExactBoundaries(t *testing.T) {
 		if failure != nil {
 			t.Fatalf("%s rejected: %s", tc.name, failure.Code)
 		}
+	}
+}
+
+func patternTestRoutes() map[string]map[string]routeEntry {
+	echo := func(label string, params ...string) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if len(params) == 0 {
+				_, _ = io.WriteString(w, label)
+				return
+			}
+			values := make([]string, 0, len(params))
+			for _, name := range params {
+				values = append(values, name+"="+pathParam(r, name))
+			}
+			_, _ = io.WriteString(w, label+" "+strings.Join(values, ","))
+		})
+	}
+	return map[string]map[string]routeEntry{
+		"/api/sleep/deleted":      {http.MethodGet: {handler: echo("deleted")}},
+		"/api/sleep/{id}":         {http.MethodGet: {handler: echo("sleep", "id")}},
+		"/api/sleep/{id}/restore": {http.MethodDelete: {handler: echo("restore", "id")}},
+		"/api/sleep/{date}/score": {http.MethodGet: {handler: echo("score", "date")}},
+	}
+}
+
+func TestRoutePatternsMatchLiteralAndParameters(t *testing.T) {
+	router := newRouter(patternTestRoutes())
+	cases := []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{"literal beats pattern", http.MethodGet, "/api/sleep/deleted", "deleted"},
+		{"single parameter", http.MethodGet, "/api/sleep/abc", "sleep id=abc"},
+		{"parameter with restore", http.MethodDelete, "/api/sleep/abc/restore", "restore id=abc"},
+		{"date parameter with score", http.MethodGet, "/api/sleep/2026-12-06/score", "score date=2026-12-06"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := serve(router, httptest.NewRequest(tc.method, tc.path, nil))
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("status = %d body = %s, want 200", recorder.Code, recorder.Body.String())
+			}
+			if body := recorder.Body.String(); body != tc.body {
+				t.Fatalf("body = %q, want %q", body, tc.body)
+			}
+		})
+	}
+}
+
+func TestRoutePatternsRejectMalformedPaths(t *testing.T) {
+	router := newRouter(patternTestRoutes())
+	paths := []string{"/api/sleep/", "/api/sleep//restore", "/api/sleep/a/b/c"}
+	for _, path := range paths {
+		t.Run(path, func(t *testing.T) {
+			recorder := serve(router, httptest.NewRequest(http.MethodGet, path, nil))
+			if recorder.Code != http.StatusNotFound {
+				t.Fatalf("status = %d body = %s, want 404", recorder.Code, recorder.Body.String())
+			}
+			if code := errorCode(t, recorder); code != "not_found" {
+				t.Fatalf("code = %q, want not_found", code)
+			}
+		})
+	}
+}
+
+func TestRoutePatternWrongMethodIs405WithAllow(t *testing.T) {
+	router := newRouter(patternTestRoutes())
+	cases := []struct {
+		method string
+		path   string
+		allow  string
+	}{
+		{http.MethodPost, "/api/sleep/abc", http.MethodGet},
+		{http.MethodGet, "/api/sleep/abc/restore", http.MethodDelete},
+		{http.MethodPut, "/api/sleep/2026-12-06/score", http.MethodGet},
+	}
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			recorder := serve(router, httptest.NewRequest(tc.method, tc.path, nil))
+			if recorder.Code != http.StatusMethodNotAllowed {
+				t.Fatalf("status = %d body = %s, want 405", recorder.Code, recorder.Body.String())
+			}
+			if allow := recorder.Header().Get("Allow"); allow != tc.allow {
+				t.Fatalf("allow = %q, want %q", allow, tc.allow)
+			}
+			if code := errorCode(t, recorder); code != "method_not_allowed" {
+				t.Fatalf("code = %q, want method_not_allowed", code)
+			}
+		})
+	}
+}
+
+func TestRoutePatternUnsignedRequestIs401BeforeHandler(t *testing.T) {
+	keys := testKeys()
+	guard := middleware.NewGuard(middleware.Guard{
+		Keys:     keys,
+		Policy:   middleware.IPPolicy{},
+		IPLimit:  middleware.NewLimiter(1000, middleware.MaxIPKeys, time.Now),
+		KeyLimit: middleware.NewLimiter(1000, len(keys.Kids()), time.Now),
+		Slots:    middleware.NewSemaphore(2),
+		Nonces:   newFakeNonces(),
+	})
+	called := 0
+	router := newRouter(map[string]map[string]routeEntry{
+		"/api/sleep/{id}": {
+			http.MethodGet: {
+				protected: true,
+				handler: guard.Protect(0, nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					called++
+				})),
+			},
+		},
+	})
+	recorder := serve(router, httptest.NewRequest(http.MethodGet, "/api/sleep/abc", nil))
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d body = %s, want 401", recorder.Code, recorder.Body.String())
+	}
+	if code := errorCode(t, recorder); code != "unauthorized" {
+		t.Fatalf("code = %q, want unauthorized", code)
+	}
+	if called != 0 {
+		t.Fatalf("handler called %d times, want 0", called)
+	}
+}
+
+func TestRoutePatternOutcomeLabelIsPattern(t *testing.T) {
+	var buffer bytes.Buffer
+	handler := middleware.RequestLog(log.New(&buffer, "", 0))(newRouter(patternTestRoutes()))
+	recorder := serve(handler, httptest.NewRequest(http.MethodGet, "/api/sleep/abc", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", recorder.Code)
+	}
+	line := buffer.String()
+	if !strings.Contains(line, "route=/api/sleep/{id}") {
+		t.Fatalf("log line %q missing pattern route", line)
+	}
+	if strings.Contains(line, "route=/api/sleep/abc") {
+		t.Fatalf("log line %q leaked raw path", line)
 	}
 }

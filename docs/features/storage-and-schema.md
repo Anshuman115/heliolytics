@@ -1,6 +1,6 @@
 # Storage and schema
 
-PostgreSQL stores the data. TimescaleDB partitions the seven sample tables by time.
+PostgreSQL stores the data. TimescaleDB partitions the eight sample tables by time.
 
 Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` from it. Three places hold hand-written SQL instead:
 
@@ -24,6 +24,9 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `activity_minutes` | All eight `0x01` bytes, low-nibble mode, off-wrist, blank and temporal validity; wear evidence requires `NOT blank AND NOT out_of_range` |
 | `temperature_samples` | Celsius with two decimals and the on-wrist flag |
 | `hrv_samples` | RMSSD in milliseconds |
+| `sdnn_samples` | SDNN in raw 0.01 ms (`sdnn_centi_ms`, served 1 to 400 ms) with the signed quarter-hour timezone |
+| `sleep_oxygen_nights` | `0x4A` header fields keyed by `belong_time`, with out-of-range flag and sleep-day key |
+| `sleep_oxygen_events` | All 240 `0x4A` slots per night, keyed by `belong_time` and slot |
 | `stress_samples` | Stress spots (`0x12`) and minute scores (`0x13`), keyed by instant and source; flagged rows are retained separately per session. Only eligible minute scores feed the daily average and coverage. |
 | `resp_samples` | Breaths per minute |
 | `spo2_samples` | `0x25` SpO2 with auto or manual mode |
@@ -45,11 +48,11 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `strap_connection_size` | Decoded connection-size replies |
 | `auth_nonces` | Consumed request nonces |
 
-The seven sample tables are hypertables on `sampled_at` with 90-day chunks. A policy compresses chunks older than 30 days. Compression is segmented by `source` for heart rate and SpO2 only. The other tables are not hypertables and are not compressed.
+The eight sample tables are hypertables on `sampled_at` with 90-day chunks. A policy compresses chunks older than 30 days. Compression is segmented by `source` for heart rate and SpO2 only. The other tables are not hypertables and are not compressed.
 
 ## Nullability and value limits
 
-NULL means missing, never zero. The seven sample tables keep out-of-range readings separately from eligible values at the same instant. A flagged reading cannot replace a valid one, even if it arrives later. Measurements, coverage and `canonical_day_keys` exclude flagged samples. A measured zero stays zero. The `daily_metrics` counts are NOT NULL; averages, minimums and scores stay nullable.
+NULL means missing, never zero. The eight sample tables keep out-of-range readings separately from eligible values at the same instant. A flagged reading cannot replace a valid one, even if it arrives later. Measurements, coverage and `canonical_day_keys` exclude flagged samples. A measured zero stays zero. The `daily_metrics` counts are NOT NULL; averages, minimums and scores stay nullable.
 
 The store also checks values before it writes. For example, activity steps in `workout_observations` and auto `activities` must be from 0 to 2147483647 (`health.MaxSteps`, the INT column maximum). A value outside a limit returns an `InvalidRowError`.
 
@@ -67,14 +70,16 @@ Duplicate keys inside one batch collapse when the values match. They fail with `
 
 ## Sleep and workout reconciliation
 
-Sleep and workout uploads insert their candidates into `sleep_observations` and `workout_observations`. Then the store reconciles each group of overlapping candidates:
+Sleep uploads insert their candidates into `sleep_observations`. The store reconciles sleep by `day_key` as one group: all observations of the winning session for that sleep day are the group. Among every session with an observation on that day, the greatest `(observed_at, session_id)` wins, even when the new group is a nap-only night. The canonical `sleep_sessions` rows for that day become the winning group, so stale rows such as removed naps are deleted and a moved day key reports both old and new days in the mutation. A session with no eligible observation for a day writes no rows for it and never erases an earlier group. A retried session whose candidates differ from the stored ones returns `ErrSessionConflict`.
+
+Workout uploads insert their candidates into `workout_observations`. Then the store reconciles each group of overlapping candidates:
 
 1. Grow the group over every stored candidate that overlaps it, including candidates that lost before.
 2. Sort the candidates by `observed_at` descending, then session ID bytewise descending, then start ascending, then end ascending.
 3. Keep a candidate when its half-open interval overlaps no candidate that is already kept.
 4. Delete the canonical rows that did not win, then upsert the winners.
 
-This keeps the rejected history and allows intervals that only touch at an endpoint. A newer candidate can bring back a candidate that lost before. A retried session whose candidates differ from the stored ones returns `ErrSessionConflict`. Auto activities are separate rows. Workout reconciliation never deletes them, and auto replacement never changes workouts.
+This keeps the rejected history and allows intervals that only touch at an endpoint. A newer candidate can bring back a candidate that lost before. Auto activities are separate rows. Workout reconciliation never deletes them, and auto replacement never changes workouts.
 
 ## Canonical change reporting
 
@@ -82,7 +87,7 @@ Each canonical write returns a `Mutation`. It holds the affected IST days, the o
 
 ## Daily domain
 
-The `canonical_day_keys` view unions the day keys of the seven sample tables (`0x01` only from `heart_rate_samples`), `sleep_sessions`, `activities` and `pai_scores`. The application code does not query it. The schema tests check it.
+The `canonical_day_keys` view unions the day keys of the eight sample tables (`0x01` only from `heart_rate_samples`), `sleep_sessions`, `activities` and `pai_scores`. The application code does not query it. The schema tests check it.
 
 The `heart_rate_minute_mean` view aggregates eligible non-spot heart rate per UTC minute and source, truncating the mean to whole bpm. The minute input for calorie and intensity calculations takes the first available source: `0x57`, `0x4C`, `0x55`, then `0x01`, leaving missing minutes empty. Only `0x01` heart rate rows trigger legacy daily rollups, drive auto-activity detection, appear in the existing HR endpoints, or support `canonical_day_keys`.
 

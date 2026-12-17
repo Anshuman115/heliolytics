@@ -9,8 +9,8 @@ import (
 )
 
 // UpdateProfile merges patch onto the singleton profile without clearing
-// omitted fields. A birth date or sex change recomputes every historical load
-// and readiness row in the same transaction.
+// omitted fields. A formula or energy profile change recomputes every
+// historical daily row in the same transaction.
 func UpdateProfile(ctx context.Context, st *store.Store, patch store.ProfilePatch) error {
 	return st.WithTx(ctx, func(tx *store.Tx) error {
 		before, err := tx.GetProfile(ctx)
@@ -33,7 +33,9 @@ func UpdateProfile(ctx context.Context, st *store.Store, patch store.ProfilePatc
 }
 
 func formulaChanged(before, after store.Profile) bool {
-	return !sameDate(before.BirthDate, after.BirthDate) || !sameText(before.Sex, after.Sex)
+	return !sameDate(before.BirthDate, after.BirthDate) || !sameText(before.Sex, after.Sex) ||
+		!sameFloat(before.WeightKg, after.WeightKg) || !sameFloat(before.HeightCm, after.HeightCm) ||
+		!sameInt(before.MaxHR, after.MaxHR)
 }
 
 func sameDate(a, b *time.Time) bool {
@@ -44,6 +46,20 @@ func sameDate(a, b *time.Time) bool {
 }
 
 func sameText(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+func sameFloat(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+func sameInt(a, b *int) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}

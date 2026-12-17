@@ -77,6 +77,52 @@ func (q *Queries) InsertSleepObservations(ctx context.Context, arg InsertSleepOb
 	return err
 }
 
+const listSleepObservationsByDay = `-- name: ListSleepObservationsByDay :many
+SELECT sleep_observations.started_at, sleep_observations.ended_at, sleep_observations.day_key, sleep_observations.is_nap, sleep_observations.score, sleep_observations.total_mins, sleep_observations.deep_mins, sleep_observations.rem_mins, sleep_observations.light_mins, sleep_observations.wake_mins, sleep_observations.stages, sleep_observations.stages_truncated, sleep_observations.observed_at, sleep_observations.session_id
+FROM sleep_observations
+WHERE day_key = $1
+ORDER BY observed_at DESC, session_id DESC, started_at ASC
+`
+
+type ListSleepObservationsByDayRow struct {
+	SleepObservation SleepObservation `json:"sleep_observation"`
+}
+
+func (q *Queries) ListSleepObservationsByDay(ctx context.Context, dayKey pgtype.Date) ([]ListSleepObservationsByDayRow, error) {
+	rows, err := q.db.Query(ctx, listSleepObservationsByDay, dayKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSleepObservationsByDayRow{}
+	for rows.Next() {
+		var i ListSleepObservationsByDayRow
+		if err := rows.Scan(
+			&i.SleepObservation.StartedAt,
+			&i.SleepObservation.EndedAt,
+			&i.SleepObservation.DayKey,
+			&i.SleepObservation.IsNap,
+			&i.SleepObservation.Score,
+			&i.SleepObservation.TotalMins,
+			&i.SleepObservation.DeepMins,
+			&i.SleepObservation.RemMins,
+			&i.SleepObservation.LightMins,
+			&i.SleepObservation.WakeMins,
+			&i.SleepObservation.Stages,
+			&i.SleepObservation.StagesTruncated,
+			&i.SleepObservation.ObservedAt,
+			&i.SleepObservation.SessionID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSleepObservationsBySession = `-- name: ListSleepObservationsBySession :many
 SELECT sleep_observations.started_at, sleep_observations.ended_at, sleep_observations.day_key, sleep_observations.is_nap, sleep_observations.score, sleep_observations.total_mins, sleep_observations.deep_mins, sleep_observations.rem_mins, sleep_observations.light_mins, sleep_observations.wake_mins, sleep_observations.stages, sleep_observations.stages_truncated, sleep_observations.observed_at, sleep_observations.session_id
 FROM sleep_observations

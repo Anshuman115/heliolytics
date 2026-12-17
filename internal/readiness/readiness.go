@@ -19,6 +19,15 @@ const (
 	NameLoad       = "load"
 )
 
+// CenterInValueUnits converts a component's baseline center to the units of
+// its value. HRV is baselined on ln(ms) while its value stays in ms.
+func CenterInValueUnits(name string, center float64) float64 {
+	if name == NameHRV {
+		return math.Exp(center)
+	}
+	return center
+}
+
 const (
 	StatusScored      = "scored"
 	StatusCalibrating = "calibrating"

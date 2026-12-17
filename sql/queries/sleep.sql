@@ -4,6 +4,18 @@ FROM sleep_sessions
 WHERE day_key >= sqlc.arg(from_day) AND day_key <= sqlc.arg(to_day)
 ORDER BY day_key ASC, started_at ASC;
 
+-- name: ListSleepSessionsByDay :many
+SELECT sqlc.embed(sleep_sessions)
+FROM sleep_sessions
+WHERE day_key = sqlc.arg(day_key)
+ORDER BY started_at ASC;
+
+-- name: ListSleepSessionsByStarts :many
+SELECT sqlc.embed(sleep_sessions)
+FROM sleep_sessions
+WHERE started_at = ANY(sqlc.arg(starts)::timestamptz[])
+ORDER BY started_at ASC;
+
 -- name: ListSleepSessionsOverlapping :many
 SELECT sqlc.embed(sleep_sessions)
 FROM sleep_sessions

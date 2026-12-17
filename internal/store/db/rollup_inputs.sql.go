@@ -59,6 +59,10 @@ WITH unioned AS (
   SELECT 'spo2'::text, sp.day_key, sp.sampled_at, sp.pct::float8
   FROM spo2_samples sp
   WHERE NOT sp.out_of_range AND sp.sampled_at >= $1 AND sp.sampled_at < $2
+  UNION ALL
+  SELECT 'sdnn'::text, sd.day_key, sd.sampled_at, sd.sdnn_centi_ms::float8 / 100
+  FROM sdnn_samples sd
+  WHERE NOT sd.out_of_range AND sd.sampled_at >= $1 AND sd.sampled_at < $2
 ), computed AS (
   SELECT metric, day_key, sampled_at, value,
          MIN(sampled_at) OVER (PARTITION BY metric, day_key) AS day_start

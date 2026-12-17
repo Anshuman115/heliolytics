@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -27,6 +28,8 @@ func TestDailyMetricsKeepsNullsAndZeros(t *testing.T) {
 	seed(t, st, `INSERT INTO daily_metrics
 		(day_key, readiness, readiness_components)
 		VALUES ('2026-10-02', 42, '{"status":"scored","score":42,"raw":50,"baselineNights":20,"components":[],"flags":[]}'::jsonb)`)
+	seed(t, st, `INSERT INTO daily_energy (day_key, total_kcal, minutes_with_data)
+		VALUES ('2026-10-02', 1234, 100)`)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/daily-metrics?from=2026-10-01&to=2026-10-03", nil)
 	signRequest(t, keys, "web", req, nil)
@@ -73,8 +76,14 @@ func TestDailyMetricsKeepsNullsAndZeros(t *testing.T) {
 	if _, present := first["timeInBedMins"]; !present {
 		t.Fatal("timeInBedMins key missing")
 	}
+	if value, present := first["dayCaloriesKcal"]; !present || value != nil {
+		t.Fatalf("dayCaloriesKcal = %v (present=%v), want null", value, present)
+	}
 
 	second := body.Days[1]
+	if kcal, ok := second["dayCaloriesKcal"].(float64); !ok || kcal != 1234 {
+		t.Fatalf("dayCaloriesKcal = %v, want 1234", second["dayCaloriesKcal"])
+	}
 	if second["readinessStatus"] != "scored" {
 		t.Fatalf("readinessStatus = %v", second["readinessStatus"])
 	}
@@ -114,6 +123,7 @@ func TestSleepChoosesLongestMainAndSeparatesNaps(t *testing.T) {
 		Days []struct {
 			DayKey string `json:"dayKey"`
 			Main   *struct {
+				ID              string  `json:"id"`
 				TotalMins       float64 `json:"totalMins"`
 				StagesTruncated bool    `json:"stagesTruncated"`
 				Stages          []struct {
@@ -121,6 +131,7 @@ func TestSleepChoosesLongestMainAndSeparatesNaps(t *testing.T) {
 				} `json:"stages"`
 			} `json:"main"`
 			Naps []struct {
+				ID        string   `json:"id"`
 				Score     *float64 `json:"score"`
 				TotalMins float64  `json:"totalMins"`
 			} `json:"naps"`
@@ -134,11 +145,19 @@ func TestSleepChoosesLongestMainAndSeparatesNaps(t *testing.T) {
 	if day.Main == nil || day.Main.TotalMins != 400 {
 		t.Fatalf("main = %+v, want the 400-minute session", day.Main)
 	}
+	wantMainID := fmt.Sprintf("s20261001m%d", time.Date(2026, 10, 1, 13, 0, 0, 0, time.UTC).Unix())
+	if day.Main.ID != wantMainID {
+		t.Fatalf("main id = %q, want %q", day.Main.ID, wantMainID)
+	}
 	if !day.Main.StagesTruncated || len(day.Main.Stages) != 1 || day.Main.Stages[0].Type != 5 {
 		t.Fatalf("stages = %+v truncated=%v", day.Main.Stages, day.Main.StagesTruncated)
 	}
 	if len(day.Naps) != 1 || day.Naps[0].TotalMins != 68 {
 		t.Fatalf("naps = %+v", day.Naps)
+	}
+	wantNapID := fmt.Sprintf("s20261001n%d", time.Date(2026, 10, 1, 7, 0, 0, 0, time.UTC).Unix())
+	if day.Naps[0].ID != wantNapID {
+		t.Fatalf("nap id = %q, want %q", day.Naps[0].ID, wantNapID)
 	}
 	if day.Naps[0].Score != nil {
 		t.Fatalf("nap score = %v, want null", *day.Naps[0].Score)

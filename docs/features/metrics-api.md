@@ -11,11 +11,19 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /health` | public | none | Text `ok`. It never reads the database |
 | `GET /version` | public | none | `commit` and `builtAt`. Each is null when the build did not set it |
 | `GET /api/daily-metrics` | signed | 366 days | `days`: one row for each stored IST day |
-| `GET /api/sleep` | signed | 366 days | `days`: `dayKey`, `main`, `naps` |
+| `GET /api/sleep` | signed | 366 days | `days`: `dayKey`, `main`, `naps`; each session has `id` |
+| `GET /api/sleep/{id}` | signed | none | One session's served times, stage minutes and efficiency |
+| `PATCH /api/sleep/{id}` | `phone` only | none | 200 with the updated `sleep-id` session |
+| `DELETE /api/sleep/{id}` | `phone` only | none | 204 with an empty body |
+| `POST /api/sleep/{id}/restore` | `phone` only | none | 204 with an empty body |
+| `GET /api/sleep/deleted` | signed | none | `{count, items}` of soft deleted sessions |
+| `GET /api/sleep/{date}/score` | signed | none | One sleep day's score, band, factor ratings and thresholds |
+| `GET /api/nights/{date}/vitals` | signed | none | One sleep day's night heart rate, HRV and breathing series |
 | `GET /api/activities` | signed | 366 days | `activities`: workouts and auto activities |
+| `GET /api/week-summary` | signed | none | Seven days from a Monday `weekStart`, last week's totals and the busiest day |
 | `GET /api/metrics/hr` | signed | 31 days | `days`: compact heart rate blocks; single-day reads add `latest`, `minuteSummary`, `secondBySecond`, `spotReadings` |
 | `GET /api/metrics/temperature` | signed | 31 days | `days`: compact temperature blocks |
-| `GET /api/metrics/series` | signed | 31 days | `days`: compact blocks with a `metric` key |
+| `GET /api/metrics/series` | signed | 31 days | `days`: compact blocks with a `metric` key (`hrv`, `stress`, `resp`, `spo2`, `sdnn`) |
 | `GET /api/metrics/coverage` | signed | no parameters | `hasData`, `lastIngestAt`, `dataThrough`, `types`, `cursors` |
 | `GET /api/profile` | signed | none | Profile, preferences, extras and sleep need |
 | `GET /api/hr-zones` | signed | none | `maxHr` and `source` (`profile`, `age` or null) |
@@ -24,7 +32,18 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/goals` | signed | none | Saved targets, `limits` and `suggested` |
 | `PUT /api/goals` | `phone` only | none | 204 with an empty body |
 | `GET /api/steps` | signed | none | One IST day of hourly steps, goal progress and thirty daily totals |
+| `GET /api/your-normal` | signed | none | Overnight signals against their usual band over the last 30 nights |
+| `GET /api/breathing` | signed | none | One IST night's breathing disturbances, personal band and seven-night series |
+| `GET /api/check-ins` | signed | none | One IST day's check-in answer |
+| `PUT /api/check-ins/{date}` | `phone` only | none | 204 with an empty body |
+| `GET /api/notes` | signed | none | One IST day's note lines by slot |
+| `GET /api/sleep-plan` | signed | none | The sleep plan computed from goals, profile and stored wake times |
+| `PUT /api/sleep-plan` | `phone` only | none | 200 with the stored `sleep-plan` |
+| `GET /api/morning-summary` | signed | none | One night ending on `date` against its plan |
 | `GET /api/wear-segments` | signed | 31 days | One IST day, or `days` oldest first, of wear segments |
+| `GET /api/regularity` | signed | none | Sleep regularity index, seven nights, usual times and thirty-night strip |
+| `GET /api/metrics/{metricId}/trend` | signed | none | Weekly averages and readiness week counts over the last 12 months |
+| `GET /api/compare` | signed | none | Two metrics over a period, with per-day state, shared-day count and moved-together count |
 | `POST /api/ingest` | `phone` only | none | The per-type ingest result |
 
 An unknown path gets 404 `not_found`. A known path with another method, including `HEAD`, gets 405 `method_not_allowed`. The `Allow` header lists the accepted methods.
@@ -39,11 +58,19 @@ No other route exists. The API does not serve separate routes for workout lists,
 
 Every key is present. A metric that the store does not hold is null, never zero. `spo2Samples`, `napCount`, `workoutCount` and `autoActivityCount` are counts and are always numbers.
 
+`dayCaloriesKcal` is the rounded whole-day energy estimate for the IST day, null when the profile lacks weight, height or birth date or the day has no eligible energy minute. It is stored separately from `workoutCalories`; no other calorie key is served.
+
 `readiness` and `readinessComponents` come from the stored row. `readinessStatus` is the `status` field inside the components. `readinessBand` comes from the stored score: `good` at 67 or more, `fair` at 34 to 66, and `low` at 33 or less. Clients do not compute the band. A day with too few inputs keeps its status and has a null score.
+
+`verdict` is `Push` at 80 or more, `Train` from 67 to 79, `Easy` from 34 to 66 and `Rest` below 34, only when the day's readiness status is `scored`; otherwise null. `recoveryBaseline` is `{average,nightsScored}` over the scored readiness days in the 30 IST days before the row's day; `average` is rounded half up and null when `nightsScored` is 0. `sleepDebtMin` is `max(0, target - asleep minutes of the day's main sleep and naps)`, where `target` is the saved `sleep_min` goal, else the profile sleep need; it is null when the target or sleep is missing.
+
+Each `readinessComponents.components` entry adds `series7` (the contributor's `value` for the seven IST days ending on the row's day, oldest first, null where missing), `delta` (`value - center` in the units of `value`, null if either is null; `hrv` has its `center` in ln(ms), so its delta is `value - exp(center)` in ms) and `effect`. `effect` orients `z` toward benefit: `hrv` and `hrv_balance` higher helps; `sleeping_hr` and `resp_rate` higher holds back; `skin_temp` is two-sided (`-abs(z)`). Oriented z `>= 0.5` is `helping`, `> -0.5` and `< 0.5` is `normal`, `> -1` and `<= -0.5` is `holdingBackALittle`, and `<= -1` is `holdingBack`; a null `z` or an unmapped contributor is null.
 
 Only stored IST days appear. A calendar gap has no row. Clients draw a gap as a gap, never as a zero or a `no_data` day. The sleep, activity and series routes follow the same rule.
 
-A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A client adds each offset to `startTime` to get the time of the matching value.
+A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A client adds each offset to `startTime` to get the time of the matching value. The `sdnn` blocks hold eligible SDNN samples in milliseconds.
+
+`hrvSdnn` carries the SDNN summary for each row. It is null when the day has no eligible SDNN value in its 30-day window. Otherwise it has `todayMs` (the last eligible sample on that day, null when the day has none), `avg7Ms`, `min7Ms`, `max7Ms`, `days7` over daily means in the seven IST days ending on the row's day, and the same 30-day fields over the thirty IST days ending on that day. Days with no SDNN value are skipped, never zero. `usualLow7Ms` and `usualHigh7Ms` are the 25th and 75th daily-value percentiles when at least 5 of the 7 days have a value; `usualLow30Ms` and `usualHigh30Ms` use the same 14-day minimum as the other normal bands. SDNN never changes `hrvRmssd` or readiness.
 
 ## Heart rate
 
@@ -56,15 +83,45 @@ A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A 
 
 `detailFrom` and `detailTo` are RFC3339 timestamps forming the half-open window `[detailFrom, detailTo)`. They must appear together, inside one requested IST day, and span at most 600 seconds; the exclusive next midnight is a valid end. Unpaired or unparseable values get 400 `invalid_date`. Reversed bounds, a multi-day range or a window outside the day get 400 `invalid_range`. A window over 600 seconds gets 400 `range_too_large`. Detail keeps one reading per exact second, preferring `0x57` then `0x4C` then `0x55`; an ineligible source never hides a valid lower-priority one. Gaps stay gaps. An empty window returns `points: []` with null `minBpm` and `maxBpm`. `0x02` is served only as a spot, and `0x46` is never served here.
 
+## Sleep
+
+`GET /api/sleep` returns one entry per stored IST sleep day, with `main` (or null) and `naps` (an array, empty when none). Every served main and nap carries an `id`: an opaque URL-safe string derived from the sleep day, the kind (`m` main, `n` nap) and the original start instant, for example `s20260621m1782066600`. The same session gets the same id after re-upload and rebuild. A nap's `score` is null.
+
+A sleep day is the IST date of the record's belong time (offset 4) plus 2 hours. Minute fields count from the IST midnight of that day minus 24 hours, so raw minute 1440 is that day's midnight and 1500 is 01:00 IST. An interval longer than 20 hours or ending at or before its start is not served. One eligible night record wins each sleep day as a group: the last eligible record in one upload, then the greatest `(observed_at, session_id)` across uploads. A winning group without naps removes the earlier naps, a valid nap-only group can win, and a record with no eligible session never replaces an earlier group.
+
+The served session is the strap row with its edit applied. `GET /api/sleep/{id}` returns `id`, `dayKey`, `nap`, `start`, `end`, `originalStart`, `originalEnd`, `edited`, `score`, `efficiencyPct` and `stageMin {deep,rem,light,wake}`. `start` and `end` are the served bounds and the original fields are the strap bounds. The id always derives from the strap row, never from edited bounds. A trimmed session clips its stages to the new bounds, recomputes stage minutes, `total = deep + rem + light` and efficiency, and has a null `score`; a session with no stages keeps its strap minute totals and only changes bounds. `efficiencyPct` is `round(100 * total / (total + wake))` and null when time in bed is zero.
+
+`PATCH /api/sleep/{id}` accepts a strict JSON object with only `start` and `end` as RFC 3339 UTC instants. Missing, extra or malformed fields get 400 `invalid_body`. `start` must be before `end`, and both must lie inside the original bounds; otherwise 422 `invalid_range` and nothing changes. Setting the original bounds clears the edit. A deleted session answers 404 `not_found`.
+
+`DELETE /api/sleep/{id}` soft deletes a session and `POST /api/sleep/{id}/restore` clears the delete within seven days. Both are idempotent 204 writes: a repeated delete keeps `deletedAt`, and restoring a session that is not deleted changes nothing. Restoring once `deletedAt + 7 days` has passed gets 409 `restore_expired`. Unknown or deleted ids answer 404 `not_found` on PATCH, and unknown ids answer 404 on DELETE and restore. Deleting removes the session from `GET /api/sleep` and from daily totals; restoring puts it back. Every write reruns the rollup for the session's sleep day in the same transaction.
+
+`GET /api/sleep/deleted` returns `count` and `items` for soft deleted sessions whose `deletedAt + 7 days` is still after now, ordered by `dayKey` descending then served `start` descending. Each item has `id`, `dayKey`, `start`, `end`, `nap`, `score`, `deletedAt` and `restoreUntil`. `start` and `end` are the served bounds, and `score` is null for naps or when absent.
+
+## Breathing
+
+`GET /api/breathing?date=YYYY-MM-DD` serves the requested IST night, today when `date` is absent. A repeated or malformed `date` gets 400 `invalid_date`. Every key is present: `dayKey`, `events`, `perHour`, `band`, `nights7` and `reason`.
+
+An unflagged `0x4A` night joins the requested sleep day when the IST date of `belong_time` plus two hours equals `date`. Exactly one unflagged night gives `events` from its event count, even when the main sleep is missing or trimmed. `perHour` is `events * 60 / asleep minutes`, rounded to one decimal, only with a served main sleep that is not trimmed and has at least 120 asleep minutes; asleep minutes are the served `totalMins`. More than one unflagged night gives null `events` and `perHour` with reason `multiple_nights`.
+
+When `perHour` is null, `reason` is the first match: `no_night` (no unflagged night), `multiple_nights`, `no_main_sleep` (missing or deleted main sleep), `trimmed` (trimmed main sleep) or `short_sleep` (under 120 asleep minutes). It is null when `perHour` has a value. `nights7` lists the seven nights ending on `date`, oldest first, with `perHour` null where missing; the last entry is the requested night. `band` is the 25th and 75th percentile of the prior fourteen nights' `perHour` values (`date - 14` to `date - 1`, nights with a value only), rounded to one decimal, and null with fewer than seven values.
+
+## Sleep score and night vitals
+
+`GET /api/sleep/{date}/score` answers the main sleep of sleep day `date`, after edits. `dayKey` is `date`. `score` is the strap score of that session, null when trimmed or absent; `band` is the readiness band (`good` at 67 or more, `fair` at 34 to 66, `low` at 33 or less), null without a score. `factors` always holds `asleep` and `awakeAfterOnset`, each with `key`, `label`, `value`, `unit` (`min`), `rating` and `need` when one applies. `asleep` has the session's asleep minutes and the target from goals `sleepMin`, else the profile sleep need; its rating is `onTrack` at 90% or more, `holdingBackALittle` at 75% to 89% and `holdingBack` below 75%. `awakeAfterOnset` has the wake minutes after the first asleep stage (light, deep or REM); its rating is `helping` under 20 minutes, `onTrack` up to 30, `holdingBackALittle` up to 45 and `holdingBack` above 45. A factor without the input to rate has a null `rating`. `thresholds` carries the fixed bounds `onTrackPct` 90, `holdingBackPct` 75 and `awake {helpingMaxMin 20, onTrackMaxMin 30, holdingBackMaxMin 45}`. A bad date gets 400 `invalid_date`.
+
+`GET /api/nights/{date}/vitals` answers the same main sleep. `sleepStart` and `sleepEnd` are the served session bounds in UTC. `hrMin`, `hrMinAt` and `hrAvgAsleep` come from minute heart rate from source `0x01` inside asleep stages only, with the earliest minute on a tie. `hrv` is the mean RMSSD of the night's HRV samples. `hrSeries` and `breathSeries` are five-minute UTC bucket means inside asleep stages with no interpolation. A night with no asleep heart rate returns null heart-rate fields and both series as empty arrays. A deleted or absent sleep day returns `dayKey` with every other field null and both series empty. A bad date gets 400 `invalid_date`.
+
 ## Coverage
 
-`types` has exactly the eleven measured codes: `0x01`, `0x05`, `0x06`, `0x0D`, `0x13`, `0x25`, `0x2E`, `0x38`, `0x46`, `0x48` and `0x49`. Each value is the watermark of the stored canonical rows, or null when there are none. `0x26` is raw only and never appears. `lastIngestAt` is the time the server received the latest stored session. `dataThrough` is the latest watermark of all types. `cursors` is a separate object of confirmed transfer marks keyed by part key (for example `0x57`), each the RFC3339 next START the phone supplied for a complete transfer. It is `{}` until a mark exists and never depends on `types`.
+`types` has exactly the eleven measured codes: `0x01`, `0x05`, `0x06`, `0x0D`, `0x13`, `0x25`, `0x2E`, `0x38`, `0x46`, `0x48` and `0x49`. `0x4E` uses cursors only and never appears in `types`. Each value is the watermark of the stored canonical rows, or null when there are none. `0x26` is raw only and never appears. `lastIngestAt` is the time the server received the latest stored session. `dataThrough` is the latest watermark of all types. `cursors` is a separate object of confirmed transfer marks keyed by part key (for example `0x57`), each the RFC3339 next START the phone supplied for a complete transfer. It is `{}` until a mark exists and never depends on `types`.
 
 ## Profile and HR zones
 
 `GET /api/profile` returns all 15 keys (`name`, `birthDate`, `sex`, `heightCm`, `weightKg`, `units`, `timeFormat`, `weekStart`, `activityLevel`, `onBetaBlockers`, `pregnant`, `sleepNeedMin`, `sleepNeedSource`, `sleepNeedAgeRangeMin`, `sleepNeedAgeRangeMax`). Absent fields stay null. When `sleepNeedMin` is stored, `sleepNeedSource` is `profile`. Otherwise, when `birthDate` is set, `sleepNeedMin` uses the age guideline midpoint, `sleepNeedSource` is `age`, and `sleepNeedAgeRangeMin`/`Max` carry the guideline bounds. Without either input, all four sleep-need fields stay null.
 
 `GET /api/hr-zones` returns `{"maxHr": ..., "source": ...}` in bpm. An explicit `maxHr` setting sets `source` to `profile`. Otherwise a valid `birthDate` yields the rounded `208 - 0.7 * age` estimate with `source` `age`. Without either input, both fields stay null.
+
+A `PUT /api/profile` that changes `birthDate`, `sex`, `heightCm`, `weightKg` or `maxHr` reruns the rollup for every stored day in the same transaction.
 
 ## Goals
 
@@ -79,6 +136,22 @@ A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A 
 | `activeKcal` | 100 | 2000 | 50 |
 
 `suggested` is separate from saved targets and uses the previous 30 completed IST days. Steps and sleep are averages over days with a recorded value for that metric, including recorded zeros. Workouts are the recorded workout count multiplied by 7/30, excluding auto activities. A result within its control's bounds rounds to the nearest step, with ties rounded up. Without a result within bounds the suggestion is null; active hours and active kcal are also null because their daily values are not stored. `suggested` itself is null if none are available. Reading suggestions never saves them as targets.
+
+## Check-ins and notes
+
+`GET /api/check-ins?date=YYYY-MM-DD` serves one IST day, today when `date` is absent. A repeated or malformed `date` gets 400 `invalid_date`. An unanswered day returns `{"dayKey":"YYYY-MM-DD"}`. A saved answer returns `dayKey`, `score` from 1 to 5 and `answeredAt` in RFC 3339 UTC.
+
+`PUT /api/check-ins/{date}` accepts `{"score":N}` where `N` is a JSON integer from 1 to 5. Any other score, wrong type, missing or extra key gets 400 `invalid_body`. A malformed or missing date gets 400 `invalid_date`. Success returns 204. The server sets `answeredAt` on the first save and when the score changes; repeating the same score keeps the stored `answeredAt`. A rejected write changes nothing.
+
+`GET /api/notes?date=YYYY-MM-DD` serves one IST day, today when `date` is absent, and validates `date` like check-ins. It returns `dayKey` and `notes`, an object keyed by slot with the text line. A day without notes returns `notes` as `{}`. There is no write route; rows come from import and are copied by rebuild.
+
+## Sleep plan and morning summary
+
+`GET /api/sleep-plan` returns every key: `sleepNeedMin`, `targetMin`, `targetSource`, `wakeWeekday`, `wakeWeekend`, `daysMask`, `windDownLeadMin`, `bedtime`, `nightsWorn`, `nights` and `updatedAt`. Without a stored plan every field is null. `sleepNeedMin` is the profile sleep need (explicit or from the age guideline when the profile has a birth date). `targetMin` is the goals sleep target with `targetSource` `goal`, else the profile need with `need`; both are null when neither is known. `bedtime` is tonight's planned lights-out: the wake that applies to the night ending tomorrow IST (`wakeWeekend` when tomorrow is Saturday or Sunday) minus `targetMin` on the 24-hour clock, null when tomorrow is disabled in `daysMask` or `targetMin` is null. `nights` lists the finished nights of the last seven IST days, newest last, each `{dayKey,result}` with `result` `hit` within 15 minutes of the planned bedtime, `near` within 45 and `miss` otherwise. `nightsWorn` is `{n,of}`: main-sleep nights in the last 14 IST days over the 14 nights that settle the plan. `updatedAt` is the stored instant in RFC 3339 UTC.
+
+`PUT /api/sleep-plan` accepts a strict JSON object with `wakeWeekday` and `wakeWeekend` as local `HH:MM` clock times, `daysMask` as seven Monday-first `0`/`1` flags, and an optional integer `windDownLeadMin` from 0 to 1440. An omitted lead keeps the stored one. Malformed JSON, missing, extra or wrong-type keys get 400 `invalid_body`. An invalid time, mask or lead gets 422 `invalid_sleep_plan` and changes nothing. Success returns 200 with the full `sleep-plan`.
+
+`GET /api/morning-summary?date=YYYY-MM-DD` serves the night ending on `date`, today when `date` is absent; a repeated or malformed `date` gets 400 `invalid_date`. `plan` carries the applicable wake time and lights-out time for that date's day type and requirement bit, `sleepNeedMin` the profile need; a day the plan does not run has no bed or wake. A weekend date uses `wakeWeekend`. `actual` carries the served main sleep's IST wall-clock `bed` and `wake` and `asleepMin`, or null fields without one. `deltas.bedMin` and `deltas.wakeMin` are actual minus plan in minutes, using the shortest signed difference across midnight. `streak` counts consecutive hit nights ending on `date`. `alarm` is always null.
 
 ## Battery history
 
@@ -100,6 +173,22 @@ A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A 
 
 A zero-step minute is a recorded observation: it sets `asOfAt` and makes the day appear in `totals30`, but it adds nothing to goal progress. Late data moves `asOfAt` only when it is newer.
 
+## Your normal
+
+`GET /api/your-normal?date=YYYY-MM-DD` serves the requested IST day, today when `date` is absent, and compares four overnight signals with the user's own recent band. A repeated or malformed `date` gets 400 `invalid_date`. `dayKey`, `baseline {nights, of}` and `signals` are always present. `of` is the 14 eligible nights a band needs, and `nights` is the number of nights with a main sleep in the 30-night reference window before `date`.
+
+The reference window is the 30 nights before `date`; the target night never enters it, and later nights do not change it. `low` and `high` are the 25th and 75th percentiles with linear interpolation at p × (n − 1), present only with at least 14 eligible nights. `previousLow` and `previousHigh` use the 30 nights before that window. `nightsCounted` is the nights in the reference window with a value, and `partialNights` is the nights with a main sleep but no value for that signal. A signal absent from today, the reference window and the previous window is omitted.
+
+The four signals, in order, are `hrv` (`HRV`, `hrv_rmssd_ms`), `rhr` (`Resting HR`, `resting_hr`), `breath` (`Breath`, `resp_rate`) and `temp` (`Skin temperature`, `skin_temp_dev_c`). With no stored data, `baseline.nights` is 0 and `signals` is `[]`.
+
+## Week summary
+
+`GET /api/week-summary?weekStart=YYYY-MM-DD` requires a Monday and echoes it. A missing, repeated or malformed date, or a date that is not a Monday, gets 400 `invalid_date`. `days` always has seven entries oldest first, each with `dayKey`, `recorded`, `steps`, `goalMet`, `activeMin`, `workouts` and `asleepAfter`. A day with canonical data is `recorded` true; an unrecorded day has null measurements. A recorded zero-step day stays `recorded` true with `steps` 0. `goalMet` compares steps with the saved steps goal and is null without steps or a goal.
+
+`activeMin` counts moderate and vigorous minutes. An eligible minute is an observed usable `activity_minutes` minute outside served sleep and not off-wrist. With a valid heart-rate reserve (minute heart rate from `0x57`, `0x4C`, `0x55` then `0x01`; rest is the median `daily_resting_hr` in `[D-90, D)`, falling back to the median served `resting_hr` in that window when none exists; max is the profile `maxHr` or `208 - 0.7 * age`; max above rest), a minute at 40 per cent or more of the reserve is moderate and 60 per cent or more is vigorous; a valid heart rate wins over steps. Without a valid reserve, 100 steps or more is moderate and 130 or more is vigorous. Minutes below the moderate threshold are light and not counted.
+
+`workouts` counts the finished `workout` rows from `/api/activities` for the day. `asleepAfter` is the IST `HH:MM` onset of the main sleep of sleep day `D+1`, null when the night has no main sleep. `lastWeek` gives the sums of `steps`, `activeMin` and `workouts` over the seven days before `weekStart`; it is null when no prior day is recorded, and `steps` is null when none of those days has a steps total. `busiestDay` is the day with the most steps, earliest on ties, null when no day has steps.
+
 ## Wear segments
 
 `GET /api/wear-segments?date=YYYY-MM-DD` serves one IST day. `from` and `to` instead return `{"days":[...]}` oldest first, with the same 30-day default and 31-day cap as `/api/metrics/hr`. `date` with `from` or `to` gets 400 `invalid_date`. Every day is present in a range, including a day with no data.
@@ -107,6 +196,37 @@ A zero-step minute is a recorded observation: it sets `asOfAt` and makes the day
 Each day has `dayKey`, `wornMin`, `partial`, `thresholdMin` (600) and `segments`. Segments come from usable `activity_minutes` rows: not blank and not flagged. A minute is `charging` when its first byte is `0x76`, `off` when it is off wrist (`0x73`, `0x7E`, or low nibble 3 or 6), and `worn` otherwise. Adjacent minutes of one state merge into one segment with IST `HH:MM` `start` and exclusive `end`, clipped to the day; a run ending at midnight ends at `24:00`. A blank, flagged or missing minute ends the segment and is never filled.
 
 `wornMin` is the count of worn minutes: null when the day has no usable minute, and 0 when every usable minute is off or charging. `partial` is true when `wornMin` is null or below `thresholdMin`. With no evidence `segments` is `[]`.
+
+## Regularity
+
+`GET /api/regularity?date=YYYY-MM-DD` serves the requested IST day, today when `date` is absent. A repeated or malformed `date` gets 400 `invalid_date`. Sleep days and state days up to and including today IST count; days after today do not. Minutes of today later than the request have no wear data and stay unknown, so they are not compared. Every key is present:
+
+- `dayKey` is the requested date.
+- `index` is the Sleep Regularity Index for the last seven sleep days ending on `date`, ignoring days after today, or null with fewer than `minNights` (always 5) main sleeps in those seven days or with no comparable minutes. Naps and deleted sessions never count.
+- `nightsUsed` is the number of main sleeps in the last seven days.
+- `usual` holds the circular median onset and wake in IST `HH:MM` over the last thirty nights, or null without a main sleep.
+- `nights` has one entry per calendar day of the last seven ending on `date`, oldest first, with `dayKey`, nullable `onset`, `wake` and `score`.
+- `series30` has one entry per calendar day of the last thirty ending on `date`, oldest first, with `dayKey` and nullable `score`.
+
+Each IST minute of a counted day is asleep inside a served main sleep interval, awake when worn outside sleep, and unknown otherwise. The index and nightly scores compare asleep and awake minutes at the same IST minute 24 hours apart on consecutive days; unknown minutes are skipped. A nightly score uses the pair ending that night and is null without comparable minutes. A score is round half up of `max(0, 200 * matches / compared - 100)`. The band thresholds are regular at 70 or more, fair at 50 to 69, and irregular below 50; the route does not send a band field.
+
+## Year trend
+
+`GET /api/metrics/{metricId}/trend?range=year` serves exactly 52 Monday weeks ending with the week containing today IST. `range` must be `year`; a missing or other value gets 400 `invalid_range`. The metric must be `hrv`, `sleepScore`, `restingHr`, `stressAvg`, `steps`, `regularity`, `readiness`, `energy`, `vo2max` or `recoveryTime`; an unknown id gets 400 `invalid_metric`. Every key is present: `metricId`, `range`, `from` (the Monday of the oldest of the 52 weeks, 51 weeks before the current week's Monday), `to` (today), `label` (`Last 12 months`), `points` and `counts`.
+
+Daily values come from `daily_metrics`: `hrv` is `hrv_rmssd_ms`, `sleepScore` is `sleep_score`, `restingHr` is `resting_hr`, `stressAvg` is `stress_avg`, `steps` is `steps` and `readiness` is `readiness`. `regularity` is the nightly regularity score for that day, the same score `/api/regularity` reports. `energy`, `vo2max` and `recoveryTime` have no values and return null points.
+
+`points` has exactly 52 entries, one for each Monday week from the week containing `to` back to `from`, newest first. The newest week is partial: it covers its days up to `to`. Each point is `{weekStart, avg, daysWithData}`: `avg` is the rounded mean of the daily values in that week, and null for an empty week; `daysWithData` counts the days in the week with a value, 0 for an empty week.
+
+`counts` is `{good, fair, low}`: the number of the same 52 weeks with at least one readiness value, banded by the rounded mean readiness with `readiness.Band` (`good` 67 or more, `fair` 34 to 66, `low` 33 or less).
+
+## Compare
+
+`GET /api/compare?metrics=A,B&range=day|week|month|6m|year` compares two distinct allowlisted metric ids in the order given. The range covers 1, 7, 30, 180 or 365 IST days ending today; `from` is `to - (days - 1)`. A missing, repeated or unknown `range` gets 400 `invalid_range`; a missing, repeated, malformed or wrong-length metrics list, the same id twice or an unknown id gets 400 `invalid_metric`. The reply echoes `range` and `metrics` in request order and has `sharedDays`, `movedTogetherDays`, `link` and `series`.
+
+`series` is oldest first, one entry for each day in the range where at least one metric has a value. Each entry has `dayKey`, `a`, `b` and `state`: `a` and `b` are the rounded daily values of the first and second metric, null when that metric has no reading on the day. A metric's band on day D is the 25th and 75th percentile of its values over the 30 days `D-30` to `D-1`, present only with at least 14 values. A value above its band's high is above, below its low is below, otherwise inside. `state` is `together` when both values are outside their bands on the same side, `apart` when they are outside on opposite sides, `mixed` when either value is inside its band, and null when either value or band is missing.
+
+`sharedDays` counts days with both values and both bands, and `movedTogetherDays` counts days with state `together`. `link` is always null.
 
 ## Writes
 
@@ -140,7 +260,7 @@ Each request passes these layers in order: the access log, the request timeout, 
 3. It checks the MAC.
 4. It checks the permission.
 5. It applies the kid rate limit.
-6. On `PUT /api/profile`, `PUT /api/goals` and `POST /api/ingest` only, it takes a body slot, reads the bounded body and checks its hash.
+6. On `PUT /api/profile`, `PUT /api/goals`, `PUT /api/check-ins/{date}`, `PUT /api/sleep-plan`, `PATCH /api/sleep/{id}` and `POST /api/ingest` only, it takes a body slot, reads the bounded body and checks its hash.
 7. It runs the route preparation.
 8. It consumes the nonce.
 
@@ -154,5 +274,7 @@ Then the handler runs.
 - `internal/api/steps.go` and `internal/steps/steps.go`: the steps day, its buckets and its pure derivation.
 - `internal/api/ingest.go` and `internal/api/profile.go`: the write bodies.
 - `internal/store/metrics_list.go`: stored rows to models.
+- `internal/api/week_summary.go` and `internal/health/intensity.go`: the week summary and minute intensity.
+- `internal/api/trends_compare.go`: the year trend and compare routes; `internal/api/regularity.go` shares the nightly regularity score.
 
 See [the request walkthrough](go-request-walkthrough.md) for a step-by-step example.

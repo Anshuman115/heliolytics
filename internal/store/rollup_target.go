@@ -79,20 +79,17 @@ func (t *Tx) ReadRollupInputs(ctx context.Context, fromDay, toDay time.Time) (Ro
 	fromAt := fromDay
 	toAt := nextDay(toDay)
 
-	sleepRows, err := t.q.ListSleepSessions(ctx, db.ListSleepSessionsParams{
-		FromDay: pgDate(fromDay),
-		ToDay:   pgDate(toDay),
-	})
+	views, err := listSleepViews(ctx, t.q, fromDay, toDay)
 	if err != nil {
 		return RollupInputs{}, err
 	}
-	sleep := make([]health.SleepRow, 0, len(sleepRows))
+	sleep := make([]health.SleepRow, 0, len(views))
 	readFrom := fromAt
-	for _, r := range sleepRows {
-		row, err := sleepRowOf(r.SleepSession)
-		if err != nil {
-			return RollupInputs{}, err
+	for _, view := range views {
+		if view.DeletedAt != nil {
+			continue
 		}
+		row := view.Row
 		if row.StartedAt.Before(readFrom) {
 			readFrom = row.StartedAt
 		}

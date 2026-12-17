@@ -211,6 +211,52 @@ CREATE TABLE hrv_samples (
   PRIMARY KEY (sampled_at, flag_key)
 );
 
+CREATE TABLE sdnn_samples (
+  sampled_at       TIMESTAMPTZ NOT NULL,
+  tz_quarter_hours SMALLINT NOT NULL CHECK (tz_quarter_hours BETWEEN -128 AND 127),
+  sdnn_centi_ms    BIGINT NOT NULL CHECK (sdnn_centi_ms BETWEEN 0 AND 4294967295)
+                   CHECK (out_of_range OR sdnn_centi_ms BETWEEN 100 AND 40000),
+  session_id       TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  observed_at      TIMESTAMPTZ NOT NULL,
+  out_of_range     BOOLEAN NOT NULL DEFAULT false,
+  day_key          DATE GENERATED ALWAYS AS ((sampled_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  flag_key         TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
+  PRIMARY KEY (sampled_at, flag_key)
+);
+CREATE INDEX sdnn_samples_day ON sdnn_samples (day_key, sampled_at DESC) WHERE NOT out_of_range;
+
+CREATE TABLE sleep_oxygen_nights (
+  belong_time     TIMESTAMPTZ NOT NULL,
+  valid_time      BIGINT NOT NULL CHECK (valid_time BETWEEN 0 AND 4294967295),
+  odi_refined     BIGINT NOT NULL CHECK (odi_refined BETWEEN 0 AND 4294967295),
+  odi_score       SMALLINT NOT NULL CHECK (odi_score BETWEEN 0 AND 255),
+  odi_disp_code   SMALLINT NOT NULL CHECK (odi_disp_code BETWEEN 0 AND 255),
+  version         SMALLINT NOT NULL CHECK (version BETWEEN 0 AND 255),
+  event_count     SMALLINT NOT NULL CHECK (event_count BETWEEN 0 AND 255),
+  session_id      TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  observed_at     TIMESTAMPTZ NOT NULL,
+  out_of_range    BOOLEAN NOT NULL DEFAULT false,
+  day_key         DATE GENERATED ALWAYS AS (((belong_time AT TIME ZONE 'Asia/Kolkata') + INTERVAL '2 hours')::date) STORED,
+  flag_key        TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
+  PRIMARY KEY (belong_time, flag_key)
+);
+CREATE INDEX sleep_oxygen_nights_day ON sleep_oxygen_nights (day_key) WHERE NOT out_of_range;
+
+CREATE TABLE sleep_oxygen_events (
+  belong_time    TIMESTAMPTZ NOT NULL,
+  slot           SMALLINT NOT NULL CHECK (slot BETWEEN 0 AND 239),
+  od_time        BIGINT NOT NULL CHECK (od_time BETWEEN 0 AND 4294967295),
+  od_value       BIGINT NOT NULL CHECK (od_value BETWEEN -2147483648 AND 2147483647),
+  od_duration    BIGINT NOT NULL CHECK (od_duration BETWEEN -2147483648 AND 2147483647),
+  session_id     TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  observed_at    TIMESTAMPTZ NOT NULL,
+  out_of_range   BOOLEAN NOT NULL DEFAULT false,
+  day_key        DATE GENERATED ALWAYS AS (((belong_time AT TIME ZONE 'Asia/Kolkata') + INTERVAL '2 hours')::date) STORED,
+  flag_key       TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
+  PRIMARY KEY (belong_time, slot, flag_key)
+);
+CREATE INDEX sleep_oxygen_events_day ON sleep_oxygen_events (day_key) WHERE NOT out_of_range;
+
 CREATE TABLE stress_samples (
   sampled_at    TIMESTAMPTZ NOT NULL,
   source        TEXT NOT NULL CHECK (source IN ('0x12', '0x13')),
@@ -268,6 +314,16 @@ CREATE TABLE sleep_sessions (
   EXCLUDE USING gist (tstzrange(started_at, ended_at) WITH &&)
 );
 CREATE INDEX sleep_sessions_day ON sleep_sessions (day_key);
+
+CREATE TABLE sleep_edits (
+  id           TEXT PRIMARY KEY,
+  edited_start TIMESTAMPTZ,
+  edited_end   TIMESTAMPTZ,
+  deleted_at   TIMESTAMPTZ,
+  updated_at   TIMESTAMPTZ NOT NULL,
+  CHECK ((edited_start IS NULL) = (edited_end IS NULL)),
+  CHECK (edited_start IS NULL OR edited_end > edited_start)
+);
 
 CREATE TABLE activities (
   started_at    TIMESTAMPTZ NOT NULL,
@@ -396,6 +452,13 @@ CREATE TABLE daily_metrics (
 );
 
 
+CREATE TABLE daily_energy (
+  day_key           DATE PRIMARY KEY,
+  total_kcal        INT NOT NULL CHECK (total_kcal >= 0),
+  minutes_with_data INT NOT NULL CHECK (minutes_with_data BETWEEN 0 AND 1440)
+);
+
+
 CREATE TABLE coverage (
   type_code     TEXT PRIMARY KEY CHECK (type_code ~ '^(0x[0-9A-F]{2}|ch[0-9a-f]{4}_[0-9a-f]{2}|probe)$'),
   data_through  TIMESTAMPTZ NOT NULL,
@@ -435,6 +498,27 @@ CREATE TABLE goals (
   active_kcal       INT NOT NULL CHECK (active_kcal BETWEEN 100 AND 2000 AND (active_kcal - 100) % 50 = 0)
 );
 
+CREATE TABLE check_ins (
+  day_key     DATE PRIMARY KEY,
+  score       SMALLINT NOT NULL CHECK (score BETWEEN 1 AND 5),
+  answered_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE sleep_plan (
+  singleton          BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
+  wake_weekday       TEXT NOT NULL CHECK (wake_weekday ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+  wake_weekend       TEXT NOT NULL CHECK (wake_weekend ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+  days_mask          TEXT NOT NULL CHECK (days_mask ~ '^[01]{7}$'),
+  wind_down_lead_min INT CHECK (wind_down_lead_min BETWEEN 0 AND 1440),
+  updated_at         TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE TABLE notes (
+  day_key DATE NOT NULL,
+  slot    TEXT NOT NULL,
+  text    TEXT NOT NULL,
+  PRIMARY KEY (day_key, slot)
+);
+
 CREATE TABLE auth_nonces (
   kid         TEXT NOT NULL,
   nonce       TEXT NOT NULL CHECK (nonce ~ '^[0-9a-f]{32}$'),
@@ -449,6 +533,7 @@ SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_rang
 UNION SELECT day_key FROM step_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM temperature_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM hrv_samples WHERE NOT out_of_range
+UNION SELECT day_key FROM sdnn_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM stress_samples WHERE source = '0x13' AND NOT out_of_range
 UNION SELECT day_key FROM resp_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM spo2_samples WHERE NOT out_of_range
@@ -501,6 +586,13 @@ ALTER TABLE hrv_samples SET (
 );
 SELECT add_compression_policy('hrv_samples', INTERVAL '30 days');
 
+SELECT create_hypertable('sdnn_samples', by_range('sampled_at', INTERVAL '90 days'));
+ALTER TABLE sdnn_samples SET (
+  timescaledb.compress,
+  timescaledb.compress_orderby = 'sampled_at DESC'
+);
+SELECT add_compression_policy('sdnn_samples', INTERVAL '30 days');
+
 SELECT create_hypertable('stress_samples', by_range('sampled_at', INTERVAL '90 days'));
 ALTER TABLE stress_samples SET (
   timescaledb.compress,
@@ -544,10 +636,11 @@ BEGIN
 
   GRANT SELECT, INSERT, UPDATE ON
     heart_rate_samples, step_samples, activity_minutes, temperature_samples, hrv_samples,
-    daily_resting_hr, daily_max_hr,
+    sdnn_samples, daily_resting_hr, daily_max_hr,
+    sleep_oxygen_nights, sleep_oxygen_events,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
     pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces,
-    goals
+    goals, check_ins, notes, sleep_edits, sleep_plan, daily_energy
     TO heliolytics_app;
 
   GRANT SELECT, INSERT ON
@@ -557,7 +650,7 @@ BEGIN
     TO heliolytics_app;
 
   GRANT DELETE ON
-    auth_nonces, sleep_sessions, activities, coverage, daily_metrics
+    auth_nonces, sleep_sessions, activities, coverage, daily_metrics, sleep_edits, daily_energy
     TO heliolytics_app;
 
   GRANT SELECT ON canonical_day_keys, heart_rate_minute_mean TO heliolytics_app;

@@ -29,12 +29,13 @@ type DatabaseIdentity struct {
 
 var schemaRelations = []string{
 	"sync_sessions", "ingest_results", "raw_blobs",
-	"heart_rate_samples", "step_samples", "activity_minutes", "temperature_samples", "hrv_samples",
+	"heart_rate_samples", "step_samples", "activity_minutes", "temperature_samples", "hrv_samples", "sdnn_samples",
+	"sleep_oxygen_nights", "sleep_oxygen_events",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
-	"pai_scores", "pai_records", "workout_recovery_hr", "daily_metrics", "coverage", "transfer_cursors", "profile", "auth_nonces",
+	"pai_scores", "pai_records", "workout_recovery_hr", "daily_metrics", "daily_energy", "coverage", "transfer_cursors", "profile", "auth_nonces",
 	"daily_resting_hr", "daily_max_hr",
-	"canonical_day_keys", "heart_rate_minute_mean", "goals",
+	"canonical_day_keys", "heart_rate_minute_mean", "goals", "check_ins", "notes", "sleep_edits", "sleep_plan",
 	"strap_auth_info", "strap_connection_size",
 	"battery_readings", "battery_module_info", "live_activity_snapshots",
 }

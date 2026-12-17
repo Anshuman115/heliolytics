@@ -74,6 +74,13 @@ func (t *Tx) writeObservations(ctx context.Context, sessionID string, observedAt
 		writeWear,
 		func() error { return writeSamples(ctx, q, temperatureTable, o.Temperature, sessionID, observedAt, b) },
 		func() error { return writeSamples(ctx, q, hrvTable, o.HRV, sessionID, observedAt, b) },
+		func() error { return writeSamples(ctx, q, sdnnTable, o.SDNN, sessionID, observedAt, b) },
+		func() error {
+			return writeSamples(ctx, q, sleepOxygenNightTable, o.SleepOxygenNights, sessionID, observedAt, b)
+		},
+		func() error {
+			return writeSamples(ctx, q, sleepOxygenEventTable, o.SleepOxygenEvents, sessionID, observedAt, b)
+		},
 		func() error { return writeSamples(ctx, q, stressTable, o.Stress, sessionID, observedAt, b) },
 		func() error { return writeSamples(ctx, q, respTable, o.Resp, sessionID, observedAt, b) },
 		func() error { return writeSamples(ctx, q, spo2Table, o.SpO2, sessionID, observedAt, b) },

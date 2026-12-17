@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -49,7 +50,9 @@ type DayMetric struct {
 
 type SleepMetric struct {
 	DayKey string
+	ID     string
 	Row    health.SleepRow
+	Edited bool
 }
 
 type ActivityMetric struct {
@@ -156,21 +159,48 @@ func (s *Store) ListSleep(ctx context.Context, from, to string) ([]SleepMetric, 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListSleepSessions(ctx, db.ListSleepSessionsParams{
-		FromDay: pgDate(fromDay),
-		ToDay:   pgDate(toDay),
-	})
+	views, err := listSleepViews(ctx, s.q, fromDay, toDay)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]SleepMetric, 0, len(rows))
-	for _, r := range rows {
-		row, err := sleepRowOf(r.SleepSession)
-		if err != nil {
-			return nil, err
+	out := make([]SleepMetric, 0, len(views))
+	for _, view := range views {
+		if view.DeletedAt != nil {
+			continue
 		}
-		out = append(out, SleepMetric{DayKey: dayKeyOf(r.SleepSession.DayKey), Row: row})
+		out = append(out, SleepMetric{
+			DayKey: view.Row.DayKey.Format(health.DateLayout),
+			ID:     view.ID,
+			Row:    view.Row,
+			Edited: view.Edited,
+		})
 	}
+	return out, nil
+}
+
+func (s *Store) ListMainSleepDays(ctx context.Context, from, to string) ([]string, error) {
+	fromDay, toDay, err := dayBounds(from, to)
+	if err != nil {
+		return nil, err
+	}
+	views, err := listSleepViews(ctx, s.q, fromDay, toDay)
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]struct{}, len(views))
+	out := make([]string, 0, len(views))
+	for _, view := range views {
+		if view.DeletedAt != nil || view.Row.IsNap {
+			continue
+		}
+		day := view.Row.DayKey.Format(health.DateLayout)
+		if _, ok := seen[day]; ok {
+			continue
+		}
+		seen[day] = struct{}{}
+		out = append(out, day)
+	}
+	sort.Strings(out)
 	return out, nil
 }
 

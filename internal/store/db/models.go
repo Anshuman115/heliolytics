@@ -77,10 +77,22 @@ type CanonicalDayKey struct {
 	DayKey pgtype.Date `json:"day_key"`
 }
 
+type CheckIn struct {
+	DayKey     pgtype.Date        `json:"day_key"`
+	Score      int16              `json:"score"`
+	AnsweredAt pgtype.Timestamptz `json:"answered_at"`
+}
+
 type Coverage struct {
 	TypeCode    string             `json:"type_code"`
 	DataThrough pgtype.Timestamptz `json:"data_through"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type DailyEnergy struct {
+	DayKey          pgtype.Date `json:"day_key"`
+	TotalKcal       int32       `json:"total_kcal"`
+	MinutesWithData int32       `json:"minutes_with_data"`
 }
 
 type DailyMaxHr struct {
@@ -200,6 +212,12 @@ type LiveActivitySnapshot struct {
 	ObservedAt   pgtype.Timestamptz `json:"observed_at"`
 }
 
+type Note struct {
+	DayKey pgtype.Date `json:"day_key"`
+	Slot   string      `json:"slot"`
+	Text   string      `json:"text"`
+}
+
 type PaiRecord struct {
 	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
 	Version        int16              `json:"version"`
@@ -268,6 +286,25 @@ type RespSample struct {
 	FlagKey    string             `json:"flag_key"`
 }
 
+type SdnnSample struct {
+	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
+	TzQuarterHours int16              `json:"tz_quarter_hours"`
+	SdnnCentiMs    int64              `json:"sdnn_centi_ms"`
+	SessionID      string             `json:"session_id"`
+	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange     bool               `json:"out_of_range"`
+	DayKey         pgtype.Date        `json:"day_key"`
+	FlagKey        string             `json:"flag_key"`
+}
+
+type SleepEdit struct {
+	ID          string             `json:"id"`
+	EditedStart pgtype.Timestamptz `json:"edited_start"`
+	EditedEnd   pgtype.Timestamptz `json:"edited_end"`
+	DeletedAt   pgtype.Timestamptz `json:"deleted_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type SleepObservation struct {
 	StartedAt       pgtype.Timestamptz `json:"started_at"`
 	EndedAt         pgtype.Timestamptz `json:"ended_at"`
@@ -283,6 +320,43 @@ type SleepObservation struct {
 	StagesTruncated bool               `json:"stages_truncated"`
 	ObservedAt      pgtype.Timestamptz `json:"observed_at"`
 	SessionID       string             `json:"session_id"`
+}
+
+type SleepOxygenEvent struct {
+	BelongTime pgtype.Timestamptz `json:"belong_time"`
+	Slot       int16              `json:"slot"`
+	OdTime     int64              `json:"od_time"`
+	OdValue    int64              `json:"od_value"`
+	OdDuration int64              `json:"od_duration"`
+	SessionID  string             `json:"session_id"`
+	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
+	DayKey     pgtype.Date        `json:"day_key"`
+	FlagKey    string             `json:"flag_key"`
+}
+
+type SleepOxygenNight struct {
+	BelongTime  pgtype.Timestamptz `json:"belong_time"`
+	ValidTime   int64              `json:"valid_time"`
+	OdiRefined  int64              `json:"odi_refined"`
+	OdiScore    int16              `json:"odi_score"`
+	OdiDispCode int16              `json:"odi_disp_code"`
+	Version     int16              `json:"version"`
+	EventCount  int16              `json:"event_count"`
+	SessionID   string             `json:"session_id"`
+	ObservedAt  pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange  bool               `json:"out_of_range"`
+	DayKey      pgtype.Date        `json:"day_key"`
+	FlagKey     string             `json:"flag_key"`
+}
+
+type SleepPlan struct {
+	Singleton       bool               `json:"singleton"`
+	WakeWeekday     string             `json:"wake_weekday"`
+	WakeWeekend     string             `json:"wake_weekend"`
+	DaysMask        string             `json:"days_mask"`
+	WindDownLeadMin pgtype.Int4        `json:"wind_down_lead_min"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
 type SleepSession struct {

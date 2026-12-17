@@ -210,17 +210,20 @@ func requestContentType(r *http.Request) (string, *Error) {
 		}
 	}
 	switch r.Method {
-	case http.MethodGet:
+	case http.MethodGet, http.MethodDelete:
 		if value != "" || r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
 			return "", Fail(http.StatusBadRequest, CodeInvalidBody)
 		}
 		return "", nil
-	case http.MethodPut:
+	case http.MethodPut, http.MethodPatch:
 		if value != "application/json" {
 			return "", Fail(http.StatusBadRequest, CodeInvalidBody)
 		}
 		return value, nil
 	case http.MethodPost:
+		if value == "" && r.ContentLength == 0 && len(r.TransferEncoding) == 0 {
+			return "", nil
+		}
 		mediaType, params, err := mime.ParseMediaType(value)
 		if err != nil || mediaType != "multipart/form-data" {
 			return "", Fail(http.StatusBadRequest, CodeInvalidBody)

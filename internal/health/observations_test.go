@@ -18,13 +18,18 @@ func TestMeasuredTypesAreTheCoverageContract(t *testing.T) {
 			t.Fatalf("measured type %s has no parser", code)
 		}
 	}
+	for _, code := range []string{TypeSDNN, TypeDailyRestingHR, TypeDailyMaxHR, TypeBreathing} {
+		if !slices.Contains(ParsedTypes, code) || slices.Contains(MeasuredTypes, code) {
+			t.Fatalf("cursor-only type %s has wrong parser or coverage membership", code)
+		}
+	}
 }
 
 func TestKnownRawKeysAreTheRawOnlyContract(t *testing.T) {
 	want := []string{
 		"0x07", "0x08", "0x0B", "0x11", "0x1E", "0x2C", "0x30",
 		"0x39", "0x3F", "0x40", "0x42",
-		"0x3B", "0x4A", "0x4E", "0x27", "0x58",
+		"0x3B", "0x27", "0x58",
 		"ch0049_08", "ch0049_0c", "ch0049_06",
 	}
 	if !slices.Equal(KnownRawKeys, want) {

@@ -16,6 +16,9 @@ UNION ALL SELECT EXISTS (SELECT 1 FROM step_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM activity_minutes) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM temperature_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM hrv_samples) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM sdnn_samples) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM sleep_oxygen_nights) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM sleep_oxygen_events) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM stress_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM resp_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM spo2_samples) AS present
@@ -26,11 +29,16 @@ UNION ALL SELECT EXISTS (SELECT 1 FROM workout_observations) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM pai_scores) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM pai_records) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM daily_metrics) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM daily_energy) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM coverage) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM transfer_cursors) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM profile) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM auth_nonces) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM goals) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM check_ins) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM notes) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM sleep_edits) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM sleep_plan) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM strap_auth_info) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM strap_connection_size) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM daily_resting_hr) AS present

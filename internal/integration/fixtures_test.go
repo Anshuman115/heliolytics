@@ -52,11 +52,12 @@ var fixtureCodes = []string{
 
 var appTables = []string{
 	"sync_sessions", "ingest_results", "raw_blobs",
-	"heart_rate_samples", "step_samples", "temperature_samples", "hrv_samples",
+	"heart_rate_samples", "step_samples", "temperature_samples", "hrv_samples", "sdnn_samples",
+	"sleep_oxygen_nights", "sleep_oxygen_events",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
-	"pai_scores", "pai_records", "workout_recovery_hr", "coverage", "transfer_cursors", "daily_metrics", "profile", "auth_nonces",
-	"goals",
+	"pai_scores", "pai_records", "workout_recovery_hr", "coverage", "transfer_cursors", "daily_metrics", "daily_energy", "profile", "auth_nonces",
+	"goals", "check_ins", "notes", "sleep_edits", "sleep_plan",
 	"battery_readings", "battery_module_info", "live_activity_snapshots",
 	"strap_auth_info", "strap_connection_size",
 }

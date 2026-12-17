@@ -71,11 +71,12 @@ func scalarString(t *testing.T, st *Store, sql string, args ...any) string {
 
 var applicationTables = []string{
 	"sync_sessions", "ingest_results", "raw_blobs",
-	"heart_rate_samples", "step_samples", "activity_minutes", "temperature_samples", "hrv_samples",
+	"heart_rate_samples", "step_samples", "activity_minutes", "temperature_samples", "hrv_samples", "sdnn_samples",
+	"sleep_oxygen_nights", "sleep_oxygen_events",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
-	"pai_scores", "pai_records", "workout_recovery_hr", "daily_metrics", "coverage", "transfer_cursors", "profile", "auth_nonces",
-	"goals",
+	"pai_scores", "pai_records", "workout_recovery_hr", "daily_metrics", "daily_energy", "coverage", "transfer_cursors", "profile", "auth_nonces",
+	"goals", "sleep_edits", "sleep_plan",
 	"battery_readings", "battery_module_info", "live_activity_snapshots",
 	"strap_auth_info", "strap_connection_size",
 	"daily_resting_hr", "daily_max_hr",
@@ -141,7 +142,7 @@ func TestFreshSchemaTimescaleShape(t *testing.T) {
 		t.Fatalf("rows: %v", err)
 	}
 	want := []string{"heart_rate_samples", "step_samples", "activity_minutes", "temperature_samples",
-		"hrv_samples", "stress_samples", "resp_samples", "spo2_samples"}
+		"hrv_samples", "sdnn_samples", "stress_samples", "resp_samples", "spo2_samples"}
 	if len(found) != len(want) {
 		t.Fatalf("hypertables = %v, want %v", found, want)
 	}

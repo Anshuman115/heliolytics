@@ -68,12 +68,18 @@ Auto activity detection grows its context around every changed interval and ever
 | `0x46` | Continuous heart rate | `continuous_hr.go` |
 | `0x48` | Main sleep and naps | `sleep.go`, `sleep_nap.go` |
 | `0x49` | HRV records | `series.go` |
+| `0x4A` | Sleep oxygen night and 240 event slots | `breathing.go` |
+| `0x4E` | SDNN records | `sdnn.go` |
 | `0x57` | Per-second heart rate blocks | `hr_blocks.go` |
 | `0x3A`, `0x3D` | Strap daily resting and maximum heart rate | `daily_hr.go` |
 | `0x02` | Manual heart rate spot readings | `hr_flat.go` |
 | `0x4C`, `0x55` | Flat per-second heart rate | `hr_flat.go` |
 
 Each `0x3A` or `0x3D` catalog page contains whole six-byte records. The signed timezone byte is stored without changing the timestamp. Out-of-range readings are retained but excluded from daily values. These types use transfer cursors, not measured coverage, and do not replace the `0x01` rollups.
+
+Each `0x4E` page contains whole nine-byte records: a u32 UTC epoch, a signed quarter-hour timezone byte and a u32 SDNN value in 0.01 ms. The timezone is stored without shifting the timestamp. Eligible SDNN is 100 to 40,000 raw (1 to 400 ms); other values and records outside the time window stay in `sdnn_samples` with `out_of_range`. A fragment rejects the type. Like daily HR, `0x4E` uses transfer cursors, not measured coverage, and never changes readiness or `hrv_rmssd_ms`.
+
+Each `0x4A` page contains whole 2,896-byte records: a 16-byte header (`belongTime`, `validTime`, `odiRefined`, `odiScore`, `odiDispCode`, `version`, `eventCount`) and 240 twelve-byte slots (`odTime`, `odValue`, `odDuration`). All 240 slots are stored whatever `eventCount` says; oxygen units are not established, so values stay as sent. Records outside the S1 window are stored in `sleep_oxygen_nights` and `sleep_oxygen_events` with `out_of_range` on `belong_time`. A page length that is not a multiple of 2,896 rejects the type. Like daily HR, `0x4A` uses transfer cursors, not measured coverage.
 
 Flat heart-rate records contain a UTC epoch timestamp and a BPM byte. The `0x02` record also contains a signed timezone byte before BPM; it is stored in quarter-hours without shifting the timestamp. Each page must contain only complete records. A fragment rejects the type without erasing raw bytes or successful siblings. These types use confirmed transfer cursors, not measured coverage. `0x4C` uses the documented five-byte layout; it has not been re-verified on hardware.
 
@@ -84,7 +90,7 @@ A summary-only workout can displace a detailed winner. A `0x05` upload therefore
 A known key without a parser is stored in `raw_blobs`, is never deleted, and gets the status `raw_only`. It writes no canonical row, so its `dataThrough` is null. It gets no warning. The known keys are listed in `health.KnownRawKeys`:
 
 - Types whose layout is not established: `0x07`, `0x2C`, `0x30`, `0x3F`, `0x40`, `0x08`, `0x0B`, `0x11`, `0x1E`.
-- Types whose decoding lands in later work: `0x39`, `0x42`, `0x3B`, `0x4A`, `0x4E`, `0x27`, `0x58`.
+- Types whose decoding lands in later work: `0x39`, `0x42`, `0x3B`, `0x27`, `0x58`.
 - Channel jobs: `ch0049_08`, `ch0049_0c` and `ch0049_06` (readiness) are raw only. `ch0022_0c` (PAI channel) is parsed with the `0x0D` record decoder.
 
 `probe_raw.bin` is a UTF-8 JSON array in receipt order. Entries carry `kind`, an RFC3339 `receivedAt`, lowercase `hex` bytes and an optional integer `endpoint`. Empty replies and unknown kinds keep their positions. A malformed entry rejects only the probe part, not the other recordings. The original array remains in `raw_blobs`; no probe reading changes measured coverage.
@@ -110,7 +116,7 @@ Minute pages use `headerTime` (RFC3339) first, falling back to `roundStart` (off
 
 A minute type without an anchor fails with `missing_anchor`, and the other types in the upload still parse. The parser has no fallback anchor.
 
-A record timestamp is an absolute epoch inside the record, or a count of minutes after the anchor. Day keys use IST. A sleep row carries the IST day of the sleep midnight field in the device record.
+A record timestamp is an absolute epoch inside the record, or a count of minutes after the anchor. Day keys use IST. A `0x48` record's sleep day is the IST date of its belong time (offset 4) plus 2 hours; its minute fields count from that day's IST midnight minus 24 hours, so raw minute 1440 is midnight. The last eligible `0x48` record in payload order wins its sleep day with its eligible main and naps; a record with no eligible session does not replace it. An interval longer than 20 hours or ending at or before its start is not served. A truncated known `0x48` record rejects the type without advancing its cursor, and the raw bytes stay in `raw_blobs`.
 
 The `0x38` and `0x49` parsers read a signed quarter-hour timezone byte, and `0x0D` carries a u32 at offsets 5 to 8. Neither value is added to the record time or used to refuse a record. The `0x0D` value is stored as sent in `pai_records`.
 
@@ -123,7 +129,7 @@ The server stores its parse time as `sync_sessions.received_at`. Rebuild uses th
 - `0x01` stores all eight bytes per minute, including blank records (eight `0xff` bytes). The low mode nibble is stored separately; nibble 3 or 6, or raw mode `0x7e`, indicates off-wrist. Intensity and sleep-related bytes stay uninterpreted. Minutes before 2024-01-01T00:00:00Z, and records from the first blank strictly after the parse clock onward in payload order, are retained but ineligible. A blank creates no HR or step sample; a temporally flagged minute creates no eligible sample.
 - Other decoded measurements must fall between 2024-01-01T00:00:00Z and the parse clock plus 120 seconds, inclusive.
 
-The seven sample tables retain readings outside their time or value limits as `out_of_range`. These readings never contribute to charts, daily values or measured coverage. `flagged` counts retained ineligible readings separately from `dropped`, which counts discarded observations.
+The eight sample tables retain readings outside their time or value limits as `out_of_range`. These readings never contribute to charts, daily values or measured coverage. `flagged` counts retained ineligible readings separately from `dropped`, which counts discarded observations.
 
 ## Results
 

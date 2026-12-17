@@ -31,6 +31,7 @@ type candidateTable[R any] struct {
 	current   func(context.Context, *db.Queries, time.Time, time.Time) ([]candidate[R], error)
 	deleteIn  func(context.Context, *db.Queries, []pgtype.Timestamptz) error
 	upsert    func(context.Context, *db.Queries, candidate[R]) error
+	reconcile func(context.Context, *db.Queries, []R, *mutationBuilder) error
 }
 
 // writeCandidates records this session's candidates, then reconciles every
@@ -75,6 +76,9 @@ func writeCandidates[R any](ctx context.Context, q *db.Queries, t candidateTable
 	}
 	if err := t.insert(ctx, q, normalized, sessionID, observedAt); err != nil {
 		return err
+	}
+	if t.reconcile != nil {
+		return t.reconcile(ctx, q, normalized, b)
 	}
 	seeds := make([]health.InstantInterval, 0, len(normalized))
 	for _, r := range normalized {
@@ -236,6 +240,151 @@ func sleepSpan(r health.SleepRow) health.InstantInterval {
 	return health.InstantInterval{From: r.StartedAt, To: r.EndedAt}
 }
 
+func reconcileSleepDays(ctx context.Context, q *db.Queries, rows []health.SleepRow,
+	b *mutationBuilder) error {
+	seen := make(map[int64]struct{})
+	for _, r := range rows {
+		day := health.DayOf(r.DayKey)
+		key := day.UnixNano()
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		if err := reconcileSleepDay(ctx, q, day, b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func reconcileSleepDay(ctx context.Context, q *db.Queries, day time.Time, b *mutationBuilder) error {
+	observations, err := q.ListSleepObservationsByDay(ctx, pgDate(day))
+	if err != nil {
+		return err
+	}
+	if len(observations) == 0 {
+		return nil
+	}
+	bestAt := observations[0].SleepObservation.ObservedAt.Time
+	bestSession := observations[0].SleepObservation.SessionID
+	for _, r := range observations[1:] {
+		obs := r.SleepObservation
+		if cmpTuple(obs.ObservedAt.Time, obs.SessionID, bestAt, bestSession) > 0 {
+			bestAt, bestSession = obs.ObservedAt.Time, obs.SessionID
+		}
+	}
+	var winners []candidate[health.SleepRow]
+	for _, r := range observations {
+		obs := r.SleepObservation
+		if obs.SessionID != bestSession || !obs.ObservedAt.Time.Equal(bestAt) {
+			continue
+		}
+		row, err := sleepRowOf(db.SleepSession(obs))
+		if err != nil {
+			return err
+		}
+		winners = append(winners, candidate[health.SleepRow]{
+			row: row, sessionID: obs.SessionID, observedAt: obs.ObservedAt.Time,
+		})
+	}
+	sort.Slice(winners, func(i, j int) bool { return winners[i].row.StartedAt.Before(winners[j].row.StartedAt) })
+
+	currentRows, err := q.ListSleepSessionsByDay(ctx, pgDate(day))
+	if err != nil {
+		return err
+	}
+	current := make(map[int64]candidate[health.SleepRow], len(currentRows))
+	for _, r := range currentRows {
+		row, err := sleepRowOf(r.SleepSession)
+		if err != nil {
+			return err
+		}
+		current[normInstant(row.StartedAt).UnixNano()] = candidate[health.SleepRow]{
+			row: row, sessionID: r.SleepSession.SessionID, observedAt: r.SleepSession.ObservedAt.Time,
+		}
+	}
+	starts := make([]pgtype.Timestamptz, 0, len(winners))
+	for _, w := range winners {
+		starts = append(starts, tsAt(normInstant(w.row.StartedAt)))
+	}
+	if len(starts) > 0 {
+		existing, err := q.ListSleepSessionsByStarts(ctx, starts)
+		if err != nil {
+			return err
+		}
+		for _, r := range existing {
+			row, err := sleepRowOf(r.SleepSession)
+			if err != nil {
+				return err
+			}
+			current[normInstant(row.StartedAt).UnixNano()] = candidate[health.SleepRow]{
+				row: row, sessionID: r.SleepSession.SessionID, observedAt: r.SleepSession.ObservedAt.Time,
+			}
+		}
+	}
+	winnerByStart := make(map[int64]struct{}, len(winners))
+	for _, w := range winners {
+		winnerByStart[normInstant(w.row.StartedAt).UnixNano()] = struct{}{}
+	}
+	touch := func(r health.SleepRow) {
+		b.addDay(health.DayOf(r.DayKey))
+		b.addSpan(r.StartedAt, r.EndedAt)
+	}
+	deleteKeys := make([]pgtype.Timestamptz, 0, len(current))
+	for start, c := range current {
+		if _, keep := winnerByStart[start]; keep {
+			continue
+		}
+		deleteKeys = append(deleteKeys, tsAt(normInstant(c.row.StartedAt)))
+		touch(c.row)
+	}
+	if len(deleteKeys) > 0 {
+		if err := q.DeleteSleepSessionsIn(ctx, deleteKeys); err != nil {
+			return err
+		}
+	}
+	for _, w := range winners {
+		start := normInstant(w.row.StartedAt).UnixNano()
+		prior, exists := current[start]
+		same := exists && sleepRowsEqual(prior.row, w.row)
+		if !same {
+			touch(w.row)
+			if exists {
+				touch(prior.row)
+			}
+		} else if cmpTuple(w.observedAt, w.sessionID, prior.observedAt, prior.sessionID) <= 0 {
+			continue
+		}
+		if err := upsertSleepSession(ctx, q, w); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func upsertSleepSession(ctx context.Context, q *db.Queries, w candidate[health.SleepRow]) error {
+	stages, err := encodeSleepStages(w.row.Stages)
+	if err != nil {
+		return err
+	}
+	return q.UpsertSleepSession(ctx, db.UpsertSleepSessionParams{
+		StartedAt:       tsAt(w.row.StartedAt),
+		EndedAt:         tsAt(w.row.EndedAt),
+		DayKey:          pgDate(w.row.DayKey),
+		IsNap:           w.row.IsNap,
+		Score:           int2Ptr(w.row.Score),
+		TotalMins:       int16(w.row.TotalMins),
+		DeepMins:        int16(w.row.DeepMins),
+		RemMins:         int16(w.row.RemMins),
+		LightMins:       int16(w.row.LightMins),
+		WakeMins:        int16(w.row.WakeMins),
+		Stages:          stages,
+		StagesTruncated: w.row.StagesTruncated,
+		ObservedAt:      tsAt(w.observedAt),
+		SessionID:       w.sessionID,
+	})
+}
+
 func activitySpan(r health.ActivityRow) health.InstantInterval {
 	return health.InstantInterval{From: r.StartedAt, To: r.EndedAt}
 }
@@ -253,7 +402,6 @@ var sleepTable = candidateTable[health.SleepRow]{
 		return r, nil
 	},
 	span:  sleepSpan,
-	day:   func(r health.SleepRow) time.Time { return r.DayKey },
 	equal: sleepRowsEqual,
 	bySession: func(ctx context.Context, q *db.Queries, sessionID string) ([]health.SleepRow, error) {
 		rows, err := q.ListSleepObservationsBySession(ctx, sessionID)
@@ -270,67 +418,8 @@ var sleepTable = candidateTable[health.SleepRow]{
 		}
 		return out, nil
 	},
-	insert: insertSleepObservations,
-	observed: func(ctx context.Context, q *db.Queries, from, to time.Time) ([]candidate[health.SleepRow], error) {
-		rows, err := q.ListSleepObservationsOverlapping(ctx, db.ListSleepObservationsOverlappingParams{
-			FromAt: tsAt(from), ToAt: tsAt(to),
-		})
-		if err != nil {
-			return nil, err
-		}
-		out := make([]candidate[health.SleepRow], 0, len(rows))
-		for _, r := range rows {
-			s := db.SleepSession(r.SleepObservation)
-			row, err := sleepRowOf(s)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, candidate[health.SleepRow]{row, s.SessionID, s.ObservedAt.Time})
-		}
-		return out, nil
-	},
-	current: func(ctx context.Context, q *db.Queries, from, to time.Time) ([]candidate[health.SleepRow], error) {
-		rows, err := q.ListSleepSessionsOverlapping(ctx, db.ListSleepSessionsOverlappingParams{
-			FromAt: tsAt(from), ToAt: tsAt(to),
-		})
-		if err != nil {
-			return nil, err
-		}
-		out := make([]candidate[health.SleepRow], 0, len(rows))
-		for _, r := range rows {
-			row, err := sleepRowOf(r.SleepSession)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, candidate[health.SleepRow]{row, r.SleepSession.SessionID, r.SleepSession.ObservedAt.Time})
-		}
-		return out, nil
-	},
-	deleteIn: func(ctx context.Context, q *db.Queries, keys []pgtype.Timestamptz) error {
-		return q.DeleteSleepSessionsIn(ctx, keys)
-	},
-	upsert: func(ctx context.Context, q *db.Queries, w candidate[health.SleepRow]) error {
-		stages, err := encodeSleepStages(w.row.Stages)
-		if err != nil {
-			return err
-		}
-		return q.UpsertSleepSession(ctx, db.UpsertSleepSessionParams{
-			StartedAt:       tsAt(w.row.StartedAt),
-			EndedAt:         tsAt(w.row.EndedAt),
-			DayKey:          pgDate(w.row.DayKey),
-			IsNap:           w.row.IsNap,
-			Score:           int2Ptr(w.row.Score),
-			TotalMins:       int16(w.row.TotalMins),
-			DeepMins:        int16(w.row.DeepMins),
-			RemMins:         int16(w.row.RemMins),
-			LightMins:       int16(w.row.LightMins),
-			WakeMins:        int16(w.row.WakeMins),
-			Stages:          stages,
-			StagesTruncated: w.row.StagesTruncated,
-			ObservedAt:      tsAt(w.observedAt),
-			SessionID:       w.sessionID,
-		})
-	},
+	insert:    insertSleepObservations,
+	reconcile: reconcileSleepDays,
 }
 
 var workoutTable = candidateTable[health.ActivityRow]{
