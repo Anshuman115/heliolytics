@@ -191,6 +191,23 @@ func TestUsualByNowIsTheMedianCumulativeByTheSameHour(t *testing.T) {
 	}
 }
 
+func TestUsualByNowCountsAnEndedDayWhole(t *testing.T) {
+	var samples []health.StepSample
+	for offset, steps := range []int{100, 300, 200} {
+		day := testDay.AddDate(0, 0, -offset-1)
+		samples = append(samples,
+			minute(day, 8, 0, steps),
+			minute(day, 14, 0, 5000),
+		)
+	}
+	// Asked at 01:00 the next day, the requested day is over: every hour
+	// counts, not just the hours up to 01:00.
+	day := Compute(testDay, samples, nil, at(testDay.AddDate(0, 0, 1), 1, 0))
+	if day.UsualByNow == nil || *day.UsualByNow != 5200 {
+		t.Fatalf("usualByNow = %v, want 5200", day.UsualByNow)
+	}
+}
+
 func TestUsualByNowEvenCountRoundsHalfUp(t *testing.T) {
 	samples := []health.StepSample{
 		minute(testDay.AddDate(0, 0, -1), 8, 0, 100),

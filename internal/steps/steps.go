@@ -109,10 +109,14 @@ func firstCrossing(samples []health.StepSample, goal int) *time.Time {
 }
 
 // usualByNow is the median cumulative steps through the end of the current
-// IST hour over the recorded days of the prior six weeks. It is nil without a
-// recorded day.
+// IST hour over the recorded days of the prior six weeks. A day that has
+// already ended counts through its last hour. It is nil without a recorded
+// day.
 func usualByNow(hourlyByDay map[int64][]int, day, now time.Time) *int {
-	hour := now.In(health.IST).Hour()
+	hour := 23
+	if !now.Before(day) && now.Before(day.AddDate(0, 0, 1)) {
+		hour = now.In(health.IST).Hour()
+	}
 	values := make([]int, 0, HistoryDays)
 	for offset := 1; offset <= HistoryDays; offset++ {
 		hours, ok := hourlyByDay[dayKey(day.AddDate(0, 0, -offset))]
