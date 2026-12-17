@@ -274,9 +274,17 @@ func TestSleepPlanMorningSummaryBedtimeWeekendAndDisabled(t *testing.T) {
 	goalPlan := sleepPlanOf(t, s, webKid)
 	if goalPlan.TargetMin == nil || *goalPlan.TargetMin != 510 ||
 		goalPlan.TargetSource == nil || *goalPlan.TargetSource != "goal" ||
-		goalPlan.SleepNeedMin == nil || *goalPlan.SleepNeedMin != 480 ||
-		goalPlan.Bedtime == nil || *goalPlan.Bedtime != wantGoalBed {
-		t.Fatalf("goal plan = %+v, want target 510 from goal, profile need 480 and bed %s", goalPlan, wantGoalBed)
+		goalPlan.SleepNeedMin == nil || *goalPlan.SleepNeedMin != 480 {
+		t.Fatalf("goal plan = %+v, want target 510 from goal and profile need 480", goalPlan)
+	}
+	// The mask above switched the weekend off, so tonight has no bedtime when
+	// tomorrow is a Saturday or Sunday.
+	weekend := tomorrow.Weekday() == time.Saturday || tomorrow.Weekday() == time.Sunday
+	if weekend && goalPlan.Bedtime != nil {
+		t.Fatalf("goal plan bedtime = %s, want none before a disabled weekend wake", *goalPlan.Bedtime)
+	}
+	if !weekend && (goalPlan.Bedtime == nil || *goalPlan.Bedtime != wantGoalBed) {
+		t.Fatalf("goal plan = %+v, want bed %s", goalPlan, wantGoalBed)
 	}
 }
 

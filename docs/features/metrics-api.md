@@ -167,7 +167,7 @@ A `PUT /api/profile` that changes `birthDate`, `sex`, `heightCm`, `weightKg` or 
 - `hourly` is 24 integers, one per IST hour of the day, summed from eligible step minutes up to the request instant. An empty hour is 0. With no samples the array is `[]`.
 - `goal` is the saved steps target, null until saved.
 - `goalMetAt` is the instant of the earliest minute whose cumulative steps reach the goal, or null without a crossing. It is recomputed from the stored minutes, so a correction below the goal clears it.
-- `usualByNow` is the median cumulative steps through the end of the current IST hour over the recorded days of the previous six weeks, excluding the requested day. It is null without a recorded day.
+- `usualByNow` is the median cumulative steps through the end of the current IST hour over the recorded days of the previous six weeks, excluding the requested day. For a requested day that has already ended it counts the whole day (through hour 23). It is null without a recorded day.
 - `totals30` lists the recorded days of the thirty-day strip ending on the requested day, oldest first, as `{dayKey, steps, classification}`. A day with no eligible observation is omitted. `classification` is `met` at or above the goal, `close` from 80 per cent of it, `low` below, and absent without a saved goal.
 - `asOfAt` is the latest eligible minute of the day, or null with no samples.
 
