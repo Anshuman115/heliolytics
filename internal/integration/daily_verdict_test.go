@@ -3,6 +3,7 @@ package integration
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"testing"
 	"time"
@@ -185,7 +186,7 @@ func TestDailyMetricsContributorEffectAndSeries7(t *testing.T) {
 	seedReadinessDay(t, s, "2026-10-14", nil,
 		`{"status":"calibrating","score":null,"raw":null,"baselineNights":5,"components":[{"name":"hrv","value":null}],"flags":[]}`)
 	components := `[
-		{"name":"hrv","value":50,"center":46,"z":0.5},
+		{"name":"hrv","value":50,"center":3.8,"z":0.5},
 		{"name":"hrv_balance","value":1,"center":1.5,"z":-0.5},
 		{"name":"sleeping_hr","value":60,"center":56,"z":1},
 		{"name":"resp_rate","value":14,"center":14},
@@ -210,7 +211,7 @@ func TestDailyMetricsContributorEffectAndSeries7(t *testing.T) {
 		delta  *float64
 		effect *string
 	}{
-		{"hrv", new(4.0), new("helping")},
+		{"hrv", new(50 - math.Exp(3.8)), new("helping")},
 		{"hrv_balance", new(-0.5), new("holdingBackALittle")},
 		{"sleeping_hr", new(4.0), new("holdingBack")},
 		{"resp_rate", new(0.0), nil},

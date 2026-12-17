@@ -316,7 +316,7 @@ func enrichComponents(raw json.RawMessage, dayKey string, byDay map[string]dayRe
 		z := decodeFloat(comp["z"])
 		var delta *float64
 		if value != nil && center != nil {
-			v := *value - *center
+			v := *value - readiness.CenterInValueUnits(name, *center)
 			delta = &v
 		}
 		series := make([]*float64, series7Days)

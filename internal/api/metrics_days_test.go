@@ -1,6 +1,9 @@
 package api
 
 import (
+	"encoding/json"
+	"math"
+	"strconv"
 	"testing"
 
 	"github.com/Anshuman115/heliolytics/internal/readiness"
@@ -40,6 +43,46 @@ func TestContributorEffect(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestEnrichComponentsDeltaInValueUnits(t *testing.T) {
+	raw := json.RawMessage(`{"components":[
+		{"name":"hrv","value":56.608,"x":4.0362,"center":4.0987},
+		{"name":"hrv_balance","value":4.0698,"x":4.0698,"center":4.0987},
+		{"name":"sleeping_hr","value":55.4,"x":55.4,"center":52.6},
+		{"name":"load","value":20,"x":20}
+	]}`)
+	var out struct {
+		Components []struct {
+			Name  string   `json:"name"`
+			Delta *float64 `json:"delta"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(enrichComponents(raw, "2026-12-17", nil), &out); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]*float64{
+		readiness.NameHRV:        new(56.608 - math.Exp(4.0987)),
+		readiness.NameHRVBalance: new(-0.0289),
+		readiness.NameSleepingHR: new(2.8),
+		readiness.NameLoad:       nil,
+	}
+	if len(out.Components) != len(want) {
+		t.Fatalf("components = %d, want %d", len(out.Components), len(want))
+	}
+	for _, comp := range out.Components {
+		w := want[comp.Name]
+		if (comp.Delta == nil) != (w == nil) || (w != nil && math.Abs(*comp.Delta-*w) > 1e-9) {
+			t.Fatalf("%s delta = %v, want %v", comp.Name, formatFloat(comp.Delta), formatFloat(w))
+		}
+	}
+}
+
+func formatFloat(v *float64) string {
+	if v == nil {
+		return "nil"
+	}
+	return strconv.FormatFloat(*v, 'f', 4, 64)
 }
 
 func equalStringPtr(a, b *string) bool {
