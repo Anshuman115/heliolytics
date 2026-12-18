@@ -42,6 +42,9 @@ func TestActivityDetailTrimmedBoundsAndWindow(t *testing.T) {
 		detail.Source != "recorded" {
 		t.Fatalf("trimmed detail = %+v", detail)
 	}
+	if string(raw["originalStart"]) != `"2026-12-06T18:00:00Z"` || string(raw["originalEnd"]) != `"2026-12-06T20:00:00Z"` {
+		t.Fatalf("trimmed original bounds = %s %s", raw["originalStart"], raw["originalEnd"])
+	}
 	if detail.WeekSessions != 1 {
 		t.Fatalf("trimmed weekSessions = %d, want 1", detail.WeekSessions)
 	}

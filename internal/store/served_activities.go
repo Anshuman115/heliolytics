@@ -27,6 +27,7 @@ type ServedActivity struct {
 	Row           health.ActivityRow
 	OriginalKind  string
 	OriginalStart time.Time
+	OriginalEnd   time.Time
 	SportID       *string
 	DistanceM     *int
 	Sets          *int
@@ -105,6 +106,7 @@ func servedStrapActivity(row health.ActivityRow, edit *ActivityEdit) (ServedActi
 		Row:           servedRow,
 		OriginalKind:  row.Kind,
 		OriginalStart: row.StartedAt.UTC(),
+		OriginalEnd:   row.EndedAt.UTC(),
 		Edit:          edit,
 	}, true
 }
@@ -133,6 +135,7 @@ func servedPhoneActivity(src phoneActivitySource, edit *ActivityEdit) (ServedAct
 		Row:           row,
 		OriginalKind:  health.KindWorkout,
 		OriginalStart: src.startedAt.UTC(),
+		OriginalEnd:   src.endedAt.UTC(),
 		SportID:       new(src.sportID),
 		ClientID:      src.clientID,
 		DistanceM:     src.distanceM,
@@ -163,6 +166,7 @@ func servedManualActivity(workout ManualWorkout, edit *ActivityEdit) (ServedActi
 		Row:           row,
 		OriginalKind:  health.KindWorkout,
 		OriginalStart: workout.StartedAt.UTC(),
+		OriginalEnd:   workout.EndedAt.UTC(),
 		SportID:       new(workout.SportID),
 		Edit:          edit,
 	}, true

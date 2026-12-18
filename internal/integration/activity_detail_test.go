@@ -263,6 +263,9 @@ func TestActivityDetailPhoneRunSplitsAndCaloriesEstimated(t *testing.T) {
 	if string(raw["sportId"]) != `"run"` {
 		t.Fatalf("phone detail sportId = %s, want \"run\"", raw["sportId"])
 	}
+	if string(raw["originalStart"]) != `"2026-12-06T04:00:00Z"` || string(raw["originalEnd"]) != `"2026-12-06T04:20:00Z"` {
+		t.Fatalf("untrimmed original bounds = %s %s, want startedAt/endedAt", raw["originalStart"], raw["originalEnd"])
+	}
 	list := s.get(t, phoneKid, "/api/activities", "from=2026-12-06&to=2026-12-06")
 	var listed struct {
 		Activities []struct {
