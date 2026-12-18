@@ -188,6 +188,29 @@ CREATE TABLE activity_minutes (
   PRIMARY KEY (sampled_at, flag_key, blank)
 );
 
+CREATE TABLE activity_detail_minutes (
+  sampled_at    TIMESTAMPTZ NOT NULL,
+  version       SMALLINT NOT NULL CHECK (version BETWEEN 0 AND 255),
+  distance_type SMALLINT NOT NULL CHECK (distance_type BETWEEN 0 AND 255),
+  floors        SMALLINT NOT NULL CHECK (floors BETWEEN 0 AND 255),
+  run           SMALLINT NOT NULL CHECK (run BETWEEN 0 AND 255),
+  fat_burn      SMALLINT NOT NULL CHECK (fat_burn BETWEEN 0 AND 255),
+  stand         SMALLINT NOT NULL CHECK (stand BETWEEN 0 AND 255),
+  walk          SMALLINT NOT NULL CHECK (walk BETWEEN 0 AND 255),
+  sit           SMALLINT NOT NULL CHECK (sit BETWEEN 0 AND 255),
+  steps         SMALLINT NOT NULL CHECK (steps BETWEEN 0 AND 255),
+  calories      SMALLINT NOT NULL CHECK (calories BETWEEN 0 AND 255),
+  distance_cm   INT NOT NULL CHECK (distance_cm BETWEEN 0 AND 65535),
+  blank         BOOLEAN GENERATED ALWAYS AS (version = 255) STORED,
+  session_id    TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  observed_at   TIMESTAMPTZ NOT NULL,
+  out_of_range  BOOLEAN NOT NULL DEFAULT false,
+  day_key       DATE GENERATED ALWAYS AS ((sampled_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  flag_key      TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range OR version = 255 THEN session_id ELSE '' END) STORED,
+  PRIMARY KEY (sampled_at, flag_key, blank)
+);
+CREATE INDEX activity_detail_minutes_day ON activity_detail_minutes (day_key) WHERE NOT blank AND NOT out_of_range;
+
 CREATE TABLE temperature_samples (
   sampled_at    TIMESTAMPTZ NOT NULL,
   celsius       NUMERIC(5,2) NOT NULL CHECK (out_of_range OR (celsius >= 0 AND celsius <= 50)),
@@ -573,6 +596,13 @@ ALTER TABLE activity_minutes SET (
 );
 SELECT add_compression_policy('activity_minutes', INTERVAL '30 days');
 
+SELECT create_hypertable('activity_detail_minutes', by_range('sampled_at', INTERVAL '90 days'));
+ALTER TABLE activity_detail_minutes SET (
+  timescaledb.compress,
+  timescaledb.compress_orderby = 'sampled_at DESC'
+);
+SELECT add_compression_policy('activity_detail_minutes', INTERVAL '30 days');
+
 SELECT create_hypertable('temperature_samples', by_range('sampled_at', INTERVAL '90 days'));
 ALTER TABLE temperature_samples SET (
   timescaledb.compress,
@@ -636,7 +666,7 @@ BEGIN
   END IF;
 
   GRANT SELECT, INSERT, UPDATE ON
-    heart_rate_samples, step_samples, activity_minutes, temperature_samples, hrv_samples,
+    heart_rate_samples, step_samples, activity_minutes, activity_detail_minutes, temperature_samples, hrv_samples,
     sdnn_samples, daily_resting_hr, daily_max_hr,
     sleep_oxygen_nights, sleep_oxygen_events,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,

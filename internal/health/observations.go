@@ -9,6 +9,7 @@ import (
 // that produced them as their source.
 const (
 	TypeActivity       = "0x01"
+	TypeActivityDetail = "0x58"
 	TypeWorkout        = "0x05"
 	TypeWorkoutDetail  = "0x06"
 	TypePAI            = "0x0D"
@@ -45,7 +46,7 @@ var (
 		TypeSpO2Sleep, TypeTemperature, TypeRespiration, TypeRecoveryHR, TypeSleep, TypeHRV,
 		TypeHRBlocks, TypeProbe, TypePAIChannel, TypeStressSpot,
 		TypeHRManual, TypeHRFlatOlder, TypeHRFlat,
-		TypeDailyRestingHR, TypeDailyMaxHR, TypeSDNN, TypeBreathing,
+		TypeDailyRestingHR, TypeDailyMaxHR, TypeSDNN, TypeBreathing, TypeActivityDetail,
 	}
 	MeasuredTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
@@ -56,7 +57,7 @@ var (
 	KnownRawKeys = []string{
 		"0x07", "0x08", "0x0B", "0x11", "0x1E", "0x2C", "0x30",
 		"0x39", "0x3F", "0x40", "0x42",
-		"0x3B", "0x27", "0x58",
+		"0x3B", "0x27",
 		"ch0049_08", "ch0049_0c", "ch0049_06",
 	}
 )
@@ -114,6 +115,23 @@ type ActivityMinute struct {
 	Blank      bool
 	OutOfRange bool
 	OffWrist   bool
+}
+
+type ActivityDetailMinute struct {
+	At           time.Time
+	Version      int
+	DistanceType int
+	Floors       int
+	Run          int
+	FatBurn      int
+	Stand        int
+	Walk         int
+	Sit          int
+	Steps        int
+	Calories     int
+	DistanceCm   int
+	Blank        bool
+	OutOfRange   bool
 }
 
 // WearMinute is one usable activity minute: not blank and not flagged.
@@ -282,6 +300,7 @@ type Observations struct {
 	HeartRate         []HeartRateSample
 	Steps             []StepSample
 	ActivityMinutes   []ActivityMinute
+	ActivityDetail    []ActivityDetailMinute
 	Temperature       []TemperatureSample
 	HRV               []HRVSample
 	SDNN              []SDNNSample

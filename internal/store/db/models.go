@@ -25,6 +25,27 @@ type Activity struct {
 	DayKey     pgtype.Date        `json:"day_key"`
 }
 
+type ActivityDetailMinute struct {
+	SampledAt    pgtype.Timestamptz `json:"sampled_at"`
+	Version      int16              `json:"version"`
+	DistanceType int16              `json:"distance_type"`
+	Floors       int16              `json:"floors"`
+	Run          int16              `json:"run"`
+	FatBurn      int16              `json:"fat_burn"`
+	Stand        int16              `json:"stand"`
+	Walk         int16              `json:"walk"`
+	Sit          int16              `json:"sit"`
+	Steps        int16              `json:"steps"`
+	Calories     int16              `json:"calories"`
+	DistanceCm   int32              `json:"distance_cm"`
+	Blank        bool               `json:"blank"`
+	SessionID    string             `json:"session_id"`
+	ObservedAt   pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange   bool               `json:"out_of_range"`
+	DayKey       pgtype.Date        `json:"day_key"`
+	FlagKey      string             `json:"flag_key"`
+}
+
 type ActivityMinute struct {
 	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
 	RawRecord  []byte             `json:"raw_record"`

@@ -17,16 +17,16 @@ const (
 	// TotalsDays is the number of days in the thirty-day strip.
 	TotalsDays = 30
 	// CloseFraction is the share of the goal a day needs to read close.
-	CloseFraction = 0.8
+	CloseFraction = health.CloseFraction
 )
 
 // Band is the dot weight of one daily total.
 type Band string
 
 const (
-	BandMet   Band = "met"
-	BandClose Band = "close"
-	BandLow   Band = "low"
+	BandMet   Band = Band(health.BandMet)
+	BandClose Band = Band(health.BandClose)
+	BandLow   Band = Band(health.BandLow)
 )
 
 // Total is one recorded day of the thirty-day strip.
@@ -159,20 +159,11 @@ func totals30(hourlyByDay map[int64][]int, day time.Time, goal *int) []Total {
 	return out
 }
 
-// band is met at or above the goal, close from 80 per cent of it, low below.
-// It is nil without a saved goal.
+// band is the shared goal band, nil without a saved goal.
 func band(total int, goal *int) *Band {
 	if goal == nil || *goal <= 0 {
 		return nil
 	}
-	var value Band
-	switch {
-	case total >= *goal:
-		value = BandMet
-	case float64(total) >= float64(*goal)*CloseFraction:
-		value = BandClose
-	default:
-		value = BandLow
-	}
+	value := Band(health.GoalBand(float64(total), float64(*goal)))
 	return &value
 }

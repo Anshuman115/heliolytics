@@ -180,6 +180,15 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 			out.Types[health.TypeActivity] = result
 			return nil
 		}},
+		{health.TypeActivityDetail, func(raw []byte) error {
+			minutes, result, err := parseActivityDetail(raw, catalog)
+			if err != nil {
+				return err
+			}
+			obs.ActivityDetail = minutes
+			out.Types[health.TypeActivityDetail] = result
+			return nil
+		}},
 		adapt(&out, health.TypeWorkout, func(raw []byte) ([]health.ActivityRow, TypeResult, error) {
 			return parseWorkoutSummaries(raw, window)
 		}, assign(&obs.Workouts)),

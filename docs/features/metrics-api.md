@@ -184,6 +184,20 @@ A `PUT /api/profile` that changes `birthDate`, `sex`, `heightCm`, `weightKg` or 
 
 A zero-step minute is a recorded observation: it sets `asOfAt` and makes the day appear in `totals30`, but it adds nothing to goal progress. Late data moves `asOfAt` only when it is newer.
 
+## Floors
+
+`GET /api/floors?date=YYYY-MM-DD` serves one IST day, today when `date` is absent. A repeated or malformed `date` gets 400 `invalid_date`. Every key is present:
+
+- `dayKey` is the requested date.
+- `total` is the sum of floors over the day's served `0x58` minutes, or null without one.
+- `goal` is always 10.
+- `goalMetAt` is the instant of the earliest minute whose cumulative floors reach 10, or null without a crossing. It is recomputed from the stored minutes, so a later backfill of an earlier minute can move it earlier.
+- `asOfAt` is the latest served minute of the day, or null without one.
+- `hourly` has 24 entries `{hour, floors}` when the day has a served minute, and `[]` without one.
+- `totals30` lists the recorded days of the thirty-day strip ending on the requested day, oldest first, as `{dayKey, floors, classification}`. A day with no served minute is omitted. `classification` uses the shared goal bands: `met` at 10 or more, `close` from 80% of the goal (8 or 9 for floors), and `low` below that.
+
+Blank minutes (version `0xff`) are stored but never served. A non-blank minute wins over a blank one for the same instant, and otherwise the newer observation wins.
+
 ## Your normal
 
 `GET /api/your-normal?date=YYYY-MM-DD` serves the requested IST day, today when `date` is absent, and compares four overnight signals with the user's own recent band. A repeated or malformed `date` gets 400 `invalid_date`. `dayKey`, `baseline {nights, of}` and `signals` are always present. `of` is the 14 eligible nights a band needs, and `nights` is the number of nights with a main sleep in the 30-night reference window before `date`.

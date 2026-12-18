@@ -138,6 +138,7 @@ func TestWrongMethodIsJSON405WithAllow(t *testing.T) {
 		{http.MethodHead, "/api/goals", "GET, PUT"},
 		{http.MethodPost, "/api/steps", http.MethodGet},
 		{http.MethodDelete, "/api/steps", http.MethodGet},
+		{http.MethodPost, "/api/floors", http.MethodGet},
 		{http.MethodPut, "/api/wear-segments", http.MethodGet},
 		{http.MethodPut, "/api/metrics/coverage", http.MethodGet},
 	}
