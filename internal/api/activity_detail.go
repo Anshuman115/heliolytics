@@ -38,6 +38,7 @@ type activityDetailResponse struct {
 	DurationSec         int                     `json:"durationSec"`
 	SportType           int                     `json:"sportType"`
 	SportName           string                  `json:"sportName"`
+	SportID             *string                 `json:"sportId"`
 	DistanceM           *int                    `json:"distanceM"`
 	Calories            *int                    `json:"calories"`
 	AvgHr               *int                    `json:"avgHr"`
@@ -208,7 +209,7 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 		compare = activitydetail.CompareWorkouts(
 			activitydetail.WorkoutCompare{
 				ID: served.ID, DayKey: dayKey, DurationSec: duration,
-				DistanceM: workout.DistanceM, Sets: parts.lifts,
+				DistanceM: workout.DistanceM, AvgHR: served.Row.AvgHR, Sets: parts.lifts,
 			},
 			activitydetail.WorkoutCompare{
 				ID: previous.ID, DayKey: health.DayOf(previous.StartedAt).Format(health.DateLayout),
@@ -220,8 +221,9 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 	response := activityDetailResponse{
 		ID: served.ID, Kind: health.KindWorkout, DayKey: dayKey,
 		StartedAt: formatInstant(startedAt), EndedAt: formatInstant(endedAt),
-		DurationSec: duration, SportType: 0, SportName: "",
-		DistanceM: workout.DistanceM, Steps: workout.Steps, HasDetail: false,
+		DurationSec: duration, SportType: 0, SportName: "", SportID: served.SportID,
+		AvgHr: served.Row.AvgHR, MaxHr: served.Row.MaxHR, MinHr: served.Row.MinHR,
+		DistanceM: workout.DistanceM, Steps: workout.Steps, HasDetail: served.Row.HasDetail,
 		Source: "recorded", CaloriesEstimated: true,
 		Zones:         activitydetail.Zones(zoneSamples, maxHrBpm, zoneStarts(profile)),
 		Splits:        splits,
@@ -373,7 +375,7 @@ func (h *metricsHandler) serveManualDetail(w http.ResponseWriter, r *http.Reques
 	response := activityDetailResponse{
 		ID: served.ID, Kind: health.KindWorkout, DayKey: dayKey,
 		StartedAt: formatInstant(startedAt), EndedAt: formatInstant(endedAt),
-		DurationSec: duration, SportType: 0, SportName: "",
+		DurationSec: duration, SportType: 0, SportName: "", SportID: served.SportID,
 		HasDetail: false, Source: "recorded", CaloriesEstimated: false,
 		Zones:         []activitydetail.Zone{},
 		CompareToLast: compare, WeekSessions: weekSessions,

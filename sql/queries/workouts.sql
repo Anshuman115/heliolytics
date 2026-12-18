@@ -82,6 +82,20 @@ WHERE state = 'finished'
   AND ended_at > sqlc.arg(from_at)::timestamptz
 ORDER BY started_at ASC, id ASC;
 
+-- name: PhoneWorkoutSampleStats :many
+SELECT w.client_id::text AS client_id, COUNT(s.hr)::int AS hr_samples,
+  COALESCE(ROUND(AVG(s.hr)), 0)::int AS avg_hr,
+  COALESCE(MAX(s.hr), 0)::int AS max_hr, COALESCE(MIN(s.hr), 0)::int AS min_hr
+FROM (
+  SELECT unnest(sqlc.arg(client_ids)::text[]) AS client_id,
+    unnest(sqlc.arg(starts)::timestamptz[]) AS started_at,
+    unnest(sqlc.arg(ends)::timestamptz[]) AS ended_at
+) w
+JOIN phone_workout_samples s
+  ON s.client_id = w.client_id
+  AND s.ts >= w.started_at AND s.ts <= w.ended_at
+GROUP BY w.client_id;
+
 -- name: ListPhoneWorkoutsByDayRange :many
 SELECT id, sport_id, started_at, ended_at, distance_m, steps, events
 FROM phone_workouts

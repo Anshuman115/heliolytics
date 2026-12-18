@@ -168,6 +168,37 @@ func servedManualActivity(workout ManualWorkout, edit *ActivityEdit) (ServedActi
 	}, true
 }
 
+// fillPhoneSampleStats marks a phone workout with samples inside its served
+// bounds as having detail and sets its average, max and min HR (null without HR).
+func fillPhoneSampleStats(ctx context.Context, q *db.Queries, acts []ServedActivity) error {
+	var params db.PhoneWorkoutSampleStatsParams
+	index := map[string]int{}
+	for i, a := range acts {
+		if a.Origin != ActivityOriginPhone {
+			continue
+		}
+		index[a.ClientID] = i
+		params.ClientIds = append(params.ClientIds, a.ClientID)
+		params.Starts = append(params.Starts, tsAt(a.Row.StartedAt))
+		params.Ends = append(params.Ends, tsAt(a.Row.EndedAt))
+	}
+	if len(params.ClientIds) == 0 {
+		return nil
+	}
+	rows, err := q.PhoneWorkoutSampleStats(ctx, params)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		row := &acts[index[r.ClientID]].Row
+		row.HasDetail = true
+		if r.HrSamples > 0 {
+			row.AvgHR, row.MaxHR, row.MinHR = new(int(r.AvgHr)), new(int(r.MaxHr)), new(int(r.MinHr))
+		}
+	}
+	return nil
+}
+
 func (s *Store) ListServedActivities(ctx context.Context, from, to time.Time) ([]ServedActivity, error) {
 	return listServedActivities(ctx, s.q, from, to)
 }
@@ -229,6 +260,9 @@ func listServedActivities(ctx context.Context, q *db.Queries, from, to time.Time
 			out = append(out, served)
 		}
 	}
+	if err := fillPhoneSampleStats(ctx, q, out); err != nil {
+		return nil, err
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
 		if !a.Row.StartedAt.Equal(b.Row.StartedAt) {
@@ -287,7 +321,11 @@ func (s *Store) GetServedActivity(ctx context.Context, id string) (*ServedActivi
 		if !ok {
 			return nil, nil
 		}
-		return &served, nil
+		one := []ServedActivity{served}
+		if err := fillPhoneSampleStats(ctx, s.q, one); err != nil {
+			return nil, err
+		}
+		return &one[0], nil
 	default:
 		rows, err := s.q.ListActivitiesByStartSecond(ctx, db.ListActivitiesByStartSecondParams{
 			Kind: ref.Kind, Unix: ref.Unix,

@@ -253,11 +253,32 @@ func TestActivityDetailPhoneRunSplitsAndCaloriesEstimated(t *testing.T) {
 	if body.Kind != "workout" || body.SportType != 0 || body.SportName != "" ||
 		body.DayKey != "2026-12-06" || body.DurationSec != 1200 ||
 		body.DistanceM == nil || *body.DistanceM != 2500 || body.Steps == nil || *body.Steps != 300 ||
-		body.HasDetail || body.Source != "recorded" || !body.CaloriesEstimated {
+		!body.HasDetail || body.Source != "recorded" || !body.CaloriesEstimated {
 		t.Fatalf("phone detail = %+v", body)
 	}
-	if body.Calories != nil || body.AvgHr != nil || body.MaxHr != nil || body.MinHr != nil {
-		t.Fatalf("phone summary rows = %+v, want nulls", body)
+	if body.Calories != nil || body.AvgHr == nil || *body.AvgHr != 157 ||
+		body.MaxHr == nil || *body.MaxHr != 190 || body.MinHr == nil || *body.MinHr != 130 {
+		t.Fatalf("phone summary = %+v, want null calories and HR 157/190/130 from samples", body)
+	}
+	if string(raw["sportId"]) != `"run"` {
+		t.Fatalf("phone detail sportId = %s, want \"run\"", raw["sportId"])
+	}
+	list := s.get(t, phoneKid, "/api/activities", "from=2026-12-06&to=2026-12-06")
+	var listed struct {
+		Activities []struct {
+			ID        string `json:"id"`
+			AvgHr     *int   `json:"avgHr"`
+			MaxHr     *int   `json:"maxHr"`
+			MinHr     *int   `json:"minHr"`
+			HasDetail bool   `json:"hasDetail"`
+		} `json:"activities"`
+	}
+	if err := json.Unmarshal(list.Body.Bytes(), &listed); err != nil || len(listed.Activities) != 1 ||
+		listed.Activities[0].ID != id || !listed.Activities[0].HasDetail ||
+		listed.Activities[0].AvgHr == nil || *listed.Activities[0].AvgHr != 157 ||
+		listed.Activities[0].MaxHr == nil || *listed.Activities[0].MaxHr != 190 ||
+		listed.Activities[0].MinHr == nil || *listed.Activities[0].MinHr != 130 {
+		t.Fatalf("phone list row = %d %s", list.Code, list.Body.String())
 	}
 	zone3, zone4 := 3, 4
 	wantSplits := []activityDetailSplitBody{

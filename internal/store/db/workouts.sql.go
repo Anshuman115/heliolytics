@@ -536,6 +536,61 @@ func (q *Queries) ListPhoneWorkoutsByDayRange(ctx context.Context, arg ListPhone
 	return items, nil
 }
 
+const phoneWorkoutSampleStats = `-- name: PhoneWorkoutSampleStats :many
+SELECT w.client_id::text AS client_id, COUNT(s.hr)::int AS hr_samples,
+  COALESCE(ROUND(AVG(s.hr)), 0)::int AS avg_hr,
+  COALESCE(MAX(s.hr), 0)::int AS max_hr, COALESCE(MIN(s.hr), 0)::int AS min_hr
+FROM (
+  SELECT unnest($1::text[]) AS client_id,
+    unnest($2::timestamptz[]) AS started_at,
+    unnest($3::timestamptz[]) AS ended_at
+) w
+JOIN phone_workout_samples s
+  ON s.client_id = w.client_id
+  AND s.ts >= w.started_at AND s.ts <= w.ended_at
+GROUP BY w.client_id
+`
+
+type PhoneWorkoutSampleStatsParams struct {
+	ClientIds []string             `json:"client_ids"`
+	Starts    []pgtype.Timestamptz `json:"starts"`
+	Ends      []pgtype.Timestamptz `json:"ends"`
+}
+
+type PhoneWorkoutSampleStatsRow struct {
+	ClientID  string `json:"client_id"`
+	HrSamples int32  `json:"hr_samples"`
+	AvgHr     int32  `json:"avg_hr"`
+	MaxHr     int32  `json:"max_hr"`
+	MinHr     int32  `json:"min_hr"`
+}
+
+func (q *Queries) PhoneWorkoutSampleStats(ctx context.Context, arg PhoneWorkoutSampleStatsParams) ([]PhoneWorkoutSampleStatsRow, error) {
+	rows, err := q.db.Query(ctx, phoneWorkoutSampleStats, arg.ClientIds, arg.Starts, arg.Ends)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PhoneWorkoutSampleStatsRow{}
+	for rows.Next() {
+		var i PhoneWorkoutSampleStatsRow
+		if err := rows.Scan(
+			&i.ClientID,
+			&i.HrSamples,
+			&i.AvgHr,
+			&i.MaxHr,
+			&i.MinHr,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertPhoneWorkout = `-- name: UpsertPhoneWorkout :exec
 INSERT INTO phone_workouts (client_id, id, sport_id, sport_family, state,
   started_at, ended_at, distance_m, pace_sec_per_km, elapsed_sec, steps, effort,
