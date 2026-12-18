@@ -1,3 +1,9 @@
+-- name: LatestPaiMaxHr :one
+SELECT max_hr FROM pai_records
+WHERE NOT out_of_range
+ORDER BY sampled_at DESC
+LIMIT 1;
+
 -- name: UpsertPaiRecord :exec
 INSERT INTO pai_records (
   sampled_at, version, timezone, activity_scores, zone_pai, zone_minutes, daily_pai,

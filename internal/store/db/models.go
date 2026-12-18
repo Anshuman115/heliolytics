@@ -266,6 +266,7 @@ type Profile struct {
 	Pregnant       pgtype.Bool        `json:"pregnant"`
 	SleepNeedMin   pgtype.Int2        `json:"sleep_need_min"`
 	MaxHr          pgtype.Int2        `json:"max_hr"`
+	Revision       int64              `json:"revision"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 

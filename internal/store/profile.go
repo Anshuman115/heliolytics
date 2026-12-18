@@ -25,6 +25,7 @@ type Profile struct {
 	Pregnant       *bool
 	SleepNeedMin   *int
 	MaxHR          *int
+	Revision       int64
 }
 
 // Optional tracks whether a patch field was supplied (including explicit null)
@@ -85,6 +86,10 @@ func (s *Store) GetProfile(ctx context.Context) (Profile, error) { return getPro
 
 func (t *Tx) GetProfile(ctx context.Context) (Profile, error) { return getProfile(ctx, t.q) }
 
+func (t *Tx) SetProfileRevision(ctx context.Context, revision int64) error {
+	return t.q.SetProfileRevision(ctx, revision)
+}
+
 func getProfile(ctx context.Context, q *db.Queries) (Profile, error) {
 	row, err := q.SelectProfile(ctx)
 	if err != nil {
@@ -109,6 +114,7 @@ func getProfile(ctx context.Context, q *db.Queries) (Profile, error) {
 	p.Pregnant = boolVal(row.Pregnant)
 	p.SleepNeedMin = int2Val(row.SleepNeedMin)
 	p.MaxHR = int2Val(row.MaxHr)
+	p.Revision = row.Revision
 	return p, nil
 }
 

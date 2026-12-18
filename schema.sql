@@ -485,7 +485,8 @@ CREATE TABLE profile (
   on_beta_blockers BOOLEAN,
   pregnant         BOOLEAN,
   sleep_need_min   SMALLINT CHECK (sleep_need_min BETWEEN 300 AND 720),
-  max_hr           SMALLINT CHECK (max_hr BETWEEN 100 AND 250),
+  max_hr           SMALLINT CHECK (max_hr BETWEEN 120 AND 230),
+  revision         BIGINT NOT NULL DEFAULT 0,
   updated_at       TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 

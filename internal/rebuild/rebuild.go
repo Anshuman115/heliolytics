@@ -97,6 +97,9 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 			if err := dst.PutProfile(ctx, profile); err != nil {
 				return err
 			}
+			if err := dst.SetProfileRevision(ctx, profile.Revision); err != nil {
+				return err
+			}
 			if goals != nil {
 				if err := dst.PutGoals(ctx, *goals); err != nil {
 					return err

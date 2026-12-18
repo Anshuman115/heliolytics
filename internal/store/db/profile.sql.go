@@ -14,7 +14,7 @@ import (
 const selectProfile = `-- name: SelectProfile :one
 SELECT singleton, name, birth_date, sex, height_cm, weight_kg,
        units, time_format, week_start, activity_level,
-       on_beta_blockers, pregnant, sleep_need_min, max_hr
+       on_beta_blockers, pregnant, sleep_need_min, max_hr, revision
 FROM profile
 WHERE singleton
 `
@@ -34,6 +34,7 @@ type SelectProfileRow struct {
 	Pregnant       pgtype.Bool    `json:"pregnant"`
 	SleepNeedMin   pgtype.Int2    `json:"sleep_need_min"`
 	MaxHr          pgtype.Int2    `json:"max_hr"`
+	Revision       int64          `json:"revision"`
 }
 
 func (q *Queries) SelectProfile(ctx context.Context) (SelectProfileRow, error) {
@@ -54,22 +55,32 @@ func (q *Queries) SelectProfile(ctx context.Context) (SelectProfileRow, error) {
 		&i.Pregnant,
 		&i.SleepNeedMin,
 		&i.MaxHr,
+		&i.Revision,
 	)
 	return i, err
+}
+
+const setProfileRevision = `-- name: SetProfileRevision :exec
+UPDATE profile SET revision = $1 WHERE singleton
+`
+
+func (q *Queries) SetProfileRevision(ctx context.Context, revision int64) error {
+	_, err := q.db.Exec(ctx, setProfileRevision, revision)
+	return err
 }
 
 const upsertProfile = `-- name: UpsertProfile :exec
 INSERT INTO profile (
   singleton, name, birth_date, sex, height_cm, weight_kg,
   units, time_format, week_start, activity_level,
-  on_beta_blockers, pregnant, sleep_need_min, max_hr, updated_at
+  on_beta_blockers, pregnant, sleep_need_min, max_hr, revision, updated_at
 )
 VALUES (
   true, $1, $2, $3,
   $4, $5,
   $6, $7, $8, $9,
   $10, $11, $12, $13,
-  clock_timestamp()
+  1, clock_timestamp()
 )
 ON CONFLICT (singleton) DO UPDATE SET
   name = EXCLUDED.name,
@@ -85,6 +96,7 @@ ON CONFLICT (singleton) DO UPDATE SET
   pregnant = EXCLUDED.pregnant,
   sleep_need_min = EXCLUDED.sleep_need_min,
   max_hr = EXCLUDED.max_hr,
+  revision = profile.revision + 1,
   updated_at = clock_timestamp()
 `
 

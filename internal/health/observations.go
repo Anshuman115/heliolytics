@@ -96,8 +96,8 @@ const (
 	MaxSteps           = 2147483647
 	MinSleepNeedMin    = 300
 	MaxSleepNeedMin    = 720
-	MinMaxHR           = 100
-	MaxMaxHR           = 250
+	MinMaxHR           = 120
+	MaxMaxHR           = 230
 )
 
 type HeartRateSample struct {

@@ -28,6 +28,14 @@ WHERE sampled_at >= sqlc.arg(from_at) AND sampled_at < sqlc.arg(to_at)
   AND NOT out_of_range
 ORDER BY sampled_at ASC;
 
+-- name: ListHeartRateMinuteSeries :many
+SELECT sampled_at, bpm
+FROM heart_rate_samples
+WHERE sampled_at >= sqlc.arg(from_at) AND sampled_at <= sqlc.arg(to_at)
+  AND source = '0x01'
+  AND NOT out_of_range
+ORDER BY sampled_at ASC;
+
 -- name: MaxHeartRateSampleAt :one
 SELECT sampled_at FROM heart_rate_samples
 WHERE source = sqlc.arg(source)

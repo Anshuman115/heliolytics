@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
+	"github.com/Anshuman115/heliolytics/internal/maxhr"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
@@ -57,8 +58,12 @@ type profileResponse struct {
 }
 
 type hrZonesResponse struct {
-	MaxHr  *int    `json:"maxHr"`
-	Source *string `json:"source"`
+	MaxHrBpm        int       `json:"maxHrBpm"`
+	Source          string    `json:"source"`
+	ZoneStartsPct   [5]int    `json:"zoneStartsPct"`
+	ProfileRevision int64     `json:"profileRevision"`
+	ModelVersion    string    `json:"modelVersion"`
+	ResolvedAt      time.Time `json:"resolvedAt"`
 }
 
 func (h *profileHandler) get(w http.ResponseWriter, r *http.Request) {
@@ -71,12 +76,30 @@ func (h *profileHandler) get(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *profileHandler) hrZones(w http.ResponseWriter, r *http.Request) {
+	now := h.now()
 	p, err := h.st.GetProfile(r.Context())
 	if err != nil {
 		writeStoreFailure(w, "hr_zones", err, "")
 		return
 	}
-	writeJSON(w, http.StatusOK, hrZonesResponseOf(p, health.DayOf(h.now())))
+	obs, err := h.st.MaxHRObservations(r.Context(), now.Add(-maxhr.Window), now)
+	if err != nil {
+		writeStoreFailure(w, "hr_zones", err, "")
+		return
+	}
+	in := maxhr.Input{ManualBPM: p.MaxHR, Observations: obs}
+	if p.BirthDate != nil {
+		in.Age = new(health.CompletedAge(now, *p.BirthDate))
+	}
+	bpm, source := maxhr.Resolve(in)
+	writeJSON(w, http.StatusOK, hrZonesResponse{
+		MaxHrBpm:        bpm,
+		Source:          source,
+		ZoneStartsPct:   maxhr.ZoneStartsPct,
+		ProfileRevision: p.Revision,
+		ModelVersion:    maxhr.ModelVersion,
+		ResolvedAt:      now.UTC().Truncate(time.Second),
+	})
 }
 
 func profileResponseOf(p store.Profile, today time.Time) profileResponse {
@@ -118,22 +141,6 @@ func profileResponseOf(p store.Profile, today time.Time) profileResponse {
 		SleepNeedAgeRangeMin: rangeMin,
 		SleepNeedAgeRangeMax: rangeMax,
 	}
-}
-
-func hrZonesResponseOf(p store.Profile, today time.Time) hrZonesResponse {
-	if p.MaxHR != nil {
-		v := *p.MaxHR
-		src := "profile"
-		return hrZonesResponse{MaxHr: &v, Source: &src}
-	}
-	if p.BirthDate != nil {
-		if age := health.CompletedAge(today, *p.BirthDate); age >= 0 {
-			est := (2080 - 7*age + 5) / 10
-			src := "age"
-			return hrZonesResponse{MaxHr: &est, Source: &src}
-		}
-	}
-	return hrZonesResponse{}
 }
 
 // sleepTarget is the goals sleep target, else the profile sleep need.

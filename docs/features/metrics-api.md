@@ -26,7 +26,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/metrics/series` | signed | 31 days | `days`: compact blocks with a `metric` key (`hrv`, `stress`, `resp`, `spo2`, `sdnn`) |
 | `GET /api/metrics/coverage` | signed | no parameters | `hasData`, `lastIngestAt`, `dataThrough`, `types`, `cursors` |
 | `GET /api/profile` | signed | none | Profile, preferences, extras and sleep need |
-| `GET /api/hr-zones` | signed | none | `maxHr` and `source` (`profile`, `age` or null) |
+| `GET /api/hr-zones` | signed | none | `maxHrBpm`, `source`, `zoneStartsPct`, `profileRevision`, `modelVersion`, `resolvedAt` |
 | `GET /api/battery-history` | signed | 366 days | `points`, `drainPerDayPct`, `charges14`, `lastFullChargeAt` |
 | `PUT /api/profile` | `phone` only | none | 204 with an empty body |
 | `GET /api/goals` | signed | none | Saved targets, `limits` and `suggested` |
@@ -121,7 +121,16 @@ When `perHour` is null, `reason` is the first match: `no_night` (no unflagged ni
 
 `GET /api/profile` returns all 15 keys (`name`, `birthDate`, `sex`, `heightCm`, `weightKg`, `units`, `timeFormat`, `weekStart`, `activityLevel`, `onBetaBlockers`, `pregnant`, `sleepNeedMin`, `sleepNeedSource`, `sleepNeedAgeRangeMin`, `sleepNeedAgeRangeMax`). Absent fields stay null. When `sleepNeedMin` is stored, `sleepNeedSource` is `profile`. Otherwise, when `birthDate` is set, `sleepNeedMin` uses the age guideline midpoint, `sleepNeedSource` is `age`, and `sleepNeedAgeRangeMin`/`Max` carry the guideline bounds. Without either input, all four sleep-need fields stay null.
 
-`GET /api/hr-zones` returns `{"maxHr": ..., "source": ...}` in bpm. An explicit `maxHr` setting sets `source` to `profile`. Otherwise a valid `birthDate` yields the rounded `208 - 0.7 * age` estimate with `source` `age`. Without either input, both fields stay null.
+`GET /api/hr-zones` returns `maxHrBpm` (integer bpm, never null), `source`, `zoneStartsPct` (the five zone lower bounds in percent, `[50, 60, 70, 80, 90]`), `profileRevision`, `modelVersion` (`maxhr-1`) and `resolvedAt` (server time, RFC3339 UTC). `profileRevision` counts successful `PUT /api/profile` writes and is 0 before the first one.
+
+The base value is the first match of:
+
+1. `manual`: the profile `maxHr` (120 to 230).
+2. `age`: `208 - 0.7 * age` for a completed age from 10 to 100.
+3. `strap`: `max_hr` of the latest eligible `pai_records` row, from 140 to 225.
+4. `fallback`: 190.
+
+Every base except `manual` can be raised by a learned value. The learned value comes from the `0x01` minute readings of the last 90 days. A minute counts only if another `0x01` reading within 60 seconds is within 10 bpm of it. Each IST day contributes its highest counted minute. The strap `daily_max_hr` of that day replaces it when it is higher and within 10 bpm of it. The learned value is the lower of the first two adjacent daily values, sorted highest first, that are within 3 bpm of each other. When it exceeds the base, the result is the learned value capped at base plus 15 and `source` is `learned`. The result never falls below the base. Arithmetic stays in floating point and rounds half up once at the end.
 
 A `PUT /api/profile` that changes `birthDate`, `sex`, `heightCm`, `weightKg` or `maxHr` reruns the rollup for every stored day in the same transaction.
 
@@ -245,7 +254,7 @@ Daily values come from `daily_metrics`: `hrv` is `hrv_rmssd_ms`, `sleepScore` is
 - `activityLevel` is `none`, `light`, `low`, `mid` or `high`.
 - `onBetaBlockers` and `pregnant` are JSON booleans (`false` is preserved).
 - `sleepNeedMin` is a whole integer from 300 to 720.
-- `maxHr` is a whole integer from 100 to 250.
+- `maxHr` is a whole integer from 120 to 230.
 
 An empty body, empty object `{}`, read-only key, unknown key or wrong JSON type gets 400 `invalid_body`. A rule error gets 422 `invalid_profile`. The server sends the 204 only after the transaction commits. A changed birth date or sex recomputes every stored load and readiness value in the same transaction.
 
