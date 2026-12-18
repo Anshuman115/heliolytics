@@ -42,6 +42,17 @@ const (
 	LabelRun  = "Run"
 )
 
+// LabelSportType maps a detected label to its strap sport id (3 Walk, 1 Outdoor run).
+func LabelSportType(label string) (int, bool) {
+	switch label {
+	case LabelWalk:
+		return 3, true
+	case LabelRun:
+		return 1, true
+	}
+	return 0, false
+}
+
 const (
 	defaultCadenceMin  = 60
 	defaultGapMax      = 3

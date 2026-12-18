@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	autodetect "github.com/Anshuman115/heliolytics/internal/activity"
 	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/store"
@@ -121,7 +122,15 @@ func matchesActivityFilters(metric store.ActivityMetric, sport *string, sportTyp
 	if sport != nil && metric.SportID != nil && *metric.SportID == *sport {
 		return true
 	}
-	return sportType != nil && metric.SportID == nil && metric.Row.SportType == *sportType
+	if sportType == nil || metric.SportID != nil {
+		return false
+	}
+	if metric.Row.SportType == 0 {
+		if detected, ok := autodetect.LabelSportType(metric.Row.SportName); ok {
+			return detected == *sportType
+		}
+	}
+	return metric.Row.SportType == *sportType
 }
 
 func activityOf(metric store.ActivityMetric) activity {

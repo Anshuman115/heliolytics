@@ -263,6 +263,8 @@ func TestActivityFiltersParseAndMatch(t *testing.T) {
 	phone := store.ActivityMetric{SportID: new("run"), Row: health.ActivityRow{Kind: health.KindWorkout}}
 	strap := store.ActivityMetric{Row: health.ActivityRow{Kind: health.KindWorkout, SportType: 1}}
 	auto := store.ActivityMetric{Row: health.ActivityRow{Kind: health.KindAuto, SportType: 2}}
+	autoWalk := store.ActivityMetric{Row: health.ActivityRow{Kind: health.KindAuto, SportName: "Walk"}}
+	keptRun := store.ActivityMetric{Row: health.ActivityRow{Kind: health.KindWorkout, SportName: "Run"}}
 	cases := []struct {
 		name      string
 		metric    store.ActivityMetric
@@ -280,6 +282,9 @@ func TestActivityFiltersParseAndMatch(t *testing.T) {
 		{"both match sport", phone, new("run"), new(2), true},
 		{"both match sportType", auto, new("run"), new(2), true},
 		{"both miss", auto, new("run"), new(1), false},
+		{"detected walk matches walk type", autoWalk, new("walk"), new(3), true},
+		{"detected walk ignores run type", autoWalk, nil, new(1), false},
+		{"kept detected run matches run type", keptRun, nil, new(1), true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
