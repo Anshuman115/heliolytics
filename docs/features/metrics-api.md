@@ -213,6 +213,19 @@ A zero-step minute is a recorded observation: it sets `asOfAt` and makes the day
 
 Blank minutes (version `0xff`) are stored but never served. A non-blank minute wins over a blank one for the same instant, and otherwise the newer observation wins.
 
+## On your feet
+
+`GET /api/on-your-feet?date=YYYY-MM-DD` serves one IST day, today when `date` is absent. A repeated or malformed `date` gets 400 `invalid_date`. Every key is present: `dayKey`, `totals`, `coverage`, `offWrist` and `hourly`.
+
+Served `0x58` minutes of the day set one posture class each. A minute that the `0x01` activity minutes mark off-wrist is dropped first and never counts as a class. On each remaining minute, the first field equal to 1 in the order run, walk, stand, sit sets the class. A minute with none equal to 1 is unclassified and contributes to no class.
+
+- `hourly` lists only the IST hours 0–23 with at least one served `0x58` minute that is not marked off-wrist, oldest first, as `{hour, runMin, walkMin, standMin, sitMin}`. An unclassified minute contributes zero class counts; an hour without such a minute is omitted.
+- `totals` is null when the day has no classified minute. Otherwise it carries `runMin`, `walkMin`, `standMin`, `sitMin`, `onFeetMin` (run plus walk plus stand), `longestSitMin` and `longestSitStartedAt` (the first minute of the longest uninterrupted sitting run, earliest on ties, null without a sitting minute). A missing, unclassified or off-wrist minute ends a sitting run. `longSit` is true at 60 or more consecutive sitting minutes.
+- `coverage` carries `recordedMin`, the count of classified minutes, and `offWristMin`, the count of off-wrist minutes; both are 0 on an empty day.
+- `offWrist` lists the merged stretches of adjacent off-wrist minutes as `{startedAt, endedAt}` in RFC 3339 UTC with exclusive ends, oldest first. It is `[]` without an off-wrist minute.
+
+Blank and flagged minutes are never served, and the newer observation wins for the same instant.
+
 ## Your normal
 
 `GET /api/your-normal?date=YYYY-MM-DD` serves the requested IST day, today when `date` is absent, and compares four overnight signals with the user's own recent band. A repeated or malformed `date` gets 400 `invalid_date`. `dayKey`, `baseline {nights, of}` and `signals` are always present. `of` is the 14 eligible nights a band needs, and `nights` is the number of nights with a main sleep in the 30-night reference window before `date`.

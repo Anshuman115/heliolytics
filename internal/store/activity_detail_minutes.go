@@ -7,6 +7,7 @@ import (
 
 	"github.com/Anshuman115/heliolytics/internal/floors"
 	"github.com/Anshuman115/heliolytics/internal/health"
+	"github.com/Anshuman115/heliolytics/internal/onfeet"
 	"github.com/Anshuman115/heliolytics/internal/store/db"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -63,6 +64,26 @@ func (s *Store) ListFloorMinutes(ctx context.Context, day time.Time) ([]floors.M
 	out := make([]floors.Minute, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, floors.Minute{At: r.SampledAt.Time, Floors: int(r.Floors)})
+	}
+	return out, nil
+}
+
+// ListPostureMinutes returns the served 0x58 posture minutes of one IST day,
+// oldest first.
+func (s *Store) ListPostureMinutes(ctx context.Context, day time.Time) ([]onfeet.Minute, error) {
+	rows, err := s.q.ListPostureMinutesByDay(ctx, pgDate(health.DayOf(day)))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]onfeet.Minute, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, onfeet.Minute{
+			At:    r.SampledAt.Time,
+			Run:   int(r.Run),
+			Walk:  int(r.Walk),
+			Stand: int(r.Stand),
+			Sit:   int(r.Sit),
+		})
 	}
 	return out, nil
 }

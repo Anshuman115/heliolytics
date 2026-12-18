@@ -85,6 +85,49 @@ func (q *Queries) ListActivityDetailTotals(ctx context.Context, arg ListActivity
 	return items, nil
 }
 
+const listPostureMinutesByDay = `-- name: ListPostureMinutesByDay :many
+SELECT sampled_at, run, walk, stand, sit
+FROM activity_detail_minutes
+WHERE day_key = $1::date
+  AND NOT blank
+  AND NOT out_of_range
+ORDER BY sampled_at ASC
+`
+
+type ListPostureMinutesByDayRow struct {
+	SampledAt pgtype.Timestamptz `json:"sampled_at"`
+	Run       int16              `json:"run"`
+	Walk      int16              `json:"walk"`
+	Stand     int16              `json:"stand"`
+	Sit       int16              `json:"sit"`
+}
+
+func (q *Queries) ListPostureMinutesByDay(ctx context.Context, day pgtype.Date) ([]ListPostureMinutesByDayRow, error) {
+	rows, err := q.db.Query(ctx, listPostureMinutesByDay, day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPostureMinutesByDayRow{}
+	for rows.Next() {
+		var i ListPostureMinutesByDayRow
+		if err := rows.Scan(
+			&i.SampledAt,
+			&i.Run,
+			&i.Walk,
+			&i.Stand,
+			&i.Sit,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertActivityDetailMinutes = `-- name: UpsertActivityDetailMinutes :exec
 INSERT INTO activity_detail_minutes (
   sampled_at, version, distance_type, floors, run, fat_burn, stand, walk, sit,

@@ -267,6 +267,9 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/api/floors": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.floors)},
 		},
+		"/api/on-your-feet": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.onYourFeet)},
+		},
 		"/api/your-normal": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(yourNormal.get)},
 		},

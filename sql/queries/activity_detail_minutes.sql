@@ -49,6 +49,14 @@ WHERE day_key = sqlc.arg(day)::date
   AND NOT out_of_range
 ORDER BY sampled_at ASC;
 
+-- name: ListPostureMinutesByDay :many
+SELECT sampled_at, run, walk, stand, sit
+FROM activity_detail_minutes
+WHERE day_key = sqlc.arg(day)::date
+  AND NOT blank
+  AND NOT out_of_range
+ORDER BY sampled_at ASC;
+
 -- name: ListActivityDetailTotals :many
 SELECT day_key, SUM(floors)::int AS floors
 FROM activity_detail_minutes
