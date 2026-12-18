@@ -72,13 +72,13 @@ func replayInto(t *testing.T, source, target *store.Store) {
 	}
 }
 
-func TestRunSummaryReplacementRefreshesDetailCoverage(t *testing.T) {
+func TestRunSummaryReuploadKeepsTrackLinkedDetailCoverage(t *testing.T) {
 	ctx := context.Background()
 	source := openStore(t)
 	fixture := loadFixture(t)
 	detailed := fixture.meta
 	detailed.ID = "detailed-workout"
-	catalog := []byte(`{"chunked":[{"code":"0x05","status":"ok"},{"code":"0x06","status":"ok"}]}`)
+	catalog := []byte(`{"chunked":[{"code":"0x05","status":"ok"},{"code":"0x06","status":"ok","roundSegments":[{"byteOffset":0,"workoutTrackId":1782094816}]}]}`)
 	blobs := map[string][]byte{"0x05": fixture.blobs["0x05"], "0x06": fixture.blobs["0x06"]}
 	if _, err := ingest.Run(ctx, source, detailed, catalog, blobs); err != nil {
 		t.Fatal(err)
@@ -105,8 +105,8 @@ func TestRunSummaryReplacementRefreshesDetailCoverage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if coverage.Types["0x06"] != nil {
-			t.Errorf("detail coverage = %s, want nil after summary-only replacement", coverage.Types["0x06"])
+		if coverage.Types["0x06"] == nil || !coverage.Types["0x06"].Equal(*before.Types["0x06"]) {
+			t.Errorf("detail coverage = %v, want %v kept through its track id", coverage.Types["0x06"], before.Types["0x06"])
 		}
 		if coverage.Types["0x05"] == nil || !coverage.Types["0x05"].Equal(*before.Types["0x05"]) {
 			t.Errorf("summary coverage = %v, want %v", coverage.Types["0x05"], before.Types["0x05"])
