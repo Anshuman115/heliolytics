@@ -19,7 +19,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/sleep/deleted` | signed | none | `{count, items}` of soft deleted sessions |
 | `GET /api/sleep/{date}/score` | signed | none | One sleep day's score, band, factor ratings and thresholds |
 | `GET /api/nights/{date}/vitals` | signed | none | One sleep day's night heart rate, HRV and breathing series |
-| `GET /api/activities` | signed | 366 days | `activities`: workouts and auto activities |
+| `GET /api/activities` | signed | 366 days | `activities`: strap workouts, auto activities and finished phone workouts |
 | `GET /api/week-summary` | signed | none | Seven days from a Monday `weekStart`, last week's totals and the busiest day |
 | `GET /api/metrics/hr` | signed | 31 days | `days`: compact heart rate blocks; single-day reads add `latest`, `minuteSummary`, `secondBySecond`, `spotReadings` |
 | `GET /api/metrics/temperature` | signed | 31 days | `days`: compact temperature blocks |
@@ -36,6 +36,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/breathing` | signed | none | One IST night's breathing disturbances, personal band and seven-night series |
 | `GET /api/check-ins` | signed | none | One IST day's check-in answer |
 | `PUT /api/check-ins/{date}` | `phone` only | none | 204 with an empty body |
+| `PUT /api/workouts/{clientId}` | `phone` only | none | 200 with the stored `workout-session` |
 | `GET /api/notes` | signed | none | One IST day's note lines by slot |
 | `GET /api/sleep-plan` | signed | none | The sleep plan computed from goals, profile and stored wake times |
 | `PUT /api/sleep-plan` | `phone` only | none | 200 with the stored `sleep-plan` |
@@ -98,6 +99,20 @@ The served session is the strap row with its edit applied. `GET /api/sleep/{id}`
 `DELETE /api/sleep/{id}` soft deletes a session and `POST /api/sleep/{id}/restore` clears the delete within seven days. Both are idempotent 204 writes: a repeated delete keeps `deletedAt`, and restoring a session that is not deleted changes nothing. Restoring once `deletedAt + 7 days` has passed gets 409 `restore_expired`. Unknown or deleted ids answer 404 `not_found` on PATCH, and unknown ids answer 404 on DELETE and restore. Deleting removes the session from `GET /api/sleep` and from daily totals; restoring puts it back. Every write reruns the rollup for the session's sleep day in the same transaction.
 
 `GET /api/sleep/deleted` returns `count` and `items` for soft deleted sessions whose `deletedAt + 7 days` is still after now, ordered by `dayKey` descending then served `start` descending. Each item has `id`, `dayKey`, `start`, `end`, `nap`, `score`, `deletedAt` and `restoreUntil`. `start` and `end` are the served bounds, and `score` is null for naps or when absent.
+
+## Activities
+
+`GET /api/activities` returns `activities`, oldest first by `startedAt`, then `kind` (`auto` before `workout`) and `id`. Every row has `id`: a phone workout uses its server id; a strap or auto row derives it from `kind` and `started_at`, for example `w1782066600` for a workout or `u1782066600` for an auto activity. The id is stable across rebuilds.
+
+A finished phone workout appears once as kind `workout` with `sportId` from the phone, `distanceM` when set and `sets` counting its `set` events (0 when none). Unfinished phone workouts are not listed. Other activity rows keep `sportType`, `sportName`, `hasDetail` and the stored metrics; phone rows carry `steps` from the snapshot and have `sportType` 0, empty `sportName`, null calories and heart rates, and `hasDetail` false.
+
+## Workouts
+
+`PUT /api/workouts/{clientId}` stores the phone's live workout snapshot. The body is a strict JSON object: `clientId` (must equal the path value), `sportId`, `sportFamily`, `state` (`recording`, `paused` or `finished`), `startedAt`, optional `endedAt`, `distanceM`, `paceSecPerKm`, `elapsedSec`, `steps`, `effort`, `plan`, and arrays `events`, `peakHrByRound`, `laps`, `pauses` and `samples`. Each `samples` entry has `ts` and either GPS `lat`/`lng` (with optional `accM`, `hr`, `distanceM`) or a heart-rate `hr` reading. Missing or malformed fields, a mismatched `clientId`, or a finished state without `endedAt > startedAt` get 400 `invalid_body` and change nothing.
+
+The first successful write assigns one server `id` for the `clientId`; later writes for that `clientId` replace the whole snapshot and keep the same id. A byte-identical retry returns the stored snapshot without changing rows or `updatedAt`. After `state` is `finished`, any later non-finished snapshot changes nothing and returns the finished snapshot. The response has the server `id` and the stored session fields: GPS samples as `gps` and heart-rate-only samples as `hrSamples`. Coordinates are never logged or returned in errors.
+
+Finishing a workout or replacing a finished one reruns the rollup for its IST days in the same transaction. During a finished phone workout, minutes with heart rate use `METhr = 1 + hrr * (35 / 3.5 - 1)` without the six-MET cap, the 20-step test or the five-minute run; minutes without heart rate use the normal awake minute rules. A minute also inside a strap workout uses the strap workout rule.
 
 ## Breathing
 
@@ -285,7 +300,7 @@ Each request passes these layers in order: the access log, the request timeout, 
 3. It checks the MAC.
 4. It checks the permission.
 5. It applies the kid rate limit.
-6. On `PUT /api/profile`, `PUT /api/goals`, `PUT /api/check-ins/{date}`, `PUT /api/sleep-plan`, `PATCH /api/sleep/{id}` and `POST /api/ingest` only, it takes a body slot, reads the bounded body and checks its hash.
+6. On `PUT /api/profile`, `PUT /api/goals`, `PUT /api/check-ins/{date}`, `PUT /api/workouts/{clientId}`, `PUT /api/sleep-plan`, `PATCH /api/sleep/{id}` and `POST /api/ingest` only, it takes a body slot, reads the bounded body and checks its hash.
 7. It runs the route preparation.
 8. It consumes the nonce.
 
@@ -298,7 +313,8 @@ Then the handler runs.
 - `internal/api/metrics_coverage.go`: the coverage shape.
 - `internal/api/steps.go` and `internal/steps/steps.go`: the steps day, its buckets and its pure derivation.
 - `internal/api/ingest.go` and `internal/api/profile.go`: the write bodies.
-- `internal/store/metrics_list.go`: stored rows to models.
+- `internal/api/workouts.go` and `internal/store/phone_workouts.go`: phone workout snapshots and replies.
+- `internal/store/metrics_list.go`: stored rows to models, including activity ids and phone workouts.
 - `internal/api/week_summary.go` and `internal/health/intensity.go`: the week summary and minute intensity.
 - `internal/api/trends_compare.go`: the year trend and compare routes; `internal/api/regularity.go` shares the nightly regularity score.
 

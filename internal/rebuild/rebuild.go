@@ -86,6 +86,23 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 		if err != nil {
 			return err
 		}
+		phoneWorkouts, err := src.ListPhoneWorkouts(ctx)
+		if err != nil {
+			return err
+		}
+		phoneSamples, err := src.ListAllPhoneWorkoutSamples(ctx)
+		if err != nil {
+			return err
+		}
+		samplesByClient := make(map[string][]store.PhoneWorkoutSample)
+		for _, sample := range phoneSamples {
+			samplesByClient[sample.ClientID] = append(samplesByClient[sample.ClientID], sample.PhoneWorkoutSample)
+		}
+		var phoneDays []time.Time
+		for i := range phoneWorkouts {
+			phoneWorkouts[i].Samples = samplesByClient[phoneWorkouts[i].ClientID]
+			phoneDays = append(phoneDays, store.PhoneWorkoutDays(phoneWorkouts[i])...)
+		}
 		return target.WithTx(ctx, func(dst *store.Tx) error {
 			fresh, err := dst.IsFreshTarget(ctx)
 			if err != nil {
@@ -125,14 +142,22 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 					return err
 				}
 			}
-			return replay(ctx, src, dst, log)
+			for _, workout := range phoneWorkouts {
+				if err := dst.PutPhoneWorkoutRow(ctx, workout); err != nil {
+					return err
+				}
+				if err := dst.ReplacePhoneWorkoutSamples(ctx, workout.ClientID, workout.Samples); err != nil {
+					return err
+				}
+			}
+			return replay(ctx, src, dst, log, phoneDays)
 		})
 	})
 }
 
 // replay stores every source session in ingest order, then rolls up the
 // combined mutation once.
-func replay(ctx context.Context, src, dst *store.Tx, log func(string)) error {
+func replay(ctx context.Context, src, dst *store.Tx, log func(string), extraDays []time.Time) error {
 	var (
 		days     []time.Time
 		spans    []health.InstantInterval
@@ -171,13 +196,18 @@ func replay(ctx context.Context, src, dst *store.Tx, log func(string)) error {
 	}
 	logf(log, fmt.Sprintf("rebuild: replayed %d sessions", replayed))
 
-	if !changed {
+	days = append(days, extraDays...)
+	if !changed && len(days) == 0 {
 		return nil
+	}
+	var auto *rollup.AutoTrigger
+	if changed {
+		auto = &rollup.AutoTrigger{SessionID: last.ID, ObservedAt: last.EndedAt}
 	}
 	return rollup.Run(ctx, dst, rollup.RunInput{
 		TouchedDays:       days,
 		MutationIntervals: spans,
-		Auto:              &rollup.AutoTrigger{SessionID: last.ID, ObservedAt: last.EndedAt},
+		Auto:              auto,
 	})
 }
 

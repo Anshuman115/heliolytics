@@ -187,6 +187,7 @@ func TestActivitiesAreOrderedAndKeepNulls(t *testing.T) {
 
 	var body struct {
 		Activities []struct {
+			ID          string   `json:"id"`
 			Kind        string   `json:"kind"`
 			SportName   string   `json:"sportName"`
 			DurationSec float64  `json:"durationSec"`
@@ -201,13 +202,13 @@ func TestActivitiesAreOrderedAndKeepNulls(t *testing.T) {
 		t.Fatalf("activities = %d, want 2", len(body.Activities))
 	}
 	auto, workout := body.Activities[0], body.Activities[1]
-	if auto.Kind != "auto" || auto.DurationSec != 2700 {
+	if auto.Kind != "auto" || auto.DurationSec != 2700 || auto.ID != "u1790834400" {
 		t.Fatalf("auto = %+v", auto)
 	}
 	if auto.Calories == nil || *auto.Calories != 0 {
 		t.Fatalf("auto calories = %v, want 0", auto.Calories)
 	}
-	if workout.Kind != "workout" || workout.DurationSec != 3600 || !workout.HasDetail {
+	if workout.Kind != "workout" || workout.DurationSec != 3600 || !workout.HasDetail || workout.ID != "w1790845200" {
 		t.Fatalf("workout = %+v", workout)
 	}
 	if workout.Calories != nil || workout.AvgHr != nil || workout.Steps != nil {

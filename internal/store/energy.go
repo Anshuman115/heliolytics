@@ -14,6 +14,7 @@ type EnergyInputs struct {
 	HeartRate       []HeartRateMinuteMean
 	Sleep           []health.SleepRow
 	Workouts        []health.ActivityRow
+	PhoneWorkouts   []PhoneWorkoutEnergy
 	DailyRestingHR  []DailyHRValue
 	ServedRestingHR []DailyHRValue
 }
@@ -64,6 +65,36 @@ func (t *Tx) ReadEnergyInputs(ctx context.Context, fromDay, toDay time.Time) (En
 	for _, r := range workoutRows {
 		workouts = append(workouts, activityRowOf(r.Activity))
 	}
+	phoneRows, err := t.q.ListFinishedPhoneWorkoutsEnergyRange(ctx, db.ListFinishedPhoneWorkoutsEnergyRangeParams{
+		FromAt: tsAt(from), ToAt: tsAt(to),
+	})
+	if err != nil {
+		return EnergyInputs{}, err
+	}
+	phoneWorkouts := make([]PhoneWorkoutEnergy, 0, len(phoneRows))
+	phoneIndex := make(map[string]int, len(phoneRows))
+	for _, r := range phoneRows {
+		phoneIndex[r.ClientID] = len(phoneWorkouts)
+		phoneWorkouts = append(phoneWorkouts, PhoneWorkoutEnergy{
+			Start: r.StartedAt.Time, End: r.EndedAt.Time,
+		})
+	}
+	phoneSamples, err := t.q.ListFinishedPhoneHRSamplesRange(ctx, db.ListFinishedPhoneHRSamplesRangeParams{
+		FromAt: tsAt(from), ToAt: tsAt(to),
+	})
+	if err != nil {
+		return EnergyInputs{}, err
+	}
+	for _, r := range phoneSamples {
+		if !r.Hr.Valid {
+			continue
+		}
+		if index, ok := phoneIndex[r.ClientID]; ok {
+			phoneWorkouts[index].HR = append(phoneWorkouts[index].HR, PhoneHRSample{
+				At: r.Ts.Time, BPM: int(r.Hr.Int32),
+			})
+		}
+	}
 
 	restFrom := from.AddDate(0, 0, -90)
 	restTo := health.DayOf(toDay).AddDate(0, 0, -1)
@@ -94,6 +125,7 @@ func (t *Tx) ReadEnergyInputs(ctx context.Context, fromDay, toDay time.Time) (En
 		HeartRate:       hr,
 		Sleep:           sleep,
 		Workouts:        workouts,
+		PhoneWorkouts:   phoneWorkouts,
 		DailyRestingHR:  dailyResting,
 		ServedRestingHR: servedResting,
 	}, nil

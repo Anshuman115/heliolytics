@@ -58,6 +58,7 @@ var appTables = []string{
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
 	"pai_scores", "pai_records", "workout_recovery_hr", "coverage", "transfer_cursors", "daily_metrics", "daily_energy", "profile", "auth_nonces",
 	"goals", "check_ins", "notes", "sleep_edits", "sleep_plan",
+	"phone_workouts", "phone_workout_samples",
 	"battery_readings", "battery_module_info", "live_activity_snapshots",
 	"strap_auth_info", "strap_connection_size",
 }

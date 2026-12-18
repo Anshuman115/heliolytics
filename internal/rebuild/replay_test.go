@@ -65,7 +65,7 @@ func replayInto(t *testing.T, source, target *store.Store) {
 	ctx := context.Background()
 	if err := source.WithReadOnlyTx(ctx, func(src *store.Tx) error {
 		return target.WithTx(ctx, func(dst *store.Tx) error {
-			return replay(ctx, src, dst, nil)
+			return replay(ctx, src, dst, nil, nil)
 		})
 	}); err != nil {
 		t.Fatal(err)
@@ -171,7 +171,7 @@ func TestReplayRejectsCorruptedSourceBlob(t *testing.T) {
 	target := openStore(t)
 	err = source.WithReadOnlyTx(ctx, func(src *store.Tx) error {
 		return target.WithTx(ctx, func(dst *store.Tx) error {
-			return replay(ctx, src, dst, nil)
+			return replay(ctx, src, dst, nil, nil)
 		})
 	})
 	var invalid *store.InvalidRowError

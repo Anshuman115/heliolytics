@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -59,6 +60,10 @@ type ActivityMetric struct {
 	DayKey      string
 	DurationSec int
 	Row         health.ActivityRow
+	ID          string
+	SportID     *string
+	DistanceM   *float64
+	Sets        *int
 }
 
 type CompactDay struct {
@@ -219,7 +224,76 @@ func (s *Store) ListActivities(ctx context.Context, from, to string) ([]Activity
 			DayKey:      health.DayOf(row.StartedAt).Format(health.DateLayout),
 			DurationSec: int(row.EndedAt.Sub(row.StartedAt).Seconds()),
 			Row:         row,
+			ID:          activityIDOf(row.Kind, row.StartedAt),
 		})
 	}
+	phoneRows, err := s.q.ListPhoneWorkoutsByDayRange(ctx, db.ListPhoneWorkoutsByDayRangeParams{
+		FromDay: pgDate(fromDay), ToDay: pgDate(toDay),
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range phoneRows {
+		if !row.EndedAt.Valid {
+			continue
+		}
+		startedAt, endedAt := row.StartedAt.Time, row.EndedAt.Time
+		out = append(out, ActivityMetric{
+			DayKey:      health.DayOf(startedAt).Format(health.DateLayout),
+			DurationSec: int(endedAt.Sub(startedAt).Seconds()),
+			Row: health.ActivityRow{
+				StartedAt: startedAt,
+				EndedAt:   endedAt,
+				Kind:      "workout",
+				Steps:     int4Val(row.Steps),
+			},
+			ID:        row.ID,
+			SportID:   new(row.SportID),
+			DistanceM: int4FloatPtr(row.DistanceM),
+			Sets:      setEventCount(row.Events),
+		})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if !a.Row.StartedAt.Equal(b.Row.StartedAt) {
+			return a.Row.StartedAt.Before(b.Row.StartedAt)
+		}
+		if a.Row.Kind != b.Row.Kind {
+			return a.Row.Kind < b.Row.Kind
+		}
+		return a.ID < b.ID
+	})
 	return out, nil
+}
+
+func activityIDOf(kind string, startedAt time.Time) string {
+	prefix := "w"
+	if kind == health.KindAuto {
+		prefix = "u"
+	}
+	return prefix + strconv.FormatInt(startedAt.Unix(), 10)
+}
+
+func int4FloatPtr(v pgtype.Int4) *float64 {
+	value := int4Val(v)
+	if value == nil {
+		return nil
+	}
+	return new(float64(*value))
+}
+
+func setEventCount(events []byte) *int {
+	var entries []struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(events, &entries); err != nil {
+		return nil
+	}
+	count := 0
+	for _, entry := range entries {
+		if entry.Type == "set" {
+			count++
+		}
+	}
+	return &count
 }

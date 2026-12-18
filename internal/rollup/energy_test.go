@@ -218,3 +218,36 @@ func TestEnergyStepDomainAndNeighborRules(t *testing.T) {
 		}
 	})
 }
+
+func TestEnergyPhoneWorkoutMinutesUseUncappedHRRule(t *testing.T) {
+	rest := float64(60)
+	b := 1648.75 / 1440
+	met := 1 + 0.75*(35/3.5-1)
+	perMinute := b + NetKcal(met, 70)
+	steps := make([]health.StepSample, 0, 4)
+	phoneHR := make([]EnergyHRMinute, 0, 4)
+	for i := range 4 {
+		steps = append(steps, health.StepSample{At: at(2, i), Steps: 200})
+		phoneHR = append(phoneHR, EnergyHRMinute{Minute: at(2, i), BPM: 150})
+	}
+	in := EnergyDayInput{
+		Day: testDay, Steps: steps,
+		PhoneWorkouts: []EnergyPhoneWorkout{{
+			Start: at(2, 0), End: at(2, 4), HR: phoneHR,
+		}},
+		DailyRestingHR: []health.DailyHR{{Day: testDay.AddDate(0, 0, -1), BPM: rest}},
+		MaxHR:          new(180),
+	}
+	energyTestProfile(&in)
+	res := EnergyForDay(in)
+	if res == nil || res.MinutesWithData != 4 || !closeEnergy(res.rawTotal, 4*perMinute) {
+		t.Fatalf("phone workout = %+v, want raw %.6f (%d x %.6f)", res, 4*perMinute, 4, perMinute)
+	}
+
+	strapCalories := 40
+	in.Workouts = []EnergyWorkout{{Start: at(2, 0), End: at(2, 4), Calories: &strapCalories}}
+	res = EnergyForDay(in)
+	if res == nil || !closeEnergy(res.rawTotal, 40) {
+		t.Fatalf("phone/strap overlap = %+v, want strap 40", res)
+	}
+}

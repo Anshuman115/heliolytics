@@ -280,6 +280,41 @@ type PaiScore struct {
 	Sources    []string           `json:"sources"`
 }
 
+type PhoneWorkout struct {
+	ClientID      string             `json:"client_id"`
+	ID            string             `json:"id"`
+	SportID       string             `json:"sport_id"`
+	SportFamily   pgtype.Text        `json:"sport_family"`
+	State         string             `json:"state"`
+	StartedAt     pgtype.Timestamptz `json:"started_at"`
+	EndedAt       pgtype.Timestamptz `json:"ended_at"`
+	DistanceM     pgtype.Int4        `json:"distance_m"`
+	PaceSecPerKm  pgtype.Int4        `json:"pace_sec_per_km"`
+	ElapsedSec    pgtype.Int4        `json:"elapsed_sec"`
+	Steps         pgtype.Int4        `json:"steps"`
+	Effort        pgtype.Int4        `json:"effort"`
+	Plan          []byte             `json:"plan"`
+	Events        []byte             `json:"events"`
+	PeakHrByRound []byte             `json:"peak_hr_by_round"`
+	Laps          []byte             `json:"laps"`
+	Pauses        []byte             `json:"pauses"`
+	RequestHash   []byte             `json:"request_hash"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	DayKey        pgtype.Date        `json:"day_key"`
+}
+
+type PhoneWorkoutSample struct {
+	ClientID  string             `json:"client_id"`
+	Seq       int32              `json:"seq"`
+	Ts        pgtype.Timestamptz `json:"ts"`
+	Lat       pgtype.Float8      `json:"lat"`
+	Lng       pgtype.Float8      `json:"lng"`
+	AccM      pgtype.Int4        `json:"acc_m"`
+	Hr        pgtype.Int4        `json:"hr"`
+	DistanceM pgtype.Int4        `json:"distance_m"`
+	DayKey    pgtype.Date        `json:"day_key"`
+}
+
 type Profile struct {
 	Singleton      bool               `json:"singleton"`
 	Name           pgtype.Text        `json:"name"`

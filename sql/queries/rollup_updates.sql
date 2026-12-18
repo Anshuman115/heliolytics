@@ -41,6 +41,12 @@ WHERE EXISTS (SELECT 1 FROM heart_rate_samples s
    OR EXISTS (SELECT 1 FROM sleep_sessions ss WHERE ss.day_key = b.day)
    OR EXISTS (SELECT 1 FROM activities a WHERE a.day_key = b.day)
    OR EXISTS (SELECT 1 FROM pai_scores p WHERE p.day_key = b.day)
+   OR EXISTS (SELECT 1 FROM phone_workouts pw
+              WHERE pw.state = 'finished' AND pw.day_key <= b.day
+                AND ((pw.ended_at - interval '1 microsecond') AT TIME ZONE 'Asia/Kolkata')::date >= b.day)
+   OR EXISTS (SELECT 1 FROM phone_workout_samples ps
+              JOIN phone_workouts pw ON pw.client_id = ps.client_id
+              WHERE pw.state = 'finished' AND ps.day_key = b.day)
 ORDER BY b.day ASC;
 
 -- name: CanonicalDayBounds :one
@@ -90,6 +96,19 @@ FROM (
   (SELECT day_key FROM pai_scores ORDER BY day_key ASC LIMIT 1)
   UNION ALL
   (SELECT day_key FROM pai_scores ORDER BY day_key DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM phone_workouts WHERE state = 'finished' ORDER BY day_key ASC LIMIT 1)
+  UNION ALL
+  (SELECT ((ended_at - interval '1 microsecond') AT TIME ZONE 'Asia/Kolkata')::date
+   FROM phone_workouts WHERE state = 'finished' ORDER BY ended_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT ps.day_key FROM phone_workout_samples ps
+   JOIN phone_workouts pw ON pw.client_id = ps.client_id
+   WHERE pw.state = 'finished' ORDER BY ps.ts ASC LIMIT 1)
+  UNION ALL
+  (SELECT ps.day_key FROM phone_workout_samples ps
+   JOIN phone_workouts pw ON pw.client_id = ps.client_id
+   WHERE pw.state = 'finished' ORDER BY ps.ts DESC LIMIT 1)
 ) AS b;
 
 -- name: ListDailyRowDays :many

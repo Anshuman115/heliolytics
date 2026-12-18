@@ -551,6 +551,53 @@ CREATE TABLE notes (
   PRIMARY KEY (day_key, slot)
 );
 
+CREATE TABLE phone_workouts (
+  client_id        TEXT PRIMARY KEY,
+  id               TEXT NOT NULL UNIQUE,
+  sport_id         TEXT NOT NULL,
+  sport_family     TEXT,
+  state            TEXT NOT NULL CHECK (state IN ('recording', 'paused', 'finished')),
+  started_at       TIMESTAMPTZ NOT NULL,
+  ended_at         TIMESTAMPTZ,
+  distance_m       INT,
+  pace_sec_per_km  INT,
+  elapsed_sec      INT,
+  steps            INT,
+  effort           INT,
+  plan             JSONB,
+  events           JSONB NOT NULL,
+  peak_hr_by_round JSONB NOT NULL,
+  laps             JSONB NOT NULL,
+  pauses           JSONB NOT NULL,
+  request_hash     BYTEA NOT NULL CHECK (octet_length(request_hash) = 32),
+  updated_at       TIMESTAMPTZ NOT NULL,
+  day_key          DATE GENERATED ALWAYS AS ((started_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  CHECK (plan IS NULL OR jsonb_typeof(plan) = 'object'),
+  CHECK (jsonb_typeof(events) = 'array'),
+  CHECK (jsonb_typeof(peak_hr_by_round) = 'array'),
+  CHECK (jsonb_typeof(laps) = 'array'),
+  CHECK (jsonb_typeof(pauses) = 'array'),
+  CHECK (state <> 'finished' OR (ended_at IS NOT NULL AND ended_at > started_at))
+);
+CREATE INDEX phone_workouts_day ON phone_workouts (day_key) WHERE state = 'finished';
+
+CREATE TABLE phone_workout_samples (
+  client_id  TEXT NOT NULL REFERENCES phone_workouts(client_id) ON DELETE CASCADE,
+  seq        INT NOT NULL CHECK (seq >= 0),
+  ts         TIMESTAMPTZ NOT NULL,
+  lat        DOUBLE PRECISION,
+  lng        DOUBLE PRECISION,
+  acc_m      INT,
+  hr         INT,
+  distance_m INT,
+  day_key    DATE GENERATED ALWAYS AS ((ts AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  PRIMARY KEY (client_id, seq),
+  CHECK ((lat IS NULL) = (lng IS NULL)),
+  CHECK (lat IS NOT NULL OR hr IS NOT NULL)
+);
+CREATE INDEX phone_workout_samples_time ON phone_workout_samples (ts);
+CREATE INDEX phone_workout_samples_day ON phone_workout_samples (day_key);
+
 CREATE TABLE auth_nonces (
   kid         TEXT NOT NULL,
   nonce       TEXT NOT NULL CHECK (nonce ~ '^[0-9a-f]{32}$'),
@@ -571,7 +618,17 @@ UNION SELECT day_key FROM resp_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM spo2_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM sleep_sessions
 UNION SELECT day_key FROM activities
-UNION SELECT day_key FROM pai_scores;
+UNION SELECT day_key FROM pai_scores
+UNION SELECT d::date FROM phone_workouts pw
+  CROSS JOIN LATERAL generate_series(
+    pw.day_key::timestamp,
+    ((pw.ended_at - interval '1 microsecond') AT TIME ZONE 'Asia/Kolkata')::timestamp,
+    interval '1 day'
+  ) AS d
+  WHERE pw.state = 'finished'
+UNION SELECT s.day_key FROM phone_workout_samples s
+  JOIN phone_workouts w ON w.client_id = s.client_id
+  WHERE w.state = 'finished';
 
 CREATE VIEW heart_rate_minute_mean AS
 SELECT date_trunc('minute', sampled_at) AS minute_at,
@@ -679,7 +736,8 @@ BEGIN
     sleep_oxygen_nights, sleep_oxygen_events,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
     pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces,
-    goals, check_ins, notes, sleep_edits, sleep_plan, daily_energy
+    goals, check_ins, notes, sleep_edits, sleep_plan, daily_energy,
+    phone_workouts
     TO heliolytics_app;
 
   GRANT SELECT, INSERT ON
@@ -688,8 +746,11 @@ BEGIN
     strap_auth_info, strap_connection_size
     TO heliolytics_app;
 
+  GRANT SELECT, INSERT ON phone_workout_samples TO heliolytics_app;
+
   GRANT DELETE ON
-    auth_nonces, sleep_sessions, activities, coverage, daily_metrics, sleep_edits, daily_energy
+    auth_nonces, sleep_sessions, activities, coverage, daily_metrics, sleep_edits, daily_energy,
+    phone_workout_samples
     TO heliolytics_app;
 
   GRANT SELECT ON canonical_day_keys, heart_rate_minute_mean TO heliolytics_app;

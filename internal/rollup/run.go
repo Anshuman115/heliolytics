@@ -149,6 +149,16 @@ func writeDailyEnergy(ctx context.Context, tx *store.Tx, days, deleted []time.Ti
 				Start: row.StartedAt, End: row.EndedAt, Calories: row.Calories,
 			})
 		}
+		phoneWorkouts := make([]EnergyPhoneWorkout, 0, len(energyInputs.PhoneWorkouts))
+		for _, row := range energyInputs.PhoneWorkouts {
+			phoneHR := make([]EnergyHRMinute, 0, len(row.HR))
+			for _, hr := range row.HR {
+				phoneHR = append(phoneHR, EnergyHRMinute{Minute: hr.At, BPM: hr.BPM})
+			}
+			phoneWorkouts = append(phoneWorkouts, EnergyPhoneWorkout{
+				Start: row.Start, End: row.End, HR: phoneHR,
+			})
+		}
 		for _, day := range days {
 			res := EnergyForDay(EnergyDayInput{
 				Day:             day,
@@ -161,6 +171,7 @@ func writeDailyEnergy(ctx context.Context, tx *store.Tx, days, deleted []time.Ti
 				HeartRate:       hr,
 				Sleep:           energyInputs.Sleep,
 				Workouts:        workouts,
+				PhoneWorkouts:   phoneWorkouts,
 				DailyRestingHR:  energyInputs.DailyRestingHR,
 				ServedRestingHR: energyInputs.ServedRestingHR,
 			})

@@ -47,7 +47,9 @@ UNION ALL SELECT EXISTS (SELECT 1 FROM daily_max_hr) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM workout_recovery_hr) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM battery_readings) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM battery_module_info) AS present
-UNION ALL SELECT EXISTS (SELECT 1 FROM live_activity_snapshots) AS present;
+UNION ALL SELECT EXISTS (SELECT 1 FROM live_activity_snapshots) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM phone_workouts) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM phone_workout_samples) AS present;
 
 -- name: CountRequiredRelations :one
 SELECT count(*)
