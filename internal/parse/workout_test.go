@@ -380,8 +380,8 @@ func TestWorkoutCaptureSummaryFields(t *testing.T) {
 	if !row.StartedAt.Equal(start) || !row.EndedAt.Equal(start.Add(530*time.Second)) {
 		t.Fatalf("window = %s..%s, want start plus exercise duration", row.StartedAt, row.EndedAt)
 	}
-	if row.SportType != 223 || row.SportName != "Activity 223" {
-		t.Fatalf("sport = %d/%q, want 223/Activity 223", row.SportType, row.SportName)
+	if row.SportType != 223 || row.SportName != "Activity" {
+		t.Fatalf("sport = %d/%q, want 223/Activity", row.SportType, row.SportName)
 	}
 	wantOptionalInt64(t, "track_id", row.TrackID, startSec)
 	wantOptionalInt(t, "sport_subtype", row.SportSubtype, 6)
@@ -627,7 +627,7 @@ func TestWorkoutRepeatedSummaryAtOneStartLaterValidWinsAsUnit(t *testing.T) {
 		t.Fatalf("rows=%v result=%+v, want the later valid summary and one dropped invalid", rows, result)
 	}
 	row := rows[0]
-	if !row.EndedAt.Equal(start.Add(400*time.Second)) || row.SportType != 223 || row.SportName != "Activity 223" {
+	if !row.EndedAt.Equal(start.Add(400*time.Second)) || row.SportType != 223 || row.SportName != "Activity" {
 		t.Fatalf("row = %+v, want the later summary as one unit", row)
 	}
 	wantOptionalInt(t, "sport_subtype", row.SportSubtype, 6)
