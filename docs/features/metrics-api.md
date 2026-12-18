@@ -20,6 +20,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/sleep/{date}/score` | signed | none | One sleep day's score, band, factor ratings and thresholds |
 | `GET /api/nights/{date}/vitals` | signed | none | One sleep day's night heart rate, HRV and breathing series |
 | `GET /api/activities` | signed | 366 days | `activities`: strap workouts, auto activities and finished phone workouts |
+| `GET /api/recovery-time` | signed | none | One IST day's recovery time from the newest associated workout |
 | `GET /api/week-summary` | signed | none | Seven days from a Monday `weekStart`, last week's totals and the busiest day |
 | `GET /api/metrics/hr` | signed | 31 days | `days`: compact heart rate blocks; single-day reads add `latest`, `minuteSummary`, `secondBySecond`, `spotReadings` |
 | `GET /api/metrics/temperature` | signed | 31 days | `days`: compact temperature blocks |
@@ -116,6 +117,14 @@ A finished phone workout appears once as kind `workout` with `sportId` from the 
 The first successful write assigns one server `id` for the `clientId`; later writes for that `clientId` replace the whole snapshot and keep the same id. A byte-identical retry returns the stored snapshot without changing rows or `updatedAt`. After `state` is `finished`, any later non-finished snapshot changes nothing and returns the finished snapshot. The response has the server `id` and the stored session fields: GPS samples as `gps` and heart-rate-only samples as `hrSamples`. Coordinates are never logged or returned in errors.
 
 Finishing a workout or replacing a finished one reruns the rollup for its IST days in the same transaction. During a finished phone workout, minutes with heart rate use `METhr = 1 + hrr * (35 / 3.5 - 1)` without the six-MET cap, the 20-step test or the five-minute run; minutes without heart rate use the normal awake minute rules. A minute also inside a strap workout uses the strap workout rule.
+
+## Recovery time
+
+`GET /api/recovery-time?date=YYYY-MM-DD` serves one IST day, today when `date` is absent. A repeated or malformed `date` gets 400 `invalid_date`. Every key is present: `dayKey`, `hoursLeft`, `readyAt`, `workoutId`, `recovered` and `windowHours`.
+
+A `workout_effects` row joins a canonical strap workout only when exactly one workout starts at or before its `end_time` and that workout's linked valid `0x06` heart-rate samples span `end_time`, both ends inclusive. Several effects on one workout give the latest `end_time`; otherwise the row is unassociated. Flagged rows are excluded. The route takes the most recent associated workout on `date` by workout start. Without one, every field but `dayKey` is null.
+
+For that workout, `readyAt` is `end_time` plus `recovery_min`, `windowHours` is `recovery_min` divided by 60 rounded up, and `hoursLeft` is the remaining time until `readyAt` rounded up in whole hours at request time: 0 with `recovered` true at or after `readyAt`. For activity detail, `recoveryHours` is `windowHours` and `hrDropBpm` is the nearest valid linked sample within 2 seconds of `end_time - 60 s` (ties earlier) minus the same for `end_time + 60 s`, null when either target is outside the sample span or missing. `0x46` recovery blocks are never used.
 
 ## Breathing
 
@@ -348,6 +357,7 @@ Then the handler runs.
 - `internal/api/metrics_coverage.go`: the coverage shape.
 - `internal/api/steps.go` and `internal/steps/steps.go`: the steps day, its buckets and its pure derivation.
 - `internal/api/distance.go`, `internal/distance/distance.go` and `internal/store/distance.go`: the distance day, route allocation and its pure derivation.
+- `internal/api/recovery_time.go`, `internal/recovery/recovery.go` and `internal/store/recovery.go`: recovery-time route, effect association and heart-rate drop.
 - `internal/api/ingest.go` and `internal/api/profile.go`: the write bodies.
 - `internal/api/workouts.go` and `internal/store/phone_workouts.go`: phone workout snapshots and replies.
 - `internal/store/metrics_list.go`: stored rows to models, including activity ids and phone workouts.

@@ -77,3 +77,29 @@ WHERE s.workout_started_at = ANY(sqlc.arg(keys)::timestamptz[])
       AND a.started_at = s.workout_started_at
       AND a.track_id = s.track_id
   );
+
+-- name: ListWorkoutSampleSpans :many
+SELECT a.started_at,
+       MIN(s.sampled_at)::timestamptz AS span_start,
+       MAX(s.sampled_at)::timestamptz AS span_end
+FROM activities a
+JOIN workout_hr_samples s
+  ON s.workout_started_at = a.started_at
+ AND s.track_id = a.track_id
+WHERE a.kind = 'workout'
+  AND NOT s.out_of_range
+  AND a.started_at <= sqlc.arg(to_at)::timestamptz
+GROUP BY a.started_at
+HAVING MAX(s.sampled_at) >= sqlc.arg(from_at)::timestamptz
+ORDER BY a.started_at ASC;
+
+-- name: ListLinkedWorkoutHRSamples :many
+SELECT s.sampled_at, s.bpm
+FROM activities a
+JOIN workout_hr_samples s
+  ON s.workout_started_at = a.started_at
+ AND s.track_id = a.track_id
+WHERE a.kind = 'workout'
+  AND a.started_at = sqlc.arg(started_at)::timestamptz
+  AND NOT s.out_of_range
+ORDER BY s.sampled_at ASC;

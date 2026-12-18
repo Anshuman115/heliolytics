@@ -53,6 +53,43 @@ func (q *Queries) ListCanonicalWorkoutTrackIDs(ctx context.Context, trackIds []i
 	return items, nil
 }
 
+const listLinkedWorkoutHRSamples = `-- name: ListLinkedWorkoutHRSamples :many
+SELECT s.sampled_at, s.bpm
+FROM activities a
+JOIN workout_hr_samples s
+  ON s.workout_started_at = a.started_at
+ AND s.track_id = a.track_id
+WHERE a.kind = 'workout'
+  AND a.started_at = $1::timestamptz
+  AND NOT s.out_of_range
+ORDER BY s.sampled_at ASC
+`
+
+type ListLinkedWorkoutHRSamplesRow struct {
+	SampledAt pgtype.Timestamptz `json:"sampled_at"`
+	Bpm       int16              `json:"bpm"`
+}
+
+func (q *Queries) ListLinkedWorkoutHRSamples(ctx context.Context, startedAt pgtype.Timestamptz) ([]ListLinkedWorkoutHRSamplesRow, error) {
+	rows, err := q.db.Query(ctx, listLinkedWorkoutHRSamples, startedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLinkedWorkoutHRSamplesRow{}
+	for rows.Next() {
+		var i ListLinkedWorkoutHRSamplesRow
+		if err := rows.Scan(&i.SampledAt, &i.Bpm); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorkoutHRSamplesByKeys = `-- name: ListWorkoutHRSamplesByKeys :many
 SELECT s.track_id, s.sampled_at, s.bpm, s.session_id, s.observed_at, s.out_of_range
 FROM ROWS FROM (
@@ -96,6 +133,53 @@ func (q *Queries) ListWorkoutHRSamplesByKeys(ctx context.Context, arg ListWorkou
 			&i.ObservedAt,
 			&i.OutOfRange,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWorkoutSampleSpans = `-- name: ListWorkoutSampleSpans :many
+SELECT a.started_at,
+       MIN(s.sampled_at)::timestamptz AS span_start,
+       MAX(s.sampled_at)::timestamptz AS span_end
+FROM activities a
+JOIN workout_hr_samples s
+  ON s.workout_started_at = a.started_at
+ AND s.track_id = a.track_id
+WHERE a.kind = 'workout'
+  AND NOT s.out_of_range
+  AND a.started_at <= $1::timestamptz
+GROUP BY a.started_at
+HAVING MAX(s.sampled_at) >= $2::timestamptz
+ORDER BY a.started_at ASC
+`
+
+type ListWorkoutSampleSpansParams struct {
+	ToAt   pgtype.Timestamptz `json:"to_at"`
+	FromAt pgtype.Timestamptz `json:"from_at"`
+}
+
+type ListWorkoutSampleSpansRow struct {
+	StartedAt pgtype.Timestamptz `json:"started_at"`
+	SpanStart pgtype.Timestamptz `json:"span_start"`
+	SpanEnd   pgtype.Timestamptz `json:"span_end"`
+}
+
+func (q *Queries) ListWorkoutSampleSpans(ctx context.Context, arg ListWorkoutSampleSpansParams) ([]ListWorkoutSampleSpansRow, error) {
+	rows, err := q.db.Query(ctx, listWorkoutSampleSpans, arg.ToAt, arg.FromAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWorkoutSampleSpansRow{}
+	for rows.Next() {
+		var i ListWorkoutSampleSpansRow
+		if err := rows.Scan(&i.StartedAt, &i.SpanStart, &i.SpanEnd); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

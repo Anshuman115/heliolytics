@@ -11,6 +11,84 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const listRecoveryEffectsBetween = `-- name: ListRecoveryEffectsBetween :many
+SELECT effect_time, recovery_min, end_time
+FROM workout_effects
+WHERE NOT out_of_range
+  AND end_time IS NOT NULL
+  AND end_time > 0
+  AND to_timestamp(end_time::double precision) >= $1::timestamptz
+  AND to_timestamp(end_time::double precision) <= $2::timestamptz
+ORDER BY end_time ASC
+`
+
+type ListRecoveryEffectsBetweenParams struct {
+	FromAt pgtype.Timestamptz `json:"from_at"`
+	ToAt   pgtype.Timestamptz `json:"to_at"`
+}
+
+type ListRecoveryEffectsBetweenRow struct {
+	EffectTime  pgtype.Timestamptz `json:"effect_time"`
+	RecoveryMin pgtype.Int8        `json:"recovery_min"`
+	EndTime     pgtype.Int8        `json:"end_time"`
+}
+
+func (q *Queries) ListRecoveryEffectsBetween(ctx context.Context, arg ListRecoveryEffectsBetweenParams) ([]ListRecoveryEffectsBetweenRow, error) {
+	rows, err := q.db.Query(ctx, listRecoveryEffectsBetween, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecoveryEffectsBetweenRow{}
+	for rows.Next() {
+		var i ListRecoveryEffectsBetweenRow
+		if err := rows.Scan(&i.EffectTime, &i.RecoveryMin, &i.EndTime); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecoveryEffectsFrom = `-- name: ListRecoveryEffectsFrom :many
+SELECT effect_time, recovery_min, end_time
+FROM workout_effects
+WHERE NOT out_of_range
+  AND end_time IS NOT NULL
+  AND end_time > 0
+  AND to_timestamp(end_time::double precision) >= $1::timestamptz
+ORDER BY end_time ASC
+`
+
+type ListRecoveryEffectsFromRow struct {
+	EffectTime  pgtype.Timestamptz `json:"effect_time"`
+	RecoveryMin pgtype.Int8        `json:"recovery_min"`
+	EndTime     pgtype.Int8        `json:"end_time"`
+}
+
+func (q *Queries) ListRecoveryEffectsFrom(ctx context.Context, fromAt pgtype.Timestamptz) ([]ListRecoveryEffectsFromRow, error) {
+	rows, err := q.db.Query(ctx, listRecoveryEffectsFrom, fromAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecoveryEffectsFromRow{}
+	for rows.Next() {
+		var i ListRecoveryEffectsFromRow
+		if err := rows.Scan(&i.EffectTime, &i.RecoveryMin, &i.EndTime); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorkoutEffectsByKeys = `-- name: ListWorkoutEffectsByKeys :many
 SELECT effect_time, max_hr, recovery_min, optimal_load_min, optimal_load_max,
        last_valid_vo2max, end_time, epoc, vo2max, aerobic_te, anaerobic_te,

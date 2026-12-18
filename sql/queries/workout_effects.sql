@@ -58,3 +58,22 @@ FROM workout_effects
 WHERE effect_time = ANY(sqlc.arg(keys)::timestamptz[])
   AND (NOT out_of_range OR session_id = sqlc.arg(session_id)::text)
 ORDER BY effect_time ASC;
+
+-- name: ListRecoveryEffectsFrom :many
+SELECT effect_time, recovery_min, end_time
+FROM workout_effects
+WHERE NOT out_of_range
+  AND end_time IS NOT NULL
+  AND end_time > 0
+  AND to_timestamp(end_time::double precision) >= sqlc.arg(from_at)::timestamptz
+ORDER BY end_time ASC;
+
+-- name: ListRecoveryEffectsBetween :many
+SELECT effect_time, recovery_min, end_time
+FROM workout_effects
+WHERE NOT out_of_range
+  AND end_time IS NOT NULL
+  AND end_time > 0
+  AND to_timestamp(end_time::double precision) >= sqlc.arg(from_at)::timestamptz
+  AND to_timestamp(end_time::double precision) <= sqlc.arg(to_at)::timestamptz
+ORDER BY end_time ASC;
