@@ -248,8 +248,7 @@ func computeLoads(days []time.Time, hr []health.HeartRateSample, profile store.P
 		if value, ok := resting[readiness.DateKey(day)]; ok {
 			current = new(value)
 		}
-		hrRest := restingHRBaseline(resting, day, current, p)
-		value := trimp(day, between(hr, hrAt, from, from.AddDate(0, 0, 1)), hrRest, profile.BirthDate, sexOf(profile))
+		value := Load(day, between(hr, hrAt, from, from.AddDate(0, 0, 1)), profile.BirthDate, sexOf(profile), resting, current, p)
 		loads = append(loads, store.LoadUpdate{DayKey: day, TRIMP: value})
 		night := nights[readiness.DateKey(day)]
 		night.TRIMP = value

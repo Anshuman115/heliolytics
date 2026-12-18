@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"math"
 	"net/http"
@@ -82,16 +83,11 @@ func (h *profileHandler) hrZones(w http.ResponseWriter, r *http.Request) {
 		writeStoreFailure(w, "hr_zones", err, "")
 		return
 	}
-	obs, err := h.st.MaxHRObservations(r.Context(), now.Add(-maxhr.Window), now)
+	bpm, source, err := resolveMaxHR(r.Context(), h.st, p, now)
 	if err != nil {
 		writeStoreFailure(w, "hr_zones", err, "")
 		return
 	}
-	in := maxhr.Input{ManualBPM: p.MaxHR, Observations: obs}
-	if p.BirthDate != nil {
-		in.Age = new(health.CompletedAge(now, *p.BirthDate))
-	}
-	bpm, source := maxhr.Resolve(in)
 	writeJSON(w, http.StatusOK, hrZonesResponse{
 		MaxHrBpm:        bpm,
 		Source:          source,
@@ -100,6 +96,20 @@ func (h *profileHandler) hrZones(w http.ResponseWriter, r *http.Request) {
 		ModelVersion:    maxhr.ModelVersion,
 		ResolvedAt:      now.UTC().Truncate(time.Second),
 	})
+}
+
+// resolveMaxHR builds the shared max-HR input for a profile at now.
+func resolveMaxHR(ctx context.Context, st *store.Store, p store.Profile, now time.Time) (int, string, error) {
+	obs, err := st.MaxHRObservations(ctx, now.Add(-maxhr.Window), now)
+	if err != nil {
+		return 0, "", err
+	}
+	in := maxhr.Input{ManualBPM: p.MaxHR, Observations: obs}
+	if p.BirthDate != nil {
+		in.Age = new(health.CompletedAge(now, *p.BirthDate))
+	}
+	bpm, source := maxhr.Resolve(in)
+	return bpm, source, nil
 }
 
 func profileResponseOf(p store.Profile, today time.Time) profileResponse {

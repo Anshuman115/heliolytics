@@ -112,3 +112,35 @@ WHERE w.state = 'finished'
   AND w.started_at < sqlc.arg(to_at)::timestamptz
   AND w.ended_at > sqlc.arg(from_at)::timestamptz
 ORDER BY s.client_id ASC, s.seq ASC;
+
+-- name: GetFinishedPhoneWorkoutClientIDByID :one
+SELECT client_id
+FROM phone_workouts
+WHERE id = sqlc.arg(id)::text AND state = 'finished';
+
+-- name: LatestFinishedPhoneWorkoutBefore :one
+SELECT id, started_at, ended_at, distance_m, events
+FROM phone_workouts
+WHERE state = 'finished'
+  AND sport_id = sqlc.arg(sport_id)::text
+  AND started_at < sqlc.arg(before_at)::timestamptz
+ORDER BY started_at DESC, id DESC
+LIMIT 1;
+
+-- name: ListFinishedPhoneWorkoutsInStartRange :many
+SELECT client_id, started_at
+FROM phone_workouts
+WHERE state = 'finished'
+  AND started_at >= sqlc.arg(from_at)::timestamptz
+  AND started_at < sqlc.arg(to_at)::timestamptz
+ORDER BY started_at ASC, id ASC;
+
+-- name: ListFinishedPhoneWorkoutHRSamplesInStartRange :many
+SELECT w.client_id, s.ts, s.hr
+FROM phone_workouts w
+JOIN phone_workout_samples s ON s.client_id = w.client_id
+WHERE w.state = 'finished'
+  AND w.started_at >= sqlc.arg(from_at)::timestamptz
+  AND w.started_at < sqlc.arg(to_at)::timestamptz
+  AND s.hr IS NOT NULL
+ORDER BY w.started_at ASC, w.id ASC, s.ts ASC, s.seq ASC;

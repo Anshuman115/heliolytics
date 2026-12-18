@@ -20,6 +20,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/sleep/{date}/score` | signed | none | One sleep day's score, band, factor ratings and thresholds |
 | `GET /api/nights/{date}/vitals` | signed | none | One sleep day's night heart rate, HRV and breathing series |
 | `GET /api/activities` | signed | 366 days | `activities`: strap workouts, auto activities and finished phone workouts |
+| `GET /api/activities/{id}` | signed | none | One activity's detail: summary row plus zones, splits, sets, rounds, load and comparison |
 | `GET /api/recovery-time` | signed | none | One IST day's recovery time from the newest associated workout |
 | `GET /api/week-summary` | signed | none | Seven days from a Monday `weekStart`, last week's totals and the busiest day |
 | `GET /api/metrics/hr` | signed | 31 days | `days`: compact heart rate blocks; single-day reads add `latest`, `minuteSummary`, `secondBySecond`, `spotReadings` |
@@ -109,6 +110,16 @@ The served session is the strap row with its edit applied. `GET /api/sleep/{id}`
 `GET /api/activities` returns `activities`, oldest first by `startedAt`, then `kind` (`auto` before `workout`) and `id`. Every row has `id`: a phone workout uses its server id; a strap or auto row derives it from `kind` and `started_at`, for example `w1782066600` for a workout or `u1782066600` for an auto activity. The id is stable across rebuilds.
 
 A finished phone workout appears once as kind `workout` with `sportId` from the phone, `distanceM` when set and `sets` counting its `set` events (0 when none). Unfinished phone workouts are not listed. Other activity rows keep `sportType`, `sportName`, `hasDetail` and the stored metrics; phone rows carry `steps` from the snapshot and have `sportType` 0, empty `sportName`, null calories and heart rates, and `hasDetail` false.
+
+`GET /api/activities/{id}` accepts exactly the ids `/api/activities` serves: the phone server id or a `w`/`u` strap or auto id. Any other id and any missing row gets 404 `not_found`. Summary fields match the list row; `source` is `recorded` for a workout and `auto` for an auto activity, and `caloriesEstimated` is true for a phone workout and false otherwise.
+
+`zones` are ordinals 0 to 5 ascending, all six present when there is at least one heart-rate sample and `[]` when none. Bounds are `round(maxHrBpm * pct / 100)` for the five zone start percentages from the max-HR resolver; a sample is in the highest zone whose bound it reaches, and zone 0 is below the first bound. Each sample counts seconds to the next sample clamped to 0 to 5, and the last sample counts 1 s. Strap workouts use linked valid `0x06` samples; phone workouts use `samples.hr`.
+
+`trainingLoad` applies the daily TRIMP formula to the workout's HR samples with the day's resting-HR baseline (null without HR, or missing profile inputs). `loadUsual` is the rounded mean of `trainingLoad` over workouts started in the 30 days before this one that have a load, null if none. `trainingEffect` is a strap workout's `aerobic_te` when within 0 to 5, else null. `recoveryHours` and `hrDropBpm` come from the recovery helper and are null for phone and auto rows.
+
+`weekSessions` counts workouts of the same sport in the Monday to Sunday IST week of this workout, including this one; phone rows match `sportId`, strap and auto rows match `sportType`. `compareToLast` is the latest earlier workout of the same sport: `id`, `dayKey`, `distanceM`, `paceDeltaSec` (this pace minus that pace in s/km, null when either lacks distance), `avgHrDelta` (null when either lacks average HR), `liftedKgDelta` (difference of sum of kg times reps over set events, null when either has none) and null `label`.
+
+`sets` comes from phone `events` of type `set` as `{n, reps, kg, at, exercise, done, restSec}`, with `exercise` from `plan.exercise`, `done` and `restSec` null, and the whole array null for strap and auto rows or when there is no set event. `rounds` maps phone `peakHrByRound` to `{round, bpm, restDropBpm}` with null `restDropBpm`, null when empty. `splits` exists only for phone workouts with distance samples: for each whole kilometre reached, `sec` is active time from the previous mark to the first distance sample at or past the mark, and `zone` is the zone of the mean HR of distance-bearing samples inside the split, null without HR. `vo2Max`, `elevationGainM`, `intensityLabel`, `loadLabel`, `trainingEffectLabel`, `hrDropLabel`, `avgRestLabel`, `workSec`, `restSec`, `breathRpm`, `mindfulWeek`, `avgRestSec` and `avgRestDropBpm` are null.
 
 ## Workouts
 
@@ -358,6 +369,7 @@ Then the handler runs.
 - `internal/api/steps.go` and `internal/steps/steps.go`: the steps day, its buckets and its pure derivation.
 - `internal/api/distance.go`, `internal/distance/distance.go` and `internal/store/distance.go`: the distance day, route allocation and its pure derivation.
 - `internal/api/recovery_time.go`, `internal/recovery/recovery.go` and `internal/store/recovery.go`: recovery-time route, effect association and heart-rate drop.
+- `internal/api/activity_detail.go`, `internal/activitydetail/activitydetail.go` and `internal/store/activity_detail.go`: activity detail route, zones, splits, compare, loads and week count.
 - `internal/api/ingest.go` and `internal/api/profile.go`: the write bodies.
 - `internal/api/workouts.go` and `internal/store/phone_workouts.go`: phone workout snapshots and replies.
 - `internal/store/metrics_list.go`: stored rows to models, including activity ids and phone workouts.

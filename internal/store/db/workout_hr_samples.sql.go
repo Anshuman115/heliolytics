@@ -90,6 +90,50 @@ func (q *Queries) ListLinkedWorkoutHRSamples(ctx context.Context, startedAt pgty
 	return items, nil
 }
 
+const listLinkedWorkoutHRSamplesInStartRange = `-- name: ListLinkedWorkoutHRSamplesInStartRange :many
+SELECT a.started_at, s.sampled_at, s.bpm
+FROM activities a
+JOIN workout_hr_samples s
+  ON s.workout_started_at = a.started_at
+ AND s.track_id = a.track_id
+WHERE a.kind = 'workout'
+  AND a.started_at >= $1::timestamptz
+  AND a.started_at < $2::timestamptz
+  AND NOT s.out_of_range
+ORDER BY a.started_at ASC, s.sampled_at ASC
+`
+
+type ListLinkedWorkoutHRSamplesInStartRangeParams struct {
+	FromAt pgtype.Timestamptz `json:"from_at"`
+	ToAt   pgtype.Timestamptz `json:"to_at"`
+}
+
+type ListLinkedWorkoutHRSamplesInStartRangeRow struct {
+	StartedAt pgtype.Timestamptz `json:"started_at"`
+	SampledAt pgtype.Timestamptz `json:"sampled_at"`
+	Bpm       int16              `json:"bpm"`
+}
+
+func (q *Queries) ListLinkedWorkoutHRSamplesInStartRange(ctx context.Context, arg ListLinkedWorkoutHRSamplesInStartRangeParams) ([]ListLinkedWorkoutHRSamplesInStartRangeRow, error) {
+	rows, err := q.db.Query(ctx, listLinkedWorkoutHRSamplesInStartRange, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLinkedWorkoutHRSamplesInStartRangeRow{}
+	for rows.Next() {
+		var i ListLinkedWorkoutHRSamplesInStartRangeRow
+		if err := rows.Scan(&i.StartedAt, &i.SampledAt, &i.Bpm); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorkoutHRSamplesByKeys = `-- name: ListWorkoutHRSamplesByKeys :many
 SELECT s.track_id, s.sampled_at, s.bpm, s.session_id, s.observed_at, s.out_of_range
 FROM ROWS FROM (

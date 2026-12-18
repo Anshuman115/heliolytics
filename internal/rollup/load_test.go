@@ -25,7 +25,7 @@ func TestTRIMPArithmeticMatchesCoefficients(t *testing.T) {
 	reserve := 208 - 0.7*float64(age) - hrRest
 	r := (100 - hrRest) / reserve
 
-	male := trimp(testDay, hr, &hrRest, &birth, "male")
+	male := TRIMP(testDay, hr, &hrRest, &birth, "male")
 	if male == nil {
 		t.Fatal("male load must be available")
 	}
@@ -34,7 +34,7 @@ func TestTRIMPArithmeticMatchesCoefficients(t *testing.T) {
 		t.Fatalf("male trimp = %v, want %v", *male, wantMale)
 	}
 
-	female := trimp(testDay, hr, &hrRest, &birth, "female")
+	female := TRIMP(testDay, hr, &hrRest, &birth, "female")
 	if female == nil {
 		t.Fatal("female load must be available")
 	}
@@ -51,12 +51,12 @@ func TestTRIMPReserveClamps(t *testing.T) {
 	birth := time.Date(1990, 1, 1, 0, 0, 0, 0, health.IST)
 	hrRest := 60.0
 
-	low := trimp(testDay, hrSeries(720, 50), &hrRest, &birth, "male")
+	low := TRIMP(testDay, hrSeries(720, 50), &hrRest, &birth, "male")
 	if low == nil || *low != 0 {
 		t.Fatalf("below-rest minutes = %v, want an exact zero", low)
 	}
 
-	high := trimp(testDay, hrSeries(720, 250), &hrRest, &birth, "male")
+	high := TRIMP(testDay, hrSeries(720, 250), &hrRest, &birth, "male")
 	if high == nil {
 		t.Fatal("above-max minutes must stay finite and counted")
 	}
@@ -69,10 +69,10 @@ func TestTRIMPReserveClamps(t *testing.T) {
 func TestTRIMPRequiresSevenHundredTwentyMinutes(t *testing.T) {
 	birth := time.Date(1990, 1, 1, 0, 0, 0, 0, health.IST)
 	hrRest := 60.0
-	if trimp(testDay, hrSeries(719, 100), &hrRest, &birth, "male") != nil {
+	if TRIMP(testDay, hrSeries(719, 100), &hrRest, &birth, "male") != nil {
 		t.Fatal("719 minutes must stay NULL")
 	}
-	got := trimp(testDay, hrSeries(720, 100), &hrRest, &birth, "male")
+	got := TRIMP(testDay, hrSeries(720, 100), &hrRest, &birth, "male")
 	if got == nil || *got <= 0 {
 		t.Fatalf("720 minutes = %v, want a positive load", got)
 	}
@@ -81,11 +81,11 @@ func TestTRIMPRequiresSevenHundredTwentyMinutes(t *testing.T) {
 func TestTRIMPIntensityThreshold(t *testing.T) {
 	birth := time.Date(1986, 1, 1, 0, 0, 0, 0, health.IST)
 	hrRest := 80.0
-	below := trimp(testDay, hrSeries(720, 109), &hrRest, &birth, "male")
+	below := TRIMP(testDay, hrSeries(720, 109), &hrRest, &birth, "male")
 	if below == nil || *below != 0 {
 		t.Fatalf("reserve 0.29 = %v, want an exact zero", below)
 	}
-	at30 := trimp(testDay, hrSeries(720, 110), &hrRest, &birth, "male")
+	at30 := TRIMP(testDay, hrSeries(720, 110), &hrRest, &birth, "male")
 	want := 720 * 0.64 * 0.30 * math.Exp(1.92*0.30)
 	if at30 == nil || math.Abs(*at30-want) > 1e-9 {
 		t.Fatalf("reserve 0.30 = %v, want %v", at30, want)
@@ -96,17 +96,17 @@ func TestTRIMPUnavailableInputs(t *testing.T) {
 	birth := time.Date(1990, 1, 1, 0, 0, 0, 0, health.IST)
 	hrRest := 60.0
 	hr := hrSeries(720, 120)
-	if trimp(testDay, hr, nil, &birth, "male") != nil {
+	if TRIMP(testDay, hr, nil, &birth, "male") != nil {
 		t.Fatal("missing resting HR must stay NULL")
 	}
-	if trimp(testDay, hr, &hrRest, nil, "male") != nil {
+	if TRIMP(testDay, hr, &hrRest, nil, "male") != nil {
 		t.Fatal("missing birth date must stay NULL")
 	}
-	if trimp(testDay, hr, &hrRest, &birth, "") != nil {
+	if TRIMP(testDay, hr, &hrRest, &birth, "") != nil {
 		t.Fatal("missing sex must stay NULL")
 	}
 	tooHigh := 200.0
-	if trimp(testDay, hr, &tooHigh, &birth, "male") != nil {
+	if TRIMP(testDay, hr, &tooHigh, &birth, "male") != nil {
 		t.Fatal("a non-positive reserve must stay NULL")
 	}
 }

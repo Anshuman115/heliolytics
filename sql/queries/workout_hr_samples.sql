@@ -103,3 +103,15 @@ WHERE a.kind = 'workout'
   AND a.started_at = sqlc.arg(started_at)::timestamptz
   AND NOT s.out_of_range
 ORDER BY s.sampled_at ASC;
+
+-- name: ListLinkedWorkoutHRSamplesInStartRange :many
+SELECT a.started_at, s.sampled_at, s.bpm
+FROM activities a
+JOIN workout_hr_samples s
+  ON s.workout_started_at = a.started_at
+ AND s.track_id = a.track_id
+WHERE a.kind = 'workout'
+  AND a.started_at >= sqlc.arg(from_at)::timestamptz
+  AND a.started_at < sqlc.arg(to_at)::timestamptz
+  AND NOT s.out_of_range
+ORDER BY a.started_at ASC, s.sampled_at ASC;

@@ -239,6 +239,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.nightVitals)},
 		},
 		"/api/activities":      {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.activities)}},
+		"/api/activities/{id}": {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.activityDetail)}},
 		"/api/recovery-time":   {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.recoveryTime)}},
 		"/api/week-summary":    {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.weekSummary)}},
 		"/api/battery-history": {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.batteryHistory)}},
