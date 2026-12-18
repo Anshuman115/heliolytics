@@ -146,3 +146,69 @@ func varintField(message *protoMessage, field int) (uint64, bool) {
 	}
 	return 0, false
 }
+
+type protoField struct {
+	number int
+	wire   int
+	varint uint64
+	fixed  []byte
+	bytes  []byte
+}
+
+// readFields returns every field of one message in order. A final lone 0x00
+// byte is the captured summary terminator; other zero tags are errors.
+func readFields(buf []byte) ([]protoField, error) {
+	fields := make([]protoField, 0, 8)
+	for offset := 0; offset < len(buf); {
+		start := offset
+		tag, next, err := readUvarint(buf, offset)
+		if err != nil {
+			return nil, err
+		}
+		number := int(tag >> 3)
+		wire := int(tag & 7)
+		if number == 0 {
+			if tag == 0 && offset+1 == len(buf) {
+				break
+			}
+			return nil, fmt.Errorf("field number 0 at offset %d", start)
+		}
+		if len(fields) >= protoMaxNodes {
+			return nil, fmt.Errorf("message holds more than %d values", protoMaxNodes)
+		}
+		field := protoField{number: number, wire: wire}
+		offset = next
+		switch wire {
+		case protoWireVarint:
+			value, after, err := readUvarint(buf, offset)
+			if err != nil {
+				return nil, err
+			}
+			field.varint = value
+			offset = after
+		case protoWireBytes:
+			payload, after, err := readLengthDelimited(buf, offset)
+			if err != nil {
+				return nil, err
+			}
+			field.bytes = payload
+			offset = after
+		case protoWireFixed32:
+			if len(buf)-offset < 4 {
+				return nil, fmt.Errorf("fixed32 field %d at offset %d is truncated", number, offset)
+			}
+			field.fixed = buf[offset : offset+4]
+			offset += 4
+		case protoWireFixed64:
+			if len(buf)-offset < 8 {
+				return nil, fmt.Errorf("fixed64 field %d at offset %d is truncated", number, offset)
+			}
+			field.fixed = buf[offset : offset+8]
+			offset += 8
+		default:
+			return nil, fmt.Errorf("unsupported wire type %d for field %d", wire, number)
+		}
+		fields = append(fields, field)
+	}
+	return fields, nil
+}

@@ -233,17 +233,25 @@ type SleepRow struct {
 }
 
 type ActivityRow struct {
-	StartedAt time.Time
-	EndedAt   time.Time
-	Kind      string
-	SportType int
-	SportName string
-	Calories  *int
-	AvgHR     *int
-	MaxHR     *int
-	MinHR     *int
-	Steps     *int
-	HasDetail bool
+	StartedAt         time.Time
+	EndedAt           time.Time
+	Kind              string
+	SportType         int
+	SportName         string
+	Calories          *int
+	AvgHR             *int
+	MaxHR             *int
+	MinHR             *int
+	Steps             *int
+	TrackID           *int64
+	SportSubtype      *int
+	ExerciseDurationS *int
+	TotalDurationS    *int
+	AerobicTE         *float64
+	AnaerobicTE       *float64
+	TrainingLoad      *int64
+	VO2MaxRaw         *int64
+	HasDetail         bool
 }
 
 // RecoveryHRBlock is one 0x46 block of bpm bytes after a workout, keyed by the

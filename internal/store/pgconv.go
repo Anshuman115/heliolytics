@@ -117,6 +117,13 @@ func float4Val(v pgtype.Float4) *float64 {
 	return new(float64(v.Float32))
 }
 
+func float4Ptr(v *float64) pgtype.Float4 {
+	if v == nil {
+		return pgtype.Float4{}
+	}
+	return pgtype.Float4{Float32: float32(*v), Valid: true}
+}
+
 func textPtr(v *string) pgtype.Text {
 	if v == nil {
 		return pgtype.Text{}
@@ -197,6 +204,32 @@ func numericIntPtr(v *int) pgtype.Numeric {
 		return pgtype.Numeric{}
 	}
 	return numericFromInt(*v)
+}
+
+func numericInt64Ptr(v *int64) pgtype.Numeric {
+	if v == nil {
+		return pgtype.Numeric{}
+	}
+	return pgtype.Numeric{Int: big.NewInt(*v), Valid: true}
+}
+
+func numericFloatPtr(v *float64) pgtype.Numeric {
+	if v == nil {
+		return pgtype.Numeric{}
+	}
+	switch value := *v; {
+	case math.IsNaN(value):
+		return pgtype.Numeric{NaN: true, Valid: true}
+	case math.IsInf(value, 1):
+		return pgtype.Numeric{InfinityModifier: pgtype.Infinity, Valid: true}
+	case math.IsInf(value, -1):
+		return pgtype.Numeric{InfinityModifier: pgtype.NegativeInfinity, Valid: true}
+	}
+	n, err := numericFromFloat(*v)
+	if err != nil {
+		return pgtype.Numeric{}
+	}
+	return n
 }
 
 func uniqueDays(days []time.Time) []time.Time {

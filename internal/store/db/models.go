@@ -9,20 +9,28 @@ import (
 )
 
 type Activity struct {
-	StartedAt  pgtype.Timestamptz `json:"started_at"`
-	Kind       string             `json:"kind"`
-	EndedAt    pgtype.Timestamptz `json:"ended_at"`
-	SportType  int16              `json:"sport_type"`
-	SportName  string             `json:"sport_name"`
-	Calories   pgtype.Int2        `json:"calories"`
-	AvgHr      pgtype.Int2        `json:"avg_hr"`
-	MaxHr      pgtype.Int2        `json:"max_hr"`
-	MinHr      pgtype.Int2        `json:"min_hr"`
-	Steps      pgtype.Int4        `json:"steps"`
-	HasDetail  bool               `json:"has_detail"`
-	ObservedAt pgtype.Timestamptz `json:"observed_at"`
-	SessionID  string             `json:"session_id"`
-	DayKey     pgtype.Date        `json:"day_key"`
+	StartedAt         pgtype.Timestamptz `json:"started_at"`
+	Kind              string             `json:"kind"`
+	EndedAt           pgtype.Timestamptz `json:"ended_at"`
+	SportType         int16              `json:"sport_type"`
+	SportName         string             `json:"sport_name"`
+	Calories          pgtype.Int2        `json:"calories"`
+	AvgHr             pgtype.Int2        `json:"avg_hr"`
+	MaxHr             pgtype.Int2        `json:"max_hr"`
+	MinHr             pgtype.Int2        `json:"min_hr"`
+	Steps             pgtype.Int4        `json:"steps"`
+	TrackID           pgtype.Int8        `json:"track_id"`
+	SportSubtype      pgtype.Int2        `json:"sport_subtype"`
+	ExerciseDurationS pgtype.Int4        `json:"exercise_duration_s"`
+	TotalDurationS    pgtype.Int4        `json:"total_duration_s"`
+	AerobicTe         pgtype.Float4      `json:"aerobic_te"`
+	AnaerobicTe       pgtype.Float4      `json:"anaerobic_te"`
+	TrainingLoad      pgtype.Int8        `json:"training_load"`
+	Vo2maxRaw         pgtype.Int8        `json:"vo2max_raw"`
+	HasDetail         bool               `json:"has_detail"`
+	ObservedAt        pgtype.Timestamptz `json:"observed_at"`
+	SessionID         string             `json:"session_id"`
+	DayKey            pgtype.Date        `json:"day_key"`
 }
 
 type ActivityDetailMinute struct {
@@ -485,20 +493,28 @@ type TransferCursor struct {
 }
 
 type WorkoutObservation struct {
-	StartedAt  pgtype.Timestamptz `json:"started_at"`
-	Kind       string             `json:"kind"`
-	EndedAt    pgtype.Timestamptz `json:"ended_at"`
-	SportType  int16              `json:"sport_type"`
-	SportName  string             `json:"sport_name"`
-	Calories   pgtype.Int2        `json:"calories"`
-	AvgHr      pgtype.Int2        `json:"avg_hr"`
-	MaxHr      pgtype.Int2        `json:"max_hr"`
-	MinHr      pgtype.Int2        `json:"min_hr"`
-	Steps      pgtype.Int4        `json:"steps"`
-	HasDetail  bool               `json:"has_detail"`
-	ObservedAt pgtype.Timestamptz `json:"observed_at"`
-	SessionID  string             `json:"session_id"`
-	DayKey     pgtype.Date        `json:"day_key"`
+	StartedAt         pgtype.Timestamptz `json:"started_at"`
+	Kind              string             `json:"kind"`
+	EndedAt           pgtype.Timestamptz `json:"ended_at"`
+	SportType         int16              `json:"sport_type"`
+	SportName         string             `json:"sport_name"`
+	Calories          pgtype.Int2        `json:"calories"`
+	AvgHr             pgtype.Int2        `json:"avg_hr"`
+	MaxHr             pgtype.Int2        `json:"max_hr"`
+	MinHr             pgtype.Int2        `json:"min_hr"`
+	Steps             pgtype.Int4        `json:"steps"`
+	TrackID           pgtype.Int8        `json:"track_id"`
+	SportSubtype      pgtype.Int2        `json:"sport_subtype"`
+	ExerciseDurationS pgtype.Int4        `json:"exercise_duration_s"`
+	TotalDurationS    pgtype.Int4        `json:"total_duration_s"`
+	AerobicTe         pgtype.Float4      `json:"aerobic_te"`
+	AnaerobicTe       pgtype.Float4      `json:"anaerobic_te"`
+	TrainingLoad      pgtype.Int8        `json:"training_load"`
+	Vo2maxRaw         pgtype.Int8        `json:"vo2max_raw"`
+	HasDetail         bool               `json:"has_detail"`
+	ObservedAt        pgtype.Timestamptz `json:"observed_at"`
+	SessionID         string             `json:"session_id"`
+	DayKey            pgtype.Date        `json:"day_key"`
 }
 
 type WorkoutRecoveryHr struct {

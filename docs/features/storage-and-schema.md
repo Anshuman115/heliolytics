@@ -55,7 +55,9 @@ The sample tables are hypertables on `sampled_at` with 90-day chunks. A policy c
 
 NULL means missing, never zero. The sample tables keep out-of-range readings separately from eligible values at the same instant. A flagged reading cannot replace a valid one, even if it arrives later. Measurements, coverage and `canonical_day_keys` exclude flagged samples. A measured zero stays zero. The `daily_metrics` counts are NOT NULL; averages, minimums and scores stay nullable.
 
-The store also checks values before it writes. For example, activity steps in `workout_observations` and auto `activities` must be from 0 to 2147483647 (`health.MaxSteps`, the INT column maximum). A value outside a limit returns an `InvalidRowError`.
+The store also checks values before it writes. For example, activity steps in `workout_observations` and auto `activities` must be from 0 to 2147483647 (`health.MaxSteps`, the INT column maximum). `sport_subtype` must fit a signed 16-bit integer, and `exercise_duration_s` and `total_duration_s` must fit a signed 32-bit integer. A value outside a limit returns an `InvalidRowError`.
+
+`activities` and `workout_observations` store the nullable `0x05` summary columns `track_id`, `sport_subtype`, `exercise_duration_s`, `total_duration_s`, `aerobic_te`, `anaerobic_te`, `training_load` and `vo2max_raw`. Missing fields stay null, never zero; values are stored as sent. Auto activities leave these columns null.
 
 ## Session and raw envelopes
 
@@ -73,14 +75,14 @@ Duplicate keys inside one batch collapse when the values match. They fail with `
 
 Sleep uploads insert their candidates into `sleep_observations`. The store reconciles sleep by `day_key` as one group: all observations of the winning session for that sleep day are the group. Among every session with an observation on that day, the greatest `(observed_at, session_id)` wins, even when the new group is a nap-only night. The canonical `sleep_sessions` rows for that day become the winning group, so stale rows such as removed naps are deleted and a moved day key reports both old and new days in the mutation. A session with no eligible observation for a day writes no rows for it and never erases an earlier group. A retried session whose candidates differ from the stored ones returns `ErrSessionConflict`.
 
-Workout uploads insert their candidates into `workout_observations`. Then the store reconciles each group of overlapping candidates:
+Workout uploads insert their candidates into `workout_observations`, including the `0x05` summary fields. Then the store reconciles each group of overlapping candidates:
 
 1. Grow the group over every stored candidate that overlaps it, including candidates that lost before.
 2. Sort the candidates by `observed_at` descending, then session ID bytewise descending, then start ascending, then end ascending.
 3. Keep a candidate when its half-open interval overlaps no candidate that is already kept.
 4. Delete the canonical rows that did not win, then upsert the winners.
 
-This keeps the rejected history and allows intervals that only touch at an endpoint. A newer candidate can bring back a candidate that lost before. Auto activities are separate rows. Workout reconciliation never deletes them, and auto replacement never changes workouts.
+This keeps the rejected history and allows intervals that only touch at an endpoint. A newer candidate can bring back a candidate that lost before. A change to any summary field makes the candidate differ from its stored copy, so a retry conflicts and a winning change reconciles the canonical row. Auto activities are separate rows. Workout reconciliation never deletes them, and auto replacement never changes workouts.
 
 ## Canonical change reporting
 

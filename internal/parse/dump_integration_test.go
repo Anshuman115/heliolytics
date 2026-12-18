@@ -382,6 +382,30 @@ func checkRealWorkout(t *testing.T, batch ParsedBatch, expected expectedFixture)
 	if got.Steps != nil {
 		t.Errorf("workout steps = %d, want absent", *got.Steps)
 	}
+	if got.TrackID == nil || *got.TrackID != 1782094816 {
+		t.Errorf("workout track_id = %v, want 1782094816", got.TrackID)
+	}
+	if got.SportSubtype == nil || *got.SportSubtype != 6 {
+		t.Errorf("workout sport_subtype = %v, want 6", got.SportSubtype)
+	}
+	if got.ExerciseDurationS == nil || *got.ExerciseDurationS != 5383 {
+		t.Errorf("workout exercise_duration_s = %v, want 5383", got.ExerciseDurationS)
+	}
+	if got.TotalDurationS == nil || *got.TotalDurationS != 5383 {
+		t.Errorf("workout total_duration_s = %v, want 5383", got.TotalDurationS)
+	}
+	if got.AerobicTE == nil || *got.AerobicTE != float64(float32(3.4)) {
+		t.Errorf("workout aerobic_te = %v, want 3.4", got.AerobicTE)
+	}
+	if got.AnaerobicTE == nil || *got.AnaerobicTE != float64(float32(1.5)) {
+		t.Errorf("workout anaerobic_te = %v, want 1.5", got.AnaerobicTE)
+	}
+	if got.TrainingLoad == nil || *got.TrainingLoad != 63 {
+		t.Errorf("workout training_load = %v, want 63", got.TrainingLoad)
+	}
+	if got.VO2MaxRaw != nil {
+		t.Errorf("workout vo2max_raw = %d, want absent", *got.VO2MaxRaw)
+	}
 	if result := batch.Types[health.TypeWorkout]; result.Rows != 1 || result.Dropped != 0 {
 		t.Errorf("0x05 result = rows=%d dropped=%d, want 1/0", result.Rows, result.Dropped)
 	}

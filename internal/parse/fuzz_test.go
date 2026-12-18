@@ -122,7 +122,7 @@ func FuzzParseWorkouts(f *testing.F) {
 	f.Add([]byte{0x00, 0x80, 0x0a, 0x03, 0x32, 0x2e})
 	f.Add(fixtureBytes(f, health.TypeWorkout))
 	f.Fuzz(func(t *testing.T, payload []byte) {
-		rows, result, err := parseWorkoutSummaries(payload, fuzzWindow())
+		rows, result, err := parseWorkoutSummaries(payload, fuzzWindow(), nil)
 		if err != nil {
 			return
 		}
