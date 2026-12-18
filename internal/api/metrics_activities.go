@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
@@ -46,6 +47,10 @@ func (h *metricsHandler) activities(w http.ResponseWriter, r *http.Request) {
 }
 
 func activityOf(metric store.ActivityMetric) activity {
+	sportName := metric.Row.SportName
+	if metric.Row.Kind == health.KindWorkout {
+		sportName = health.SportName(metric.Row.SportType)
+	}
 	return activity{
 		Kind:        metric.Row.Kind,
 		DayKey:      metric.DayKey,
@@ -53,7 +58,7 @@ func activityOf(metric store.ActivityMetric) activity {
 		EndedAt:     formatInstant(metric.Row.EndedAt),
 		DurationSec: metric.DurationSec,
 		SportType:   metric.Row.SportType,
-		SportName:   metric.Row.SportName,
+		SportName:   sportName,
 		Calories:    metric.Row.Calories,
 		AvgHr:       metric.Row.AvgHR,
 		MaxHr:       metric.Row.MaxHR,

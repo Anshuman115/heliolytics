@@ -68,6 +68,8 @@ Each `readinessComponents.components` entry adds `series7` (the contributor's `v
 
 Only stored IST days appear. A calendar gap has no row. Clients draw a gap as a gap, never as a zero or a `no_data` day. The sleep, activity and series routes follow the same rule.
 
+`GET /api/activities` serves `sportName` for a `workout` row from its stored `sportType` id, not from the stored label, so a corrected name list changes served rows without a replay. Id 0 is `Workout`, an id outside the list is `Activity <id>`, and 223 is `Activity`. An `auto` row keeps its stored label. The stored `sport_name` column is still filled at ingest.
+
 A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A client adds each offset to `startTime` to get the time of the matching value. The `sdnn` blocks hold eligible SDNN samples in milliseconds.
 
 `hrvSdnn` carries the SDNN summary for each row. It is null when the day has no eligible SDNN value in its 30-day window. Otherwise it has `todayMs` (the last eligible sample on that day, null when the day has none), `avg7Ms`, `min7Ms`, `max7Ms`, `days7` over daily means in the seven IST days ending on the row's day, and the same 30-day fields over the thirty IST days ending on that day. Days with no SDNN value are skipped, never zero. `usualLow7Ms` and `usualHigh7Ms` are the 25th and 75th daily-value percentiles when at least 5 of the 7 days have a value; `usualLow30Ms` and `usualHigh30Ms` use the same 14-day minimum as the other normal bands. SDNN never changes `hrvRmssd` or readiness.

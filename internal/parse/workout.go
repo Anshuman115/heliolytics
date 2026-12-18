@@ -93,7 +93,7 @@ func (s *workoutSummary) row(window Window) (health.ActivityRow, bool) {
 	}
 	return health.ActivityRow{
 		StartedAt: start, EndedAt: stopped,
-		SportType: s.sportType, SportName: sportName(s.sportType),
+		SportType: s.sportType, SportName: health.SportName(s.sportType),
 		Calories: s.calories, AvgHR: s.avgHR, MaxHR: s.maxHR, MinHR: s.minHR,
 	}, true
 }

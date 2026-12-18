@@ -82,7 +82,7 @@ func workoutWindow(center time.Time) Window {
 	return Window{Now: center.Add(4 * time.Hour)}
 }
 
-func TestWorkoutUnknownSportKeepsNumericID(t *testing.T) {
+func TestWorkoutGenericSportIsActivity(t *testing.T) {
 	start := time.Date(2026, 6, 20, 14, 39, 0, 0, time.UTC)
 	raw := encodeWorkout(workoutSpec{start: start.Unix(), duration: 3600, sport: new(223)})
 	rows, result, err := parseWorkoutSummaries(raw, workoutWindow(start))
@@ -92,8 +92,8 @@ func TestWorkoutUnknownSportKeepsNumericID(t *testing.T) {
 	if len(rows) != 1 || result.Rows != 1 {
 		t.Fatalf("rows=%v result=%+v, want one workout", rows, result)
 	}
-	if rows[0].SportType != 223 || rows[0].SportName != "Activity 223" {
-		t.Fatalf("sport = %d/%q, want 223/Activity 223", rows[0].SportType, rows[0].SportName)
+	if rows[0].SportType != 223 || rows[0].SportName != "Activity" {
+		t.Fatalf("sport = %d/%q, want 223/Activity", rows[0].SportType, rows[0].SportName)
 	}
 }
 

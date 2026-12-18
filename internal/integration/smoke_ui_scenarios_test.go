@@ -30,7 +30,7 @@ const (
 	uiNightEndHour   = 6
 	uiActivityCount  = 720
 	uiWorkoutSport   = 49
-	uiWorkoutName    = "High Intensity Interval Training"
+	uiWorkoutName    = "HIIT"
 )
 
 func TestSeedUIScenarios(t *testing.T) {
