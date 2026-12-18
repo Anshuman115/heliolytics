@@ -527,6 +527,28 @@ type TransferCursor struct {
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
+type WorkoutEffect struct {
+	EffectTime      pgtype.Timestamptz `json:"effect_time"`
+	MaxHr           pgtype.Int8        `json:"max_hr"`
+	RecoveryMin     pgtype.Int8        `json:"recovery_min"`
+	OptimalLoadMin  pgtype.Int8        `json:"optimal_load_min"`
+	OptimalLoadMax  pgtype.Int8        `json:"optimal_load_max"`
+	LastValidVo2max pgtype.Int8        `json:"last_valid_vo2max"`
+	EndTime         pgtype.Int8        `json:"end_time"`
+	Epoc            pgtype.Float4      `json:"epoc"`
+	Vo2max          pgtype.Float4      `json:"vo2max"`
+	AerobicTe       pgtype.Float4      `json:"aerobic_te"`
+	AnaerobicTe     pgtype.Float4      `json:"anaerobic_te"`
+	WeeklyLoad      pgtype.Float4      `json:"weekly_load"`
+	MonthlyLoad     pgtype.Float4      `json:"monthly_load"`
+	Fields          []byte             `json:"fields"`
+	SessionID       string             `json:"session_id"`
+	ObservedAt      pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange      bool               `json:"out_of_range"`
+	DayKey          pgtype.Date        `json:"day_key"`
+	FlagKey         string             `json:"flag_key"`
+}
+
 type WorkoutObservation struct {
 	StartedAt         pgtype.Timestamptz `json:"started_at"`
 	Kind              string             `json:"kind"`

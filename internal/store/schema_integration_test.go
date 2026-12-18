@@ -80,7 +80,7 @@ var applicationTables = []string{
 	"phone_workouts", "phone_workout_samples", "workout_plans",
 	"battery_readings", "battery_module_info", "live_activity_snapshots",
 	"strap_auth_info", "strap_connection_size",
-	"daily_resting_hr", "daily_max_hr",
+	"daily_resting_hr", "daily_max_hr", "workout_effects",
 }
 
 var absentTables = []string{

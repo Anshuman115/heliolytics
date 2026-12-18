@@ -31,6 +31,7 @@ const (
 	TypeHRManual       = "0x02"
 	TypeHRFlatOlder    = "0x4C"
 	TypeHRFlat         = "0x55"
+	TypeWorkoutEffect  = "0x3B"
 	TypeProbe          = "probe"
 )
 
@@ -46,7 +47,7 @@ var (
 		TypeSpO2Sleep, TypeTemperature, TypeRespiration, TypeRecoveryHR, TypeSleep, TypeHRV,
 		TypeHRBlocks, TypeProbe, TypePAIChannel, TypeStressSpot,
 		TypeHRManual, TypeHRFlatOlder, TypeHRFlat,
-		TypeDailyRestingHR, TypeDailyMaxHR, TypeSDNN, TypeBreathing, TypeActivityDetail,
+		TypeDailyRestingHR, TypeDailyMaxHR, TypeSDNN, TypeBreathing, TypeActivityDetail, TypeWorkoutEffect,
 	}
 	MeasuredTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
@@ -57,7 +58,7 @@ var (
 	KnownRawKeys = []string{
 		"0x07", "0x08", "0x0B", "0x11", "0x1E", "0x2C", "0x30",
 		"0x39", "0x3F", "0x40", "0x42",
-		"0x3B", "0x27",
+		"0x27",
 		"ch0049_08", "ch0049_0c", "ch0049_06",
 	}
 )
@@ -303,6 +304,26 @@ type DailyHRSample struct {
 	OutOfRange     bool
 }
 
+// WorkoutEffect is one 0x3B protobuf page. Named columns keep the first
+// occurrence of the expected wire type; Fields keeps every field as JSON.
+type WorkoutEffect struct {
+	EffectTime      time.Time
+	MaxHR           *int64
+	RecoveryMin     *int64
+	OptimalLoadMin  *int64
+	OptimalLoadMax  *int64
+	LastValidVO2Max *int64
+	EndTime         *int64
+	EPOC            *float64
+	VO2Max          *float64
+	AerobicTE       *float64
+	AnaerobicTE     *float64
+	WeeklyLoad      *float64
+	MonthlyLoad     *float64
+	Fields          []byte
+	OutOfRange      bool
+}
+
 // Observations are the canonical candidates decoded from one upload.
 type Observations struct {
 	HeartRate         []HeartRateSample
@@ -323,6 +344,7 @@ type Observations struct {
 	RecoveryHR        []RecoveryHRBlock
 	DailyRestingHR    []DailyHRSample
 	DailyMaxHR        []DailyHRSample
+	WorkoutEffects    []WorkoutEffect
 
 	PAIRecords []PAIRecord
 }

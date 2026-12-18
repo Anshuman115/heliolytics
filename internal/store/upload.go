@@ -95,6 +95,9 @@ func (t *Tx) writeObservations(ctx context.Context, sessionID string, observedAt
 		func() error { return writeSamples(ctx, q, paiTable, o.PAI, sessionID, observedAt, b) },
 		func() error { return writeSamples(ctx, q, recoveryHRTable, o.RecoveryHR, sessionID, observedAt, b) },
 		func() error { return writeDailyHR(ctx, q, o, sessionID, observedAt, b) },
+		func() error {
+			return writeSamples(ctx, q, workoutEffectTable, o.WorkoutEffects, sessionID, observedAt, b)
+		},
 	}
 	for _, write := range writes {
 		if err := write(); err != nil {

@@ -163,6 +163,30 @@ CREATE TABLE daily_max_hr (
 );
 CREATE INDEX daily_max_hr_day ON daily_max_hr (day_key, bpm DESC, sampled_at DESC) WHERE NOT out_of_range;
 
+CREATE TABLE workout_effects (
+  effect_time       TIMESTAMPTZ NOT NULL,
+  max_hr            BIGINT,
+  recovery_min      BIGINT,
+  optimal_load_min  BIGINT,
+  optimal_load_max  BIGINT,
+  last_valid_vo2max BIGINT,
+  end_time          BIGINT,
+  epoc              REAL,
+  vo2max            REAL,
+  aerobic_te        REAL,
+  anaerobic_te      REAL,
+  weekly_load       REAL,
+  monthly_load      REAL,
+  fields            JSONB NOT NULL CHECK (jsonb_typeof(fields) = 'object'),
+  session_id        TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  observed_at       TIMESTAMPTZ NOT NULL,
+  out_of_range      BOOLEAN NOT NULL DEFAULT false,
+  day_key           DATE GENERATED ALWAYS AS ((effect_time AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  flag_key          TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
+  PRIMARY KEY (effect_time, flag_key)
+);
+CREATE INDEX workout_effects_day ON workout_effects (day_key, effect_time DESC) WHERE NOT out_of_range;
+
 CREATE TABLE step_samples (
   sampled_at    TIMESTAMPTZ NOT NULL,
   steps         SMALLINT NOT NULL CHECK (out_of_range OR steps BETWEEN 0 AND 400),
@@ -744,7 +768,7 @@ BEGIN
 
   GRANT SELECT, INSERT, UPDATE ON
     heart_rate_samples, step_samples, activity_minutes, activity_detail_minutes, temperature_samples, hrv_samples,
-    sdnn_samples, daily_resting_hr, daily_max_hr,
+    sdnn_samples, daily_resting_hr, daily_max_hr, workout_effects,
     sleep_oxygen_nights, sleep_oxygen_events,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
     pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces,

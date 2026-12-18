@@ -242,6 +242,9 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 		adapt(&out, health.TypeSDNN, func(raw []byte) ([]health.SDNNSample, TypeResult, error) {
 			return parseSDNN(raw, catalog, window)
 		}, assign(&obs.SDNN)),
+		adapt(&out, health.TypeWorkoutEffect, func(raw []byte) ([]health.WorkoutEffect, TypeResult, error) {
+			return parseWorkoutEffects(raw, catalog, window)
+		}, assign(&obs.WorkoutEffects)),
 		{health.TypeBreathing, func(raw []byte) error {
 			nights, events, result, err := parseBreathing(raw, catalog, window)
 			if err != nil {

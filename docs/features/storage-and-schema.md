@@ -20,6 +20,7 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `heart_rate_samples` | Heart rate keyed by instant and source: `0x01` and manual `0x02` (25 to 250 bpm); `0x4C`, `0x55` and `0x57` (30 to 220 bpm). Only `0x02` stores `tz_quarter_hours`. |
 | `daily_resting_hr` | Strap `0x3A` readings; latest eligible value (30 to 120 bpm) per IST day |
 | `daily_max_hr` | Strap `0x3D` readings; highest eligible value (30 to 220 bpm) per IST day |
+| `workout_effects` | `0x3B` workout effects keyed by `effect_time`: named columns for the sent fields, `fields` JSONB for every field number and occurrence, IST `day_key` and `out_of_range` |
 | `step_samples` | Steps per minute, including a measured zero |
 | `activity_minutes` | All eight `0x01` bytes, low-nibble mode, off-wrist, blank and temporal validity; wear evidence requires `NOT blank AND NOT out_of_range` |
 | `activity_detail_minutes` | `0x58` minute fields: version, distance type, floors, run, fat-burn, stand, walk, sit, steps, raw calories, distance in cm, blank and temporal validity; served floors require `NOT blank AND NOT out_of_range` |

@@ -45,6 +45,7 @@ UNION ALL SELECT EXISTS (SELECT 1 FROM strap_auth_info) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM strap_connection_size) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM daily_resting_hr) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM daily_max_hr) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM workout_effects) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM workout_recovery_hr) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM battery_readings) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM battery_module_info) AS present
