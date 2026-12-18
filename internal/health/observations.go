@@ -255,6 +255,14 @@ type ActivityRow struct {
 	HasDetail         bool
 }
 
+// WorkoutHRSample is one per-second 0x06 reading for a workout track id.
+type WorkoutHRSample struct {
+	TrackID    int64
+	At         time.Time
+	BPM        int
+	OutOfRange bool
+}
+
 // RecoveryHRBlock is one 0x46 block of bpm bytes after a workout, keyed by the
 // workout track id. It has no per-sample time.
 type RecoveryHRBlock struct {
@@ -340,6 +348,7 @@ type Observations struct {
 	SpO2              []SpO2Sample
 	Sleep             []SleepRow
 	Workouts          []ActivityRow
+	WorkoutHRSamples  []WorkoutHRSample
 	PAI               []PAIScore
 	RecoveryHR        []RecoveryHRBlock
 	DailyRestingHR    []DailyHRSample

@@ -410,21 +410,23 @@ func checkRealWorkout(t *testing.T, batch ParsedBatch, expected expectedFixture)
 		t.Errorf("0x05 result = rows=%d dropped=%d, want 1/0", result.Rows, result.Dropped)
 	}
 
-	blocks, err := workoutDetailPages(fixtureBytes(t, health.TypeWorkoutDetail), nil)
-	if err != nil {
-		t.Fatalf("parse workout detail blocks: %v", err)
+	samples := batch.Observations.WorkoutHRSamples
+	if len(samples) != want.DetailSamples {
+		t.Errorf("detail samples = %d, want %d", len(samples), want.DetailSamples)
 	}
-	if len(blocks) != want.DetailBlocks {
-		t.Errorf("detail blocks = %d, want %d", len(blocks), want.DetailBlocks)
-	}
-	if len(blocks) == 0 {
-		return
-	}
-	if !blocks[0].at.Equal(mustParseFixtureTime(t, want.FirstDetailAt)) ||
-		!blocks[len(blocks)-1].at.Equal(mustParseFixtureTime(t, want.LastDetailAt)) {
-		t.Errorf("detail block span = %s..%s, want %s..%s",
-			formatFixtureTime(blocks[0].at), formatFixtureTime(blocks[len(blocks)-1].at),
-			want.FirstDetailAt, want.LastDetailAt)
+	if len(samples) != 0 {
+		if !samples[0].At.Equal(mustParseFixtureTime(t, want.FirstDetailAt)) ||
+			!samples[len(samples)-1].At.Equal(mustParseFixtureTime(t, want.LastDetailAt)) {
+			t.Errorf("detail sample span = %s..%s, want %s..%s",
+				formatFixtureTime(samples[0].At), formatFixtureTime(samples[len(samples)-1].At),
+				want.FirstDetailAt, want.LastDetailAt)
+		}
+		for _, sample := range samples {
+			if sample.TrackID != 1782094816 {
+				t.Errorf("detail sample track = %d, want 1782094816", sample.TrackID)
+				break
+			}
+		}
 	}
 	if got.HasDetail != want.HasDetail {
 		t.Errorf("workout hasDetail = %t, want %t", got.HasDetail, want.HasDetail)

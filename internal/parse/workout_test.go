@@ -1,7 +1,9 @@
 package parse
 
 import (
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -122,20 +124,6 @@ func encodeWorkout(spec workoutSpec) []byte {
 	return append(out, 0x00)
 }
 
-var workoutDetailHeader = []byte{1, 12, 'p', 's', 'm', 'h'}
-
-func detailStream(times ...time.Time) []byte {
-	var out []byte
-	for _, at := range times {
-		out = append(out, workoutDetailHeader...)
-		millis := at.UnixMilli()
-		for index := range 8 {
-			out = append(out, byte(millis>>(8*index)))
-		}
-	}
-	return out
-}
-
 func workoutWindow(center time.Time) Window {
 	return Window{Now: center.Add(4 * time.Hour)}
 }
@@ -211,16 +199,61 @@ func TestWorkoutWithoutVersionMarkerIsRejected(t *testing.T) {
 	}
 }
 
+func tlvNode(tag byte, value []byte) []byte {
+	out := []byte{tag}
+	size := len(value)
+	if size < 128 {
+		out = append(out, byte(size))
+	} else {
+		var encoded []byte
+		for size > 0 {
+			encoded = append([]byte{byte(size)}, encoded...)
+			size >>= 8
+		}
+		out = append(out, byte(0x80|len(encoded)))
+		out = append(out, encoded...)
+	}
+	return append(out, value...)
+}
+
+func detailBaseNode(millis int64) []byte {
+	value := make([]byte, 12)
+	copy(value, "psmh")
+	binary.LittleEndian.PutUint64(value[4:], uint64(millis))
+	return tlvNode(1, value)
+}
+
+func detailHRNode(offsetMillis uint16, bpm byte) []byte {
+	value := make([]byte, 3)
+	binary.LittleEndian.PutUint16(value, offsetMillis)
+	value[2] = bpm
+	return tlvNode(8, value)
+}
+
+func detailCatalogAt(offsets []int, trackIDs ...*uint32) Catalog {
+	segments := make([]roundSegment, len(offsets))
+	for i, off := range offsets {
+		segments[i] = roundSegment{ByteOffset: off}
+		if i < len(trackIDs) {
+			segments[i].WorkoutTrackID = trackIDs[i]
+		}
+	}
+	return Catalog{Chunked: []catalogEntry{{Code: health.TypeWorkoutDetail, RoundSegments: segments}}}
+}
+
+func uint32Ptr(value uint32) *uint32 { return &value }
+
 func TestWorkoutBrokenTailDoesNotAttachDetail(t *testing.T) {
 	start := time.Date(2026, 6, 22, 2, 20, 16, 0, time.UTC)
 	summary := encodeWorkout(workoutSpec{start: start.Unix(), duration: 60})
-	for _, tail := range [][]byte{{8, 3, 1}, {1, 2}, {31, 128}, {4, 0x82, 1}} {
-		batch, err := ParseBlobs(Catalog{}, map[string][]byte{
+	base := detailBaseNode(start.UnixMilli())
+	for _, tail := range [][]byte{{8, 3, 1}, {8, 2, 0, 1}, {1, 2}, {31, 128}, {4, 0x82, 1}} {
+		batch, err := ParseBlobs(detailCatalogAt([]int{0}, uint32Ptr(1)), map[string][]byte{
 			health.TypeWorkout:       summary,
-			health.TypeWorkoutDetail: append(detailStream(start), tail...),
+			health.TypeWorkoutDetail: append(append([]byte{}, base...), tail...),
 		}, workoutWindow(start))
 		if err != nil || batch.Types[health.TypeWorkoutDetail].Status != StatusRejected ||
-			len(batch.Observations.Workouts) != 1 || batch.Observations.Workouts[0].HasDetail {
+			len(batch.Observations.Workouts) != 1 || len(batch.Observations.WorkoutHRSamples) != 0 {
 			t.Fatalf("tail %x: %+v, %v", tail, batch, err)
 		}
 	}
@@ -229,86 +262,165 @@ func TestWorkoutBrokenTailDoesNotAttachDetail(t *testing.T) {
 	}
 }
 
-func TestDetailOnlyInputCreatesNoWorkout(t *testing.T) {
+func TestWorkoutDetailOnlyInputCreatesNoWorkout(t *testing.T) {
 	start := time.Date(2026, 6, 22, 2, 20, 16, 0, time.UTC)
-	batch, err := ParseBlobs(Catalog{}, map[string][]byte{
-		health.TypeWorkoutDetail: detailStream(start.Add(280 * time.Millisecond)),
+	payload := append(detailBaseNode(start.UnixMilli()), detailHRNode(0, 60)...)
+	batch, err := ParseBlobs(detailCatalogAt([]int{0}, nil), map[string][]byte{
+		health.TypeWorkoutDetail: payload,
 	}, workoutWindow(start))
 	if err != nil {
 		t.Fatalf("parse detail: %v", err)
 	}
-	if len(batch.Observations.Workouts) != 0 {
-		t.Fatalf("detail only input produced %d workouts", len(batch.Observations.Workouts))
+	if len(batch.Observations.Workouts) != 0 || len(batch.Observations.WorkoutHRSamples) != 0 {
+		t.Fatalf("detail only input produced workouts or samples: %+v", batch.Observations)
 	}
 	result := batch.Types[health.TypeWorkoutDetail]
-	if result.Rows != 0 || result.Dropped != 1 {
-		t.Fatalf("result = %+v, want one unmatched block and no rows", result)
+	if result.Rows != 0 || result.Dropped != 1 || len(result.Warnings) != 1 ||
+		result.Warnings[0].String() != "unmatched_workout_detail offset=0 count=1" {
+		t.Fatalf("result = %+v, want unmatched page warning and no rows", result)
 	}
 }
 
-func TestDetailBlockAttachesInsideTheSummaryWindow(t *testing.T) {
+func TestWorkoutDetailSamplesAndLaterSecondWins(t *testing.T) {
 	start := time.Date(2026, 6, 22, 2, 20, 16, 0, time.UTC)
-	summary := encodeWorkout(workoutSpec{start: start.Unix(), duration: 600, sport: new(92)})
-	batch, err := ParseBlobs(Catalog{}, map[string][]byte{
-		health.TypeWorkout:       summary,
-		health.TypeWorkoutDetail: detailStream(start.Add(280 * time.Millisecond)),
-	}, workoutWindow(start))
-	if err != nil {
-		t.Fatalf("parse blobs: %v", err)
-	}
-	if len(batch.Observations.Workouts) != 1 || !batch.Observations.Workouts[0].HasDetail {
-		t.Fatalf("workouts = %+v, want one summary with detail", batch.Observations.Workouts)
-	}
-	if result := batch.Types[health.TypeWorkoutDetail]; result.ProcessedThrough == nil ||
-		!result.ProcessedThrough.Equal(start.Add(600*time.Second)) {
-		t.Fatalf("0x06 processedThrough = %v, want the attached workout end", result.ProcessedThrough)
-	}
-}
+	payload := append(detailBaseNode(start.UnixMilli()+280),
+		tlvNode(4, []byte{1, 2, 3, 4})...)
+	payload = append(payload, tlvNode(5, make([]byte, 8))...)
+	payload = append(payload, tlvNode(9, []byte{0, 0, 0})...)
+	payload = append(payload, tlvNode(12, []byte{9, 8, 7})...)
+	payload = append(payload, detailHRNode(2210, 65)...)
+	payload = append(payload, detailHRNode(1900, 70)...)
+	payload = append(payload, detailHRNode(700, 29)...)
+	payload = append(payload, detailHRNode(900, 221)...)
+	payload = append(payload, detailHRNode(10000, 72)...)
 
-func TestDetailTrailerBlocksKeepTheWorkoutCount(t *testing.T) {
-	start := time.Date(2026, 6, 22, 2, 20, 16, 0, time.UTC)
-	summary := encodeWorkout(workoutSpec{start: start.Unix(), duration: 600, sport: new(92)})
-	batch, err := ParseBlobs(Catalog{}, map[string][]byte{
-		health.TypeWorkout: summary,
-		health.TypeWorkoutDetail: detailStream(
-			start.Add(time.Second),
-			start.Add(700*time.Second),
-		),
+	track := uint32(1782094816)
+	batch, err := ParseBlobs(detailCatalogAt([]int{0}, &track), map[string][]byte{
+		health.TypeWorkoutDetail: payload,
 	}, workoutWindow(start))
 	if err != nil {
-		t.Fatalf("parse blobs: %v", err)
+		t.Fatalf("parse detail: %v", err)
 	}
-	if len(batch.Observations.Workouts) != 1 || !batch.Observations.Workouts[0].HasDetail {
-		t.Fatalf("workouts = %+v, want one summary with attached detail", batch.Observations.Workouts)
+	rows := batch.Observations.WorkoutHRSamples
+	if len(rows) != 4 {
+		t.Fatalf("samples = %+v, want four unique seconds", rows)
 	}
-	result := batch.Types[health.TypeWorkoutDetail]
-	if result.Dropped != 1 || len(result.Warnings) != 1 ||
-		result.Warnings[0].String() != "unmatched_workout_detail offset=14 count=1" {
-		t.Fatalf("result = %+v, want the trailer block warned at offset 14", result)
-	}
-}
-
-func TestAmbiguousDetailBlockIsNotAttached(t *testing.T) {
-	start := time.Date(2026, 6, 22, 2, 20, 16, 0, time.UTC)
-	first := encodeWorkout(workoutSpec{start: start.Unix(), duration: 600, sport: new(92)})
-	second := encodeWorkout(workoutSpec{start: start.Add(300 * time.Second).Unix(), duration: 600, sport: new(92)})
-	batch, err := ParseBlobs(Catalog{}, map[string][]byte{
-		health.TypeWorkout:       append(first, second...),
-		health.TypeWorkoutDetail: detailStream(start.Add(400 * time.Second)),
-	}, workoutWindow(start))
-	if err != nil {
-		t.Fatalf("parse blobs: %v", err)
-	}
-	if len(batch.Observations.Workouts) != 2 {
-		t.Fatalf("workouts = %d, want both overlapping summaries", len(batch.Observations.Workouts))
-	}
-	for _, workout := range batch.Observations.Workouts {
-		if workout.HasDetail {
-			t.Fatalf("ambiguous block attached to %+v", workout)
+	byAt := make(map[int64]health.WorkoutHRSample, len(rows))
+	for _, row := range rows {
+		byAt[row.At.Unix()] = row
+		if row.TrackID != 1782094816 {
+			t.Fatalf("track id = %d, want 1782094816", row.TrackID)
 		}
 	}
-	if result := batch.Types[health.TypeWorkoutDetail]; result.Dropped != 1 {
-		t.Fatalf("result = %+v, want the ambiguous block counted", result)
+	if got := byAt[start.Add(2*time.Second).Unix()]; got.BPM != 70 || got.OutOfRange {
+		t.Fatalf("later sample for second 2 = %+v, want bpm 70 valid", got)
+	}
+	if got := byAt[start.Unix()]; got.BPM != 29 || !got.OutOfRange {
+		t.Fatalf("bpm 29 = %+v, want flagged", got)
+	}
+	if got := byAt[start.Add(time.Second).Unix()]; got.BPM != 221 || !got.OutOfRange {
+		t.Fatalf("bpm 221 = %+v, want flagged", got)
+	}
+	if got := byAt[start.Add(10*time.Second).Unix()]; got.BPM != 72 || got.OutOfRange {
+		t.Fatalf("sample after exercise end = %+v, want kept eligible", got)
+	}
+	result := batch.Types[health.TypeWorkoutDetail]
+	if result.Status != statusAccepted || result.Rows != 2 || result.Flagged != 2 || result.Dropped != 0 ||
+		result.ProcessedThrough == nil || !result.ProcessedThrough.Equal(start.Add(10*time.Second)) {
+		t.Fatalf("result = %+v", result)
+	}
+	if len(batch.WorkoutDetailPages) != 1 || batch.WorkoutDetailPages[0].TrackID == nil ||
+		*batch.WorkoutDetailPages[0].TrackID != 1782094816 || batch.WorkoutDetailPages[0].Samples != 5 {
+		t.Fatalf("pages = %+v", batch.WorkoutDetailPages)
+	}
+}
+
+func TestWorkoutDetailPageResetsBase(t *testing.T) {
+	start := time.Date(2026, 6, 22, 2, 20, 16, 0, time.UTC)
+	page1 := append(detailBaseNode(start.UnixMilli()), detailHRNode(0, 60)...)
+	page2 := append(detailHRNode(0, 61), detailBaseNode(start.Add(time.Minute).UnixMilli())...)
+	page2 = append(page2, detailHRNode(500, 62)...)
+	raw := append(page1, page2...)
+	first, second := uint32(11), uint32(22)
+	batch, err := ParseBlobs(detailCatalogAt([]int{0, len(page1)}, &first, &second), map[string][]byte{
+		health.TypeWorkoutDetail: raw,
+	}, workoutWindow(start))
+	if err != nil {
+		t.Fatalf("parse detail: %v", err)
+	}
+	rows := batch.Observations.WorkoutHRSamples
+	if len(rows) != 2 {
+		t.Fatalf("samples = %+v, want one from each page", rows)
+	}
+	if rows[0].TrackID != 11 || !rows[0].At.Equal(start) || rows[0].BPM != 60 ||
+		rows[1].TrackID != 22 || !rows[1].At.Equal(start.Add(time.Minute)) || rows[1].BPM != 62 {
+		t.Fatalf("samples = %+v", rows)
+	}
+	result := batch.Types[health.TypeWorkoutDetail]
+	if result.Rows != 2 || result.Dropped != 1 || len(result.Warnings) != 0 {
+		t.Fatalf("result = %+v, want the pre-base tag-8 ignored", result)
+	}
+	if len(batch.WorkoutDetailPages) != 2 || batch.WorkoutDetailPages[1].Offset != len(page1) {
+		t.Fatalf("pages = %+v", batch.WorkoutDetailPages)
+	}
+}
+
+func TestWorkoutDetailFlagsBPMAndWindowBoundaries(t *testing.T) {
+	now := time.Date(2026, 6, 22, 2, 20, 16, 0, time.UTC)
+	window := Window{Now: now}
+	tests := []struct {
+		name       string
+		at         time.Time
+		bpm        byte
+		outOfRange bool
+	}{
+		{"low bpm", now, 30, false},
+		{"high bpm", now, 220, false},
+		{"bpm below 30", now, 29, true},
+		{"bpm above 220", now, 221, true},
+		{"earliest kept", time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC), 60, false},
+		{"before kept floor", time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC).Add(-time.Second), 60, true},
+		{"future grace edge", now.Add(120 * time.Second), 60, false},
+		{"past future grace", now.Add(121 * time.Second), 60, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			track := uint32(1)
+			payload := append(detailBaseNode(tc.at.UnixMilli()), detailHRNode(0, tc.bpm)...)
+			batch, err := ParseBlobs(detailCatalogAt([]int{0}, &track), map[string][]byte{
+				health.TypeWorkoutDetail: payload,
+			}, window)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := batch.Observations.WorkoutHRSamples
+			if len(rows) != 1 || rows[0].OutOfRange != tc.outOfRange {
+				t.Fatalf("rows = %+v, want outOfRange=%v", rows, tc.outOfRange)
+			}
+		})
+	}
+}
+
+func TestWorkoutDetailTruncatedTag8RejectsOnlyDetail(t *testing.T) {
+	start := time.Date(2026, 6, 22, 2, 20, 16, 0, time.UTC)
+	summary := encodeWorkout(workoutSpec{start: start.Unix(), duration: 600})
+	track := uint32(start.Unix())
+	base := detailBaseNode(start.UnixMilli())
+	broken := append(append([]byte{}, base...), 0x08, 0x03, 0x00, 0x01)
+	batch, err := ParseBlobs(detailCatalogAt([]int{0}, &track), map[string][]byte{
+		health.TypeWorkout:       summary,
+		health.TypeWorkoutDetail: broken,
+	}, workoutWindow(start))
+	if err != nil {
+		t.Fatalf("parse blobs: %v", err)
+	}
+	if batch.Types[health.TypeWorkoutDetail].Status != StatusRejected || len(batch.Observations.WorkoutHRSamples) != 0 ||
+		batch.Types[health.TypeWorkout].Status != statusAccepted || len(batch.Observations.Workouts) != 1 {
+		t.Fatalf("batch = %+v", batch)
+	}
+	want := fmt.Sprintf("type_rejected key=0x06 reason=invalid_framing offset=%d", len(base))
+	if warnings := batch.Types[health.TypeWorkoutDetail].Warnings; len(warnings) != 1 || warnings[0].String() != want {
+		t.Fatalf("warnings = %v, want %q", warnings, want)
 	}
 }
 

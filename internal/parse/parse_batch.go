@@ -92,6 +92,7 @@ type TypeResult struct {
 
 type ParsedBatch struct {
 	Observations        health.Observations
+	WorkoutDetailPages  []WorkoutDetailPage
 	BatteryReadings     []health.BatteryReading
 	BatteryModules      []health.BatteryModuleInfo
 	LiveActivity        []health.LiveActivitySnapshot
@@ -193,11 +194,13 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 			return parseWorkoutSummaries(raw, window, findEntry(catalog, health.TypeWorkout))
 		}, assign(&obs.Workouts)),
 		{health.TypeWorkoutDetail, func(raw []byte) error {
-			blocks, err := workoutDetailPages(raw, findEntry(catalog, health.TypeWorkoutDetail))
+			samples, pages, result, err := parseWorkoutDetail(raw, catalog, window)
 			if err != nil {
 				return err
 			}
-			out.Types[health.TypeWorkoutDetail] = attachWorkoutDetails(obs.Workouts, blocks)
+			obs.WorkoutHRSamples = samples
+			out.WorkoutDetailPages = pages
+			out.Types[health.TypeWorkoutDetail] = result
 			return nil
 		}},
 		adapt(&out, health.TypePAI, func(raw []byte) ([]health.PAIRecord, TypeResult, error) {

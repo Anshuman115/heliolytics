@@ -549,6 +549,18 @@ type WorkoutEffect struct {
 	FlagKey         string             `json:"flag_key"`
 }
 
+type WorkoutHrSample struct {
+	TrackID          int64              `json:"track_id"`
+	WorkoutStartedAt pgtype.Timestamptz `json:"workout_started_at"`
+	SampledAt        pgtype.Timestamptz `json:"sampled_at"`
+	Bpm              int16              `json:"bpm"`
+	SessionID        string             `json:"session_id"`
+	ObservedAt       pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange       bool               `json:"out_of_range"`
+	DayKey           pgtype.Date        `json:"day_key"`
+	FlagKey          string             `json:"flag_key"`
+}
+
 type WorkoutObservation struct {
 	StartedAt         pgtype.Timestamptz `json:"started_at"`
 	Kind              string             `json:"kind"`

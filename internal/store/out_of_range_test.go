@@ -73,6 +73,11 @@ func TestFlaggedSamplesAreStoredAndHiddenFromServedReads(t *testing.T) {
 					At: at, Source: health.TypeSpO2, Mode: health.SpO2ModeAuto, Pct: 60, OutOfRange: true,
 				}}, "flagged", at)
 			},
+			func() (Mutation, error) {
+				return writeTable(ctx, tx, workoutHRTable, []health.WorkoutHRSample{{
+					TrackID: 1782094816, At: at, BPM: 250, OutOfRange: true,
+				}}, "flagged", at)
+			},
 		}
 		for _, write := range writes {
 			if _, err := write(); err != nil {
@@ -94,6 +99,7 @@ func TestFlaggedSamplesAreStoredAndHiddenFromServedReads(t *testing.T) {
 		{"stress_samples", "stress", 150},
 		{"resp_samples", "br_min::int", 45},
 		{"spo2_samples", "pct", 60},
+		{"workout_hr_samples", "bpm", 250},
 	}
 	for _, row := range rows {
 		if got := scalarInt(t, st, "SELECT "+row.value+" FROM "+row.table); got != row.want {

@@ -184,7 +184,7 @@ type expectedFixture struct {
 		MaxHR         int    `json:"max_hr"`
 		MinHR         int    `json:"min_hr"`
 		HasDetail     bool   `json:"has_detail"`
-		DetailBlocks  int    `json:"detail_blocks"`
+		DetailSamples int    `json:"detail_samples"`
 		FirstDetailAt string `json:"first_detail_at"`
 		LastDetailAt  string `json:"last_detail_at"`
 	} `json:"workout"`

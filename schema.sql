@@ -430,6 +430,24 @@ CREATE TABLE workout_recovery_hr (
 );
 
 
+CREATE TABLE workout_hr_samples (
+  track_id           BIGINT NOT NULL CHECK (track_id BETWEEN 0 AND 4294967295),
+  workout_started_at TIMESTAMPTZ,
+  sampled_at         TIMESTAMPTZ NOT NULL,
+  bpm                SMALLINT NOT NULL CHECK (bpm BETWEEN 0 AND 255),
+  session_id         TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  observed_at        TIMESTAMPTZ NOT NULL,
+  out_of_range       BOOLEAN NOT NULL DEFAULT false,
+  day_key            DATE GENERATED ALWAYS AS ((sampled_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  flag_key           TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
+  PRIMARY KEY (track_id, sampled_at, flag_key),
+  CHECK (out_of_range OR bpm BETWEEN 30 AND 220)
+);
+CREATE INDEX workout_hr_samples_linked ON workout_hr_samples (workout_started_at, sampled_at)
+  WHERE workout_started_at IS NOT NULL AND NOT out_of_range;
+CREATE INDEX workout_hr_samples_track ON workout_hr_samples (track_id);
+
+
 CREATE TABLE pai_scores (
   day_key      DATE PRIMARY KEY,
   score        SMALLINT NOT NULL CHECK (score BETWEEN 0 AND 1000),
@@ -697,6 +715,13 @@ ALTER TABLE activity_minutes SET (
 );
 SELECT add_compression_policy('activity_minutes', INTERVAL '30 days');
 
+SELECT create_hypertable('workout_hr_samples', by_range('sampled_at', INTERVAL '90 days'));
+ALTER TABLE workout_hr_samples SET (
+  timescaledb.compress,
+  timescaledb.compress_orderby = 'sampled_at DESC'
+);
+SELECT add_compression_policy('workout_hr_samples', INTERVAL '30 days');
+
 SELECT create_hypertable('activity_detail_minutes', by_range('sampled_at', INTERVAL '90 days'));
 ALTER TABLE activity_detail_minutes SET (
   timescaledb.compress,
@@ -768,7 +793,7 @@ BEGIN
 
   GRANT SELECT, INSERT, UPDATE ON
     heart_rate_samples, step_samples, activity_minutes, activity_detail_minutes, temperature_samples, hrv_samples,
-    sdnn_samples, daily_resting_hr, daily_max_hr, workout_effects,
+    sdnn_samples, daily_resting_hr, daily_max_hr, workout_effects, workout_hr_samples,
     sleep_oxygen_nights, sleep_oxygen_events,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
     pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces,

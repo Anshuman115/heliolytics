@@ -12,7 +12,7 @@
       ]
     },
     { "code": "0x05", "status": "ok", "roundStart": "2026-06-22T02:20:16.000" },
-    { "code": "0x06", "status": "ok", "roundStart": "2026-06-22T02:20:16.000" },
+    { "code": "0x06", "status": "ok", "roundStart": "2026-06-22T02:20:16.000", "roundSegments": [ { "byteOffset": 0, "workoutTrackId": 1782094816 } ] },
     { "code": "0x13", "status": "ok", "roundStart": "2026-06-21T11:16:00.000" },
     { "code": "0x2E", "status": "ok", "roundStart": "2026-06-21T11:17:00.000" }
   ],

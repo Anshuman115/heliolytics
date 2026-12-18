@@ -132,8 +132,17 @@ func TestRealFixtureUploadPersistsApprovedBytesAndMetrics(t *testing.T) {
 	if rows := result.Types["0x48"].Rows; rows != 2 {
 		t.Fatalf("0x48 rows = %d, want 2", rows)
 	}
-	if rows := result.Types["0x06"].Rows; rows != 0 {
-		t.Fatalf("0x06 rows = %d, want 0", rows)
+	if rows := result.Types["0x06"].Rows; rows != 5322 {
+		t.Fatalf("0x06 rows = %d, want 5322", rows)
+	}
+	if rows := s.count(t, "workout_hr_samples"); rows != 5322 {
+		t.Fatalf("workout_hr_samples = %d, want 5322", rows)
+	}
+	if linked := s.countWhere(t, "workout_hr_samples", "workout_started_at IS NOT NULL"); linked != 5322 {
+		t.Fatalf("linked workout_hr_samples = %d, want 5322", linked)
+	}
+	if detail := s.queryText(t, "SELECT has_detail::text FROM activities WHERE kind = 'workout'"); detail != "true" {
+		t.Fatalf("workout has_detail = %s, want true", detail)
 	}
 
 	if sessions := s.count(t, "sync_sessions"); sessions != 1 {

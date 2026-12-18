@@ -128,7 +128,73 @@ func write(ctx context.Context, tx *store.Tx, meta store.SessionMeta, catalog []
 		TypeCodes:           codes,
 		Cursors:             confirmedCursors(parsedCatalog, batch.Types, payloads),
 	})
-	return batch, codes, mutation, err
+	if err != nil {
+		return parse.ParsedBatch{}, nil, store.Mutation{}, err
+	}
+	if err := markUnmatchedWorkoutDetail(ctx, tx, &batch); err != nil {
+		return parse.ParsedBatch{}, nil, store.Mutation{}, err
+	}
+	return batch, codes, mutation, nil
+}
+
+// markUnmatchedWorkoutDetail warns when a 0x06 page carries an id that no
+// canonical workout owns after this upload's reconciliation.
+func markUnmatchedWorkoutDetail(ctx context.Context, tx *store.Tx, batch *parse.ParsedBatch) error {
+	pages := batch.WorkoutDetailPages
+	if len(pages) == 0 {
+		return nil
+	}
+	ids := make([]int64, 0, len(pages))
+	seen := make(map[int64]struct{}, len(pages))
+	for _, page := range pages {
+		if page.TrackID == nil {
+			continue
+		}
+		if _, ok := seen[*page.TrackID]; ok {
+			continue
+		}
+		seen[*page.TrackID] = struct{}{}
+		ids = append(ids, *page.TrackID)
+	}
+	linked, err := tx.CanonicalWorkoutTrackIDs(ctx, ids)
+	if err != nil {
+		return err
+	}
+	unmatched, first := 0, -1
+	for _, page := range pages {
+		if page.TrackID == nil {
+			continue
+		}
+		if _, ok := linked[*page.TrackID]; ok {
+			continue
+		}
+		unmatched++
+		if first < 0 || page.Offset < first {
+			first = page.Offset
+		}
+	}
+	if unmatched == 0 {
+		return nil
+	}
+	result := batch.Types[health.TypeWorkoutDetail]
+	result.Warnings = append(result.Warnings, parse.Warning{
+		Code: parse.WarningUnmatchedWorkoutDetail, ByteOffset: first, Count: unmatched,
+	})
+	sortWarnings(result.Warnings)
+	batch.Types[health.TypeWorkoutDetail] = result
+	return nil
+}
+
+func sortWarnings(warnings []parse.Warning) {
+	slices.SortStableFunc(warnings, func(a, b parse.Warning) int {
+		if a.Code != b.Code {
+			if a.Code < b.Code {
+				return -1
+			}
+			return 1
+		}
+		return a.ByteOffset - b.ByteOffset
+	})
 }
 
 func buildResult(sessionID string, batch parse.ParsedBatch, codes []string,

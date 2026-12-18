@@ -24,6 +24,7 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `step_samples` | Steps per minute, including a measured zero |
 | `activity_minutes` | All eight `0x01` bytes, low-nibble mode, off-wrist, blank and temporal validity; wear evidence requires `NOT blank AND NOT out_of_range` |
 | `activity_detail_minutes` | `0x58` minute fields: version, distance type, floors, run, fat-burn, stand, walk, sit, steps, raw calories, distance in cm, blank and temporal validity; served floors require `NOT blank AND NOT out_of_range` |
+| `workout_hr_samples` | `0x06` per-second workout heart rate keyed by track id and second, with nullable `workout_started_at` link, raw bpm, out-of-range flag and provenance; only linked eligible rows are served |
 | `temperature_samples` | Celsius with two decimals and the on-wrist flag |
 | `hrv_samples` | RMSSD in milliseconds |
 | `sdnn_samples` | SDNN in raw 0.01 ms (`sdnn_centi_ms`, served 1 to 400 ms) with the signed quarter-hour timezone |
@@ -33,7 +34,7 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `resp_samples` | Breaths per minute |
 | `spo2_samples` | `0x25` SpO2 with auto or manual mode |
 | `sleep_sessions` | Canonical sleep winners, with the day key and the stages |
-| `activities` | Canonical workouts and auto activities, keyed by start and kind |
+| `activities` | Canonical workouts and auto activities, keyed by start and kind; `has_detail` comes from a linked non-empty `0x06` page |
 | `sleep_observations` | Every sleep candidate that a session submitted |
 | `workout_observations` | Every workout candidate that a session submitted |
 | `pai_scores` | Device PAI score with its record time and the part keys that supplied it |
@@ -84,6 +85,8 @@ Workout uploads insert their candidates into `workout_observations`, including t
 4. Delete the canonical rows that did not win, then upsert the winners.
 
 This keeps the rejected history and allows intervals that only touch at an endpoint. A newer candidate can bring back a candidate that lost before. A change to any summary field makes the candidate differ from its stored copy, so a retry conflicts and a winning change reconciles the canonical row. Auto activities are separate rows. Workout reconciliation never deletes them, and auto replacement never changes workouts.
+
+`0x06` samples insert into `workout_hr_samples` keyed by track id, second and flagged key. After candidate reconciliation, the store links rows whose track id equals a canonical workout's `track_id` and sets `has_detail` on that workout from the linked sample count. A `0x05` or `0x06` upload in either order runs the same link step. Rows whose id matches no canonical workout remain stored with `workout_started_at` null and are never served. Deleting a canonical workout clears the link on its samples.
 
 ## Canonical change reporting
 

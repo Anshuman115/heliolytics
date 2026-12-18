@@ -75,7 +75,7 @@ var applicationTables = []string{
 	"sleep_oxygen_nights", "sleep_oxygen_events",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
-	"pai_scores", "pai_records", "workout_recovery_hr", "daily_metrics", "daily_energy", "coverage", "transfer_cursors", "profile", "auth_nonces",
+	"pai_scores", "pai_records", "workout_recovery_hr", "workout_hr_samples", "daily_metrics", "daily_energy", "coverage", "transfer_cursors", "profile", "auth_nonces",
 	"goals", "sleep_edits", "sleep_plan",
 	"phone_workouts", "phone_workout_samples", "workout_plans",
 	"battery_readings", "battery_module_info", "live_activity_snapshots",
@@ -143,7 +143,7 @@ func TestFreshSchemaTimescaleShape(t *testing.T) {
 		t.Fatalf("rows: %v", err)
 	}
 	want := []string{"heart_rate_samples", "step_samples", "activity_minutes", "activity_detail_minutes", "temperature_samples",
-		"hrv_samples", "sdnn_samples", "stress_samples", "resp_samples", "spo2_samples"}
+		"hrv_samples", "sdnn_samples", "stress_samples", "resp_samples", "spo2_samples", "workout_hr_samples"}
 	if len(found) != len(want) {
 		t.Fatalf("hypertables = %v, want %v", found, want)
 	}

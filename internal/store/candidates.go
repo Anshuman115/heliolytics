@@ -472,6 +472,9 @@ var workoutTable = candidateTable[health.ActivityRow]{
 		return out, nil
 	},
 	deleteIn: func(ctx context.Context, q *db.Queries, keys []pgtype.Timestamptz) error {
+		if err := q.UnlinkWorkoutHRSamplesAt(ctx, keys); err != nil {
+			return err
+		}
 		return q.DeleteWorkoutSessionsIn(ctx, keys)
 	},
 	upsert: func(ctx context.Context, q *db.Queries, w candidate[health.ActivityRow]) error {
