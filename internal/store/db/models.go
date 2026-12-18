@@ -552,6 +552,17 @@ type WorkoutObservation struct {
 	DayKey            pgtype.Date        `json:"day_key"`
 }
 
+type WorkoutPlan struct {
+	ID           string             `json:"id"`
+	Name         string             `json:"name"`
+	Reps         int32              `json:"reps"`
+	RepDistanceM pgtype.Int4        `json:"rep_distance_m"`
+	RepSec       pgtype.Int4        `json:"rep_sec"`
+	RestSec      int32              `json:"rest_sec"`
+	SportID      string             `json:"sport_id"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type WorkoutRecoveryHr struct {
 	TrackID    pgtype.Timestamptz `json:"track_id"`
 	Count      int32              `json:"count"`

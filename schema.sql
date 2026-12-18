@@ -544,6 +544,18 @@ CREATE TABLE sleep_plan (
   updated_at         TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 
+CREATE TABLE workout_plans (
+  id             TEXT PRIMARY KEY CHECK (id ~ '^wp_[0-9a-f]{16}$'),
+  name           TEXT NOT NULL CHECK (btrim(name) <> ''),
+  reps           INT NOT NULL CHECK (reps > 0),
+  rep_distance_m INT,
+  rep_sec        INT,
+  rest_sec       INT NOT NULL CHECK (rest_sec >= 0),
+  sport_id       TEXT NOT NULL,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  CHECK ((rep_distance_m IS NULL) <> (rep_sec IS NULL))
+);
+
 CREATE TABLE notes (
   day_key DATE NOT NULL,
   slot    TEXT NOT NULL,
@@ -736,7 +748,7 @@ BEGIN
     sleep_oxygen_nights, sleep_oxygen_events,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
     pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces,
-    goals, check_ins, notes, sleep_edits, sleep_plan, daily_energy,
+    goals, check_ins, notes, sleep_edits, sleep_plan, workout_plans, daily_energy,
     phone_workouts
     TO heliolytics_app;
 

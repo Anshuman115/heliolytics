@@ -38,6 +38,8 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `PUT /api/check-ins/{date}` | `phone` only | none | 204 with an empty body |
 | `PUT /api/workouts/{clientId}` | `phone` only | none | 200 with the stored `workout-session` |
 | `GET /api/notes` | signed | none | One IST day's note lines by slot |
+| `GET /api/workout-plans` | signed | none | `plans`: saved interval plans, newest first |
+| `POST /api/workout-plans` | `phone` only | none | 200 with the stored plan and its server `id` |
 | `GET /api/sleep-plan` | signed | none | The sleep plan computed from goals, profile and stored wake times |
 | `PUT /api/sleep-plan` | `phone` only | none | 200 with the stored `sleep-plan` |
 | `GET /api/morning-summary` | signed | none | One night ending on `date` against its plan |
@@ -170,6 +172,12 @@ A `PUT /api/profile` that changes `birthDate`, `sex`, `heightCm`, `weightKg` or 
 `PUT /api/check-ins/{date}` accepts `{"score":N}` where `N` is a JSON integer from 1 to 5. Any other score, wrong type, missing or extra key gets 400 `invalid_body`. A malformed or missing date gets 400 `invalid_date`. Success returns 204. The server sets `answeredAt` on the first save and when the score changes; repeating the same score keeps the stored `answeredAt`. A rejected write changes nothing.
 
 `GET /api/notes?date=YYYY-MM-DD` serves one IST day, today when `date` is absent, and validates `date` like check-ins. It returns `dayKey` and `notes`, an object keyed by slot with the text line. A day without notes returns `notes` as `{}`. There is no write route; rows come from import and are copied by rebuild.
+
+## Workout plans
+
+`GET /api/workout-plans` returns `plans`, an array of saved interval plans newest first, ordered by creation time descending then `id`. An empty list is `[]`. Each plan carries `id`, `name`, `reps`, `repDistanceM`, `repSec`, `restSec` and `sportId`; `repDistanceM` and `repSec` are null for the unused side.
+
+`POST /api/workout-plans` accepts one strict JSON object with `id`, `name`, `reps`, `repDistanceM`, `repSec`, `restSec` and `sportId`. The app sends an empty `id`; the server ignores any submitted value and stores a new `id` of `wp_` followed by 16 lowercase hex characters. Valid plans have a non-empty `name`, `reps` above 0, `restSec` at least 0 and exactly one of `repDistanceM` and `repSec`. Any other value gets 400 `invalid_workout_plan` with a message naming the field, and stores nothing. A plan equal to a stored plan on `name`, `reps`, `repDistanceM`, `repSec`, `restSec` and `sportId` returns the stored plan and stores nothing. At most 10 distinct plans are stored; the next distinct create gets 422 `workout_plan_limit`. Success returns 200 with the stored plan. There is no update or delete route; saved workouts keep their own plan copy.
 
 ## Sleep plan and morning summary
 

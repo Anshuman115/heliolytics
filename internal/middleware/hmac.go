@@ -224,6 +224,9 @@ func requestContentType(r *http.Request) (string, *Error) {
 		if value == "" && r.ContentLength == 0 && len(r.TransferEncoding) == 0 {
 			return "", nil
 		}
+		if value == "application/json" {
+			return value, nil
+		}
 		mediaType, params, err := mime.ParseMediaType(value)
 		if err != nil || mediaType != "multipart/form-data" {
 			return "", Fail(http.StatusBadRequest, CodeInvalidBody)
