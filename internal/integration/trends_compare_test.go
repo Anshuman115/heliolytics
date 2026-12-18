@@ -220,6 +220,10 @@ func TestYearTrendRouteContract(t *testing.T) {
 			{"hrv", "range=decade", "invalid_range"},
 			{"hrv", "", "invalid_range"},
 			{"hrv", "range=year&range=year", "invalid_range"},
+			{"hrv", "range=year&to=" + today.AddDate(0, 0, 1).Format(health.DateLayout), "invalid_date"},
+			{"hrv", "range=year&to=", "invalid_date"},
+			{"hrv", "range=year&to=2026-13-01", "invalid_date"},
+			{"hrv", "range=year&to=2026-12-01&to=2026-12-01", "invalid_date"},
 		} {
 			recorder := s.get(t, webKid, "/api/metrics/"+path.metric+"/trend", path.query)
 			if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != path.code {
@@ -241,6 +245,67 @@ func TestYearTrendRouteContract(t *testing.T) {
 			t.Fatalf("unsigned status = %d", unsigned.Code)
 		}
 	})
+}
+
+func TestYearTrendPastEndClipsAndPagesWithoutGap(t *testing.T) {
+	s := newStack(t)
+	today := health.DayOf(time.Now())
+	day := func(d time.Time) string { return d.Format(health.DateLayout) }
+	wednesday := mondayOf(today).AddDate(0, 0, -70+2)
+	thursday := wednesday.AddDate(0, 0, 1)
+	from := mondayOf(wednesday).AddDate(0, 0, -51*7)
+	sunday := from.AddDate(0, 0, -1)
+	seedTrendDay(t, s, day(wednesday), new(float64(50)), nil, new(float64(80)))
+	seedTrendDay(t, s, day(thursday), new(float64(90)), nil, new(float64(20)))
+	seedTrendDay(t, s, day(from), new(float64(40)), nil, new(float64(50)))
+	seedTrendDay(t, s, day(sunday), new(float64(70)), nil, new(float64(50)))
+
+	raw, status, page := getYearTrend(t, s, "hrv", "range=year&to="+day(wednesday))
+	if status != http.StatusOK {
+		t.Fatalf("status %d: %s", status, string(*raw))
+	}
+	if page.To != day(wednesday) || page.From != day(from) || page.Label == nil ||
+		*page.Label != "12 months to "+day(wednesday) || len(page.Points) != 52 {
+		t.Fatalf("page header = %+v points %d", page, len(page.Points))
+	}
+	newest := page.Points[0]
+	if newest.WeekStart != day(mondayOf(wednesday)) || newest.Avg == nil || *newest.Avg != 50 || newest.DaysWithData != 1 {
+		t.Fatalf("newest week = %+v, want only %s (avg 50, 1 day)", newest, day(wednesday))
+	}
+	oldest := page.Points[51]
+	if oldest.WeekStart != day(from) || oldest.Avg == nil || *oldest.Avg != 40 {
+		t.Fatalf("oldest week = %+v, want %s avg 40", oldest, day(from))
+	}
+	if page.Counts.Good != 1 || page.Counts.Fair != 1 || page.Counts.Low != 0 {
+		t.Fatalf("counts = %+v, want good 1 fair 1 low 0 (Thursday excluded)", page.Counts)
+	}
+
+	raw, status, previous := getYearTrend(t, s, "hrv", "range=year&to="+day(from.AddDate(0, 0, -1)))
+	if status != http.StatusOK {
+		t.Fatalf("previous status %d: %s", status, string(*raw))
+	}
+	if previous.To != day(sunday) || previous.From != day(from.AddDate(0, 0, -52*7)) ||
+		len(previous.Points) != 52 || previous.Label == nil || *previous.Label != "12 months to "+day(sunday) {
+		t.Fatalf("previous header = %+v points %d", previous, len(previous.Points))
+	}
+	if previous.Points[0].WeekStart != day(from.AddDate(0, 0, -7)) {
+		t.Fatalf("previous newest week = %s, want the week before %s", previous.Points[0].WeekStart, day(from))
+	}
+	if p := previous.Points[0]; p.Avg == nil || *p.Avg != 70 || p.DaysWithData != 1 {
+		t.Fatalf("previous newest week = %+v, want %s only", p, day(sunday))
+	}
+	if previous.Counts.Fair != 1 || previous.Counts.Good != 0 || previous.Counts.Low != 0 {
+		t.Fatalf("previous counts = %+v, want fair 1", previous.Counts)
+	}
+
+	raw, status, current := getYearTrend(t, s, "hrv", "range=year&to="+day(today))
+	if status != http.StatusOK {
+		t.Fatalf("explicit today status %d: %s", status, string(*raw))
+	}
+	_, _, absent := getYearTrend(t, s, "hrv", "range=year")
+	if current.Label == nil || *current.Label != "Last 12 months" || current.From != absent.From || current.To != absent.To {
+		t.Fatalf("explicit today = %+v, want the default page %+v", current, absent)
+	}
 }
 
 func TestYearTrendSparseWeeks(t *testing.T) {

@@ -1,10 +1,12 @@
 package api
 
 import (
+	"net/url"
 	"testing"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
+	"github.com/Anshuman115/heliolytics/internal/middleware"
 )
 
 func TestYearTrendSparseWeeksAndLeapDay(t *testing.T) {
@@ -101,6 +103,53 @@ func TestCompareDayState(t *testing.T) {
 				t.Fatalf("state = %v, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestYearTrendEnd(t *testing.T) {
+	today := health.Day(2026, 12, 18)
+	tests := []struct {
+		name  string
+		query string
+		want  string
+		fails bool
+	}{
+		{"absent is today", "range=year", "2026-12-18", false},
+		{"today", "to=2026-12-18", "2026-12-18", false},
+		{"past day", "to=2025-02-28", "2025-02-28", false},
+		{"future day", "to=2026-12-19", "", true},
+		{"empty", "to=", "", true},
+		{"malformed", "to=2026-13-01", "", true},
+		{"not a date", "to=yesterday", "", true},
+		{"repeated", "to=2026-12-01&to=2026-12-01", "", true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			query, err := url.ParseQuery(tc.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, failure := yearTrendEnd(query, today)
+			if tc.fails {
+				if failure == nil || failure.Code != middleware.CodeInvalidDate {
+					t.Fatalf("yearTrendEnd(%q) = %s, %v, want invalid_date", tc.query, formatDay(got), failure)
+				}
+				return
+			}
+			if failure != nil || formatDay(got) != tc.want {
+				t.Fatalf("yearTrendEnd(%q) = %s, %v, want %s", tc.query, formatDay(got), failure, tc.want)
+			}
+		})
+	}
+}
+
+func TestYearTrendLabel(t *testing.T) {
+	today := health.Day(2026, 12, 18)
+	if got := yearTrendLabel(today, today); got != "Last 12 months" {
+		t.Fatalf("current label = %q", got)
+	}
+	if got := yearTrendLabel(health.Day(2025, 12, 21), today); got != "12 months to 2025-12-21" {
+		t.Fatalf("past label = %q", got)
 	}
 }
 

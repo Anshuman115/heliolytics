@@ -85,8 +85,13 @@ func (h *metricsHandler) yearTrend(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, invalidRange())
 		return
 	}
-	from, to := yearTrendBounds(h.now())
-	today := to
+	today := health.DayOf(h.now())
+	end, failure := yearTrendEnd(query, today)
+	if failure != nil {
+		middleware.WriteError(w, failure)
+		return
+	}
+	from, to := yearTrendBounds(end)
 	byDay, nightly, err := h.loadMetricDays(r.Context(), from, to, today, metricID)
 	if err != nil {
 		writeStoreFailure(w, "metrics-year-trend", err, "")
@@ -101,7 +106,7 @@ func (h *metricsHandler) yearTrend(w http.ResponseWriter, r *http.Request) {
 		Range:    "year",
 		From:     formatDay(from),
 		To:       formatDay(to),
-		Label:    "Last 12 months",
+		Label:    yearTrendLabel(to, today),
 		Points:   points,
 		Counts:   counts,
 	})
@@ -196,10 +201,37 @@ func compareRange(query url.Values) (string, int, *middleware.Error) {
 	return values[0], days, nil
 }
 
-func yearTrendBounds(today time.Time) (time.Time, time.Time) {
-	to := health.DayOf(today)
+func yearTrendBounds(end time.Time) (time.Time, time.Time) {
+	to := health.DayOf(end)
 	from := mondayWeekStart(to).AddDate(0, 0, -(yearTrendWeeks-1)*7)
 	return from, to
+}
+
+// yearTrendEnd reads the optional `to` day: today when absent, and a day after
+// today is rejected.
+func yearTrendEnd(query url.Values, today time.Time) (time.Time, *middleware.Error) {
+	value, present, failure := singleParam(query, "to")
+	if failure != nil {
+		return time.Time{}, failure
+	}
+	if !present {
+		return today, nil
+	}
+	end, failure := parseDay(value)
+	if failure != nil {
+		return time.Time{}, failure
+	}
+	if end.After(today) {
+		return time.Time{}, invalidDate()
+	}
+	return end, nil
+}
+
+func yearTrendLabel(to, today time.Time) string {
+	if to.Equal(today) {
+		return "Last 12 months"
+	}
+	return "12 months to " + formatDay(to)
 }
 
 func (h *metricsHandler) loadMetricDays(ctx context.Context, from, to, today time.Time, ids ...string) (map[string]store.DayMetric, map[string]*int, error) {
