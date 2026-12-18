@@ -65,3 +65,11 @@ WHERE day_key BETWEEN sqlc.arg(from_day)::date AND sqlc.arg(to_day)::date
   AND NOT out_of_range
 GROUP BY day_key
 ORDER BY day_key ASC;
+
+-- name: ListDistanceMinutesRange :many
+SELECT sampled_at, distance_cm
+FROM activity_detail_minutes
+WHERE day_key BETWEEN sqlc.arg(from_day)::date AND sqlc.arg(to_day)::date
+  AND NOT blank
+  AND NOT out_of_range
+ORDER BY sampled_at ASC;

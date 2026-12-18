@@ -95,3 +95,20 @@ WHERE w.state = 'finished'
   AND s.ts < sqlc.arg(to_at)::timestamptz
   AND s.hr IS NOT NULL
 ORDER BY s.ts ASC, w.client_id ASC;
+
+-- name: ListFinishedPhoneWorkoutsDistanceRange :many
+SELECT client_id, id, started_at, ended_at, pauses
+FROM phone_workouts
+WHERE state = 'finished'
+  AND started_at < sqlc.arg(to_at)::timestamptz
+  AND ended_at > sqlc.arg(from_at)::timestamptz
+ORDER BY started_at ASC, id ASC;
+
+-- name: ListPhoneWorkoutDistanceSamplesRange :many
+SELECT s.client_id, s.seq, s.ts, s.distance_m
+FROM phone_workout_samples s
+JOIN phone_workouts w ON w.client_id = s.client_id
+WHERE w.state = 'finished'
+  AND w.started_at < sqlc.arg(to_at)::timestamptz
+  AND w.ended_at > sqlc.arg(from_at)::timestamptz
+ORDER BY s.client_id ASC, s.seq ASC;

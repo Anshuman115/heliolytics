@@ -161,6 +161,54 @@ func (q *Queries) ListFinishedPhoneHRSamplesRange(ctx context.Context, arg ListF
 	return items, nil
 }
 
+const listFinishedPhoneWorkoutsDistanceRange = `-- name: ListFinishedPhoneWorkoutsDistanceRange :many
+SELECT client_id, id, started_at, ended_at, pauses
+FROM phone_workouts
+WHERE state = 'finished'
+  AND started_at < $1::timestamptz
+  AND ended_at > $2::timestamptz
+ORDER BY started_at ASC, id ASC
+`
+
+type ListFinishedPhoneWorkoutsDistanceRangeParams struct {
+	ToAt   pgtype.Timestamptz `json:"to_at"`
+	FromAt pgtype.Timestamptz `json:"from_at"`
+}
+
+type ListFinishedPhoneWorkoutsDistanceRangeRow struct {
+	ClientID  string             `json:"client_id"`
+	ID        string             `json:"id"`
+	StartedAt pgtype.Timestamptz `json:"started_at"`
+	EndedAt   pgtype.Timestamptz `json:"ended_at"`
+	Pauses    []byte             `json:"pauses"`
+}
+
+func (q *Queries) ListFinishedPhoneWorkoutsDistanceRange(ctx context.Context, arg ListFinishedPhoneWorkoutsDistanceRangeParams) ([]ListFinishedPhoneWorkoutsDistanceRangeRow, error) {
+	rows, err := q.db.Query(ctx, listFinishedPhoneWorkoutsDistanceRange, arg.ToAt, arg.FromAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFinishedPhoneWorkoutsDistanceRangeRow{}
+	for rows.Next() {
+		var i ListFinishedPhoneWorkoutsDistanceRangeRow
+		if err := rows.Scan(
+			&i.ClientID,
+			&i.ID,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.Pauses,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFinishedPhoneWorkoutsEnergyRange = `-- name: ListFinishedPhoneWorkoutsEnergyRange :many
 SELECT client_id, started_at, ended_at
 FROM phone_workouts
@@ -191,6 +239,53 @@ func (q *Queries) ListFinishedPhoneWorkoutsEnergyRange(ctx context.Context, arg 
 	for rows.Next() {
 		var i ListFinishedPhoneWorkoutsEnergyRangeRow
 		if err := rows.Scan(&i.ClientID, &i.StartedAt, &i.EndedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPhoneWorkoutDistanceSamplesRange = `-- name: ListPhoneWorkoutDistanceSamplesRange :many
+SELECT s.client_id, s.seq, s.ts, s.distance_m
+FROM phone_workout_samples s
+JOIN phone_workouts w ON w.client_id = s.client_id
+WHERE w.state = 'finished'
+  AND w.started_at < $1::timestamptz
+  AND w.ended_at > $2::timestamptz
+ORDER BY s.client_id ASC, s.seq ASC
+`
+
+type ListPhoneWorkoutDistanceSamplesRangeParams struct {
+	ToAt   pgtype.Timestamptz `json:"to_at"`
+	FromAt pgtype.Timestamptz `json:"from_at"`
+}
+
+type ListPhoneWorkoutDistanceSamplesRangeRow struct {
+	ClientID  string             `json:"client_id"`
+	Seq       int32              `json:"seq"`
+	Ts        pgtype.Timestamptz `json:"ts"`
+	DistanceM pgtype.Int4        `json:"distance_m"`
+}
+
+func (q *Queries) ListPhoneWorkoutDistanceSamplesRange(ctx context.Context, arg ListPhoneWorkoutDistanceSamplesRangeParams) ([]ListPhoneWorkoutDistanceSamplesRangeRow, error) {
+	rows, err := q.db.Query(ctx, listPhoneWorkoutDistanceSamplesRange, arg.ToAt, arg.FromAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPhoneWorkoutDistanceSamplesRangeRow{}
+	for rows.Next() {
+		var i ListPhoneWorkoutDistanceSamplesRangeRow
+		if err := rows.Scan(
+			&i.ClientID,
+			&i.Seq,
+			&i.Ts,
+			&i.DistanceM,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

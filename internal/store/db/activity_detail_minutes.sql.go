@@ -85,6 +85,45 @@ func (q *Queries) ListActivityDetailTotals(ctx context.Context, arg ListActivity
 	return items, nil
 }
 
+const listDistanceMinutesRange = `-- name: ListDistanceMinutesRange :many
+SELECT sampled_at, distance_cm
+FROM activity_detail_minutes
+WHERE day_key BETWEEN $1::date AND $2::date
+  AND NOT blank
+  AND NOT out_of_range
+ORDER BY sampled_at ASC
+`
+
+type ListDistanceMinutesRangeParams struct {
+	FromDay pgtype.Date `json:"from_day"`
+	ToDay   pgtype.Date `json:"to_day"`
+}
+
+type ListDistanceMinutesRangeRow struct {
+	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
+	DistanceCm int32              `json:"distance_cm"`
+}
+
+func (q *Queries) ListDistanceMinutesRange(ctx context.Context, arg ListDistanceMinutesRangeParams) ([]ListDistanceMinutesRangeRow, error) {
+	rows, err := q.db.Query(ctx, listDistanceMinutesRange, arg.FromDay, arg.ToDay)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDistanceMinutesRangeRow{}
+	for rows.Next() {
+		var i ListDistanceMinutesRangeRow
+		if err := rows.Scan(&i.SampledAt, &i.DistanceCm); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPostureMinutesByDay = `-- name: ListPostureMinutesByDay :many
 SELECT sampled_at, run, walk, stand, sit
 FROM activity_detail_minutes

@@ -32,6 +32,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/goals` | signed | none | Saved targets, `limits` and `suggested` |
 | `PUT /api/goals` | `phone` only | none | 204 with an empty body |
 | `GET /api/steps` | signed | none | One IST day of hourly steps, goal progress and thirty daily totals |
+| `GET /api/distance` | signed | none | One IST day of strap and phone route distance and thirty daily totals |
 | `GET /api/your-normal` | signed | none | Overnight signals against their usual band over the last 30 nights |
 | `GET /api/breathing` | signed | none | One IST night's breathing disturbances, personal band and seven-night series |
 | `GET /api/check-ins` | signed | none | One IST day's check-in answer |
@@ -207,6 +208,19 @@ A `PUT /api/profile` that changes `birthDate`, `sex`, `heightCm`, `weightKg` or 
 
 A zero-step minute is a recorded observation: it sets `asOfAt` and makes the day appear in `totals30`, but it adds nothing to goal progress. Late data moves `asOfAt` only when it is newer.
 
+## Distance
+
+`GET /api/distance?date=YYYY-MM-DD` serves one IST day, today when `date` is absent. A repeated or malformed `date` gets 400 `invalid_date`. Every key is present: `dayKey`, `totalM`, `hourly`, `routeIds` and `totals30`.
+
+A finished phone workout covers a minute when the minute overlaps its `[startedAt, endedAt)`. A covered minute never counts its `0x58` distance; its strap contribution is zero even when the workout has no GPS samples. Every other served `0x58` minute contributes `distance_cm / 100` to `strapM`. Blank and flagged minutes are never served.
+
+For each pair of consecutive samples of one finished workout that both carry `distanceM`, a positive delta is spread over the interval between the samples, clipped to the workout, in proportion to each minute's elapsed overlap after removing paused stretches. A pause without `endedAt` runs to the workout end, and metres that fall inside a paused stretch are dropped. Each minute covered by the workout counts its route metres in `routeM`, never in both fields.
+
+- `hourly` lists only the IST hours 0–23 with at least one served `0x58` minute or positive route metres, oldest first, as `{hour, routeM, strapM}`, each rounded to two decimals. An hour with no such source is omitted; `[]` without one.
+- `totalM` is the unrounded sum of the day's route and strap metres, rounded to two decimals, and null when the day has no route metres and no served `0x58` minute. A recorded zero stays 0.
+- `routeIds` lists the ids of finished phone workouts contributing route metres to the day, sorted; `[]` without one.
+- `totals30` lists all thirty IST days ending on `date`, oldest first, as `{dayKey, m, classification}`. `m` is computed the same way and rounded to two decimals, null when the day has neither source. `classification` takes the non-null `m` values, computes the 25th and 75th percentile band with at least 14 values, and reads `short` below the low edge, `long` above the high edge and `usual` otherwise; it is null when the band is absent or `m` is null.
+
 ## Floors
 
 `GET /api/floors?date=YYYY-MM-DD` serves one IST day, today when `date` is absent. A repeated or malformed `date` gets 400 `invalid_date`. Every key is present:
@@ -333,6 +347,7 @@ Then the handler runs.
 - `internal/api/metrics_common.go`: range rules, the JSON writer and store error mapping.
 - `internal/api/metrics_coverage.go`: the coverage shape.
 - `internal/api/steps.go` and `internal/steps/steps.go`: the steps day, its buckets and its pure derivation.
+- `internal/api/distance.go`, `internal/distance/distance.go` and `internal/store/distance.go`: the distance day, route allocation and its pure derivation.
 - `internal/api/ingest.go` and `internal/api/profile.go`: the write bodies.
 - `internal/api/workouts.go` and `internal/store/phone_workouts.go`: phone workout snapshots and replies.
 - `internal/store/metrics_list.go`: stored rows to models, including activity ids and phone workouts.
