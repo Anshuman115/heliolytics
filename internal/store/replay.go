@@ -38,6 +38,7 @@ var schemaRelations = []string{
 	"canonical_day_keys", "heart_rate_minute_mean",
 	"goals", "check_ins", "notes", "sleep_edits", "sleep_plan",
 	"phone_workouts", "phone_workout_samples", "workout_plans",
+	"manual_workouts", "activity_edits",
 	"strap_auth_info", "strap_connection_size",
 	"battery_readings", "battery_module_info", "live_activity_snapshots",
 }

@@ -19,7 +19,14 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/sleep/deleted` | signed | none | `{count, items}` of soft deleted sessions |
 | `GET /api/sleep/{date}/score` | signed | none | One sleep day's score, band, factor ratings and thresholds |
 | `GET /api/nights/{date}/vitals` | signed | none | One sleep day's night heart rate, HRV and breathing series |
-| `GET /api/activities` | signed | 366 days | `activities`: strap workouts, auto activities and finished phone workouts |
+| `GET /api/activities` | signed | 366 days | `activities`: strap workouts, auto activities, finished phone workouts and manual workouts |
+| `POST /api/activities` | `phone` only | none | 200 with the new manual workout row |
+| `PATCH /api/activities/{id}` | `phone` only | none | 204 with an empty body |
+| `DELETE /api/activities/{id}` | `phone` only | none | 204 with an empty body |
+| `POST /api/activities/{id}/restore` | `phone` only | none | 204 with an empty body |
+| `POST /api/activities/{id}/keep` | `phone` only | none | 204 with an empty body |
+| `GET /api/workout-suggestions` | signed | none | `suggestions`: unkept auto activities from the last seven IST days, newest first |
+| `POST /api/workout-suggestions/{id}/dismiss` | `phone` only | none | 204 with an empty body |
 | `GET /api/activities/{id}` | signed | none | One activity's detail: summary row plus zones, splits, sets, rounds, load and comparison |
 | `GET /api/recovery-time` | signed | none | One IST day's recovery time from the newest associated workout |
 | `GET /api/week-summary` | signed | none | Seven days from a Monday `weekStart`, last week's totals and the busiest day |
@@ -108,11 +115,17 @@ The served session is the strap row with its edit applied. `GET /api/sleep/{id}`
 
 ## Activities
 
-`GET /api/activities` returns `activities`, oldest first by `startedAt`, then `kind` (`auto` before `workout`) and `id`. Every row has `id`: a phone workout uses its server id; a strap or auto row derives it from `kind` and `started_at`, for example `w1782066600` for a workout or `u1782066600` for an auto activity. The id is stable across rebuilds.
+`GET /api/activities` returns `activities`, oldest first by `startedAt`, then `kind` (`auto` before `workout`) and `id`. Every row has `id`: a phone workout uses its server id (`act_` plus 16 lowercase hex characters), a manual workout uses its server id (`man_` plus 16 lowercase hex characters), and a strap or auto row derives it from `kind` and `started_at`, for example `w1782066600` for a workout or `u1782066600` for an auto activity. The id is stable across rebuilds and is never derived from trimmed bounds.
 
-A finished phone workout appears once as kind `workout` with `sportId` from the phone, `distanceM` when set and `sets` counting its `set` events (0 when none). Unfinished phone workouts are not listed. Other activity rows keep `sportType`, `sportName`, `hasDetail` and the stored metrics; phone rows carry `steps` from the snapshot and have `sportType` 0, empty `sportName`, null calories and heart rates, and `hasDetail` false. Every row has `auto`, true for kind `auto` and false otherwise.
+A finished phone workout appears once as kind `workout` with `sportId` from the phone, `distanceM` when set and `sets` counting its `set` events (0 when none). Unfinished phone workouts are not listed. A manual workout appears the same way: kind `workout`, `sportType` 0, empty `sportName`, `sportId` set, null calories and heart rates, no `steps`, `distanceM` or `sets`, and `hasDetail` false. Other activity rows keep `sportType`, `sportName`, `hasDetail` and the stored metrics; phone rows carry `steps` from the snapshot and have `sportType` 0, empty `sportName`, null calories and heart rates, and `hasDetail` false. Every row has `auto`, true for kind `auto` and false otherwise.
 
 The optional query parameters `sport` and `sportType` filter the list. `sport` is an app sport id and matches phone or manual rows by `sportId`; `sportType` is an integer and matches strap rows by `sportType`. With both, a row matching either is listed. A repeated or empty `sport`, or a `sportType` that is not an integer or repeats, gets 400 `invalid_parameter` and lists nothing. The server keeps no copy of the app sport catalog.
+
+`POST /api/activities` accepts one strict JSON object with `dayKey`, `start`, `end` and `sportId`. `start` and `end` are RFC 3339 instants with `start` before `end`, `end` not in the future, and `dayKey` equal to the IST day of `start`. Any other value gets 400 `invalid_body` with a message and stores nothing. Success returns 200 with the new manual workout row.
+
+The activity overlay is user-owned and keyed by the served activity id; strap and phone source rows never change and rebuild copies the overlay. `PATCH /api/activities/{id}` accepts a strict JSON object with only `start` and `end` as RFC 3339 instants. Missing, extra or malformed fields get 400 `invalid_body`. `start` must be before `end` and both must lie inside the original bounds; otherwise 400 `invalid_range` and nothing changes. Writing the original bounds clears the trim. `DELETE /api/activities/{id}` soft deletes an activity and `POST /api/activities/{id}/restore` clears the delete; both are idempotent 204 writes. `POST /api/activities/{id}/keep` marks an `auto` activity as kept so it is served as kind `workout`; it is idempotent 204, and a non-auto row gets 409 `activity_not_auto`. PATCH and keep on a deleted activity answer 404. Unknown ids answer 404 on every write.
+
+Every overlay write except dismiss reruns the rollup for every IST day touched by the activity's old and new bounds in the same transaction. A trimmed row serves its trimmed `startedAt`, `endedAt` and `durationSec`; a deleted row is omitted; a kept auto row serves kind `workout`. Phone workouts and manual workouts are served on their own IST day, so a trimmed row moves to the IST day of its trimmed start.
 
 `GET /api/activities/{id}` accepts exactly the ids `/api/activities` serves: the phone server id or a `w`/`u` strap or auto id. Any other id and any missing row gets 404 `not_found`. Summary fields match the list row; `source` is `recorded` for a workout and `auto` for an auto activity, and `caloriesEstimated` is true for a phone workout and false otherwise.
 
@@ -123,6 +136,12 @@ The optional query parameters `sport` and `sportType` filter the list. `sport` i
 `weekSessions` counts workouts of the same sport in the Monday to Sunday IST week of this workout, including this one; phone rows match `sportId`, strap and auto rows match `sportType`. `compareToLast` is the latest earlier workout of the same sport: `id`, `dayKey`, `distanceM`, `paceDeltaSec` (this pace minus that pace in s/km, null when either lacks distance), `avgHrDelta` (null when either lacks average HR), `liftedKgDelta` (difference of sum of kg times reps over set events, null when either has none) and null `label`.
 
 `sets` comes from phone `events` of type `set` as `{n, reps, kg, at, exercise, done, restSec}`, with `exercise` from `plan.exercise`, `done` and `restSec` null, and the whole array null for strap and auto rows or when there is no set event. `rounds` maps phone `peakHrByRound` to `{round, bpm, restDropBpm}` with null `restDropBpm`, null when empty. `splits` exists only for phone workouts with distance samples: for each whole kilometre reached, `sec` is active time from the previous mark to the first distance sample at or past the mark, and `zone` is the zone of the mean HR of distance-bearing samples inside the split, null without HR. `vo2Max`, `elevationGainM`, `intensityLabel`, `loadLabel`, `trainingEffectLabel`, `hrDropLabel`, `avgRestLabel`, `workSec`, `restSec`, `breathRpm`, `mindfulWeek`, `avgRestSec` and `avgRestDropBpm` are null.
+
+## Workout suggestions
+
+`GET /api/workout-suggestions` returns `suggestions`, newest first by `start` then `id`: each unkept, undeleted, undismissed `auto` activity started in the seven IST days ending today (today included). Each entry is `{id, start, end, sportId}` where `id` is the activity id, `start` and `end` use the served bounds and `sportId` is null. Older activities, auto activities that are kept, deleted or dismissed, and non-auto activities are excluded.
+
+`POST /api/workout-suggestions/{id}/dismiss` records the dismissal in the activity overlay and returns 204. It is idempotent and keeps the first dismissal time; an unknown activity id gets 404, and a web key gets 403.
 
 ## Workouts
 

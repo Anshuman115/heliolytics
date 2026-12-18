@@ -24,6 +24,7 @@ const (
 	CodeInvalidSleepPlan   = "invalid_sleep_plan"
 	CodeInvalidWorkoutPlan = "invalid_workout_plan"
 	CodeWorkoutPlanLimit   = "workout_plan_limit"
+	CodeActivityNotAuto    = "activity_not_auto"
 	CodeSessionConflict    = "session_conflict"
 	CodePayloadTooLarge    = "payload_too_large"
 	CodeUnauthorized       = "unauthorized"
@@ -57,6 +58,7 @@ var errorMessages = map[string]string{
 	CodeInvalidSleepPlan:   "the sleep plan is not valid",
 	CodeInvalidWorkoutPlan: "the workout plan is not valid",
 	CodeWorkoutPlanLimit:   "at most 10 workout plans can be stored",
+	CodeActivityNotAuto:    "only an auto activity can be kept as a workout",
 	CodeSessionConflict:    "the session was already stored with different content",
 	CodePayloadTooLarge:    "the request body is too large",
 	CodeUnauthorized:       "authentication failed",

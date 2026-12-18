@@ -107,6 +107,26 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 		if err != nil {
 			return err
 		}
+		manualWorkouts, err := src.ListManualWorkouts(ctx)
+		if err != nil {
+			return err
+		}
+		activityEdits, err := src.ListActivityEdits(ctx)
+		if err != nil {
+			return err
+		}
+		var activityDays []time.Time
+		for _, manual := range manualWorkouts {
+			activityDays = append(activityDays, manual.Days()...)
+		}
+		for _, edit := range activityEdits {
+			if edit.EditedStart != nil {
+				activityDays = append(activityDays, health.DayOf(*edit.EditedStart))
+			}
+			if edit.EditedEnd != nil {
+				activityDays = append(activityDays, health.DayOf(*edit.EditedEnd))
+			}
+		}
 		return target.WithTx(ctx, func(dst *store.Tx) error {
 			fresh, err := dst.IsFreshTarget(ctx)
 			if err != nil {
@@ -159,7 +179,17 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 					return err
 				}
 			}
-			return replay(ctx, src, dst, log, phoneDays)
+			for _, manual := range manualWorkouts {
+				if err := dst.PutManualWorkoutRow(ctx, manual); err != nil {
+					return err
+				}
+			}
+			for _, edit := range activityEdits {
+				if err := dst.PutActivityEditRow(ctx, edit); err != nil {
+					return err
+				}
+			}
+			return replay(ctx, src, dst, log, append(phoneDays, activityDays...))
 		})
 	})
 }

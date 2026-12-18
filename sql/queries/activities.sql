@@ -4,6 +4,21 @@ FROM activities
 WHERE day_key >= sqlc.arg(from_day) AND day_key <= sqlc.arg(to_day)
 ORDER BY started_at ASC, kind COLLATE "C" ASC;
 
+-- name: ListActivitiesOverlapping :many
+SELECT sqlc.embed(activities)
+FROM activities
+WHERE started_at < sqlc.arg(to_at)::timestamptz
+  AND ended_at > sqlc.arg(from_at)::timestamptz
+ORDER BY started_at ASC, kind COLLATE "C" ASC;
+
+-- name: ListActivitiesByStartSecond :many
+SELECT sqlc.embed(activities)
+FROM activities
+WHERE kind = sqlc.arg(kind)::text
+  AND started_at >= to_timestamp(sqlc.arg(unix)::bigint)
+  AND started_at < to_timestamp(sqlc.arg(unix)::bigint + 1)
+ORDER BY started_at ASC;
+
 -- name: ListWorkoutSessionsOverlapping :many
 SELECT sqlc.embed(activities)
 FROM activities

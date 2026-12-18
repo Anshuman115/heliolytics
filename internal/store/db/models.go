@@ -54,6 +54,16 @@ type ActivityDetailMinute struct {
 	FlagKey      string             `json:"flag_key"`
 }
 
+type ActivityEdit struct {
+	ActivityID  string             `json:"activity_id"`
+	EditedStart pgtype.Timestamptz `json:"edited_start"`
+	EditedEnd   pgtype.Timestamptz `json:"edited_end"`
+	DeletedAt   pgtype.Timestamptz `json:"deleted_at"`
+	Kept        bool               `json:"kept"`
+	DismissedAt pgtype.Timestamptz `json:"dismissed_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type ActivityMinute struct {
 	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
 	RawRecord  []byte             `json:"raw_record"`
@@ -239,6 +249,14 @@ type LiveActivitySnapshot struct {
 	Raw          []byte             `json:"raw"`
 	DayKey       pgtype.Date        `json:"day_key"`
 	ObservedAt   pgtype.Timestamptz `json:"observed_at"`
+}
+
+type ManualWorkout struct {
+	ID        string             `json:"id"`
+	SportID   string             `json:"sport_id"`
+	StartedAt pgtype.Timestamptz `json:"started_at"`
+	EndedAt   pgtype.Timestamptz `json:"ended_at"`
+	DayKey    pgtype.Date        `json:"day_key"`
 }
 
 type Note struct {

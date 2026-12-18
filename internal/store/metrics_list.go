@@ -214,44 +214,40 @@ func (s *Store) ListActivities(ctx context.Context, from, to string) ([]Activity
 	if err != nil {
 		return nil, err
 	}
-	rows, err := listActivities(ctx, s.q, fromDay, toDay)
+	toAt := nextDay(toDay)
+	views, err := listStrapActivityViews(ctx, s.q, fromDay, toAt)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]ActivityMetric, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, ActivityMetric{
-			DayKey:      health.DayOf(row.StartedAt).Format(health.DateLayout),
-			DurationSec: int(row.EndedAt.Sub(row.StartedAt).Seconds()),
-			Row:         row,
-			ID:          activityIDOf(row.Kind, row.StartedAt),
-		})
-	}
-	phoneRows, err := s.q.ListPhoneWorkoutsByDayRange(ctx, db.ListPhoneWorkoutsByDayRangeParams{
-		FromDay: pgDate(fromDay), ToDay: pgDate(toDay),
-	})
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range phoneRows {
-		if !row.EndedAt.Valid {
+	out := make([]ActivityMetric, 0, len(views))
+	for _, view := range views {
+		if view.Deleted || !activityInDayRange(health.DayOf(view.Row.StartedAt), fromDay, toDay) {
 			continue
 		}
-		startedAt, endedAt := row.StartedAt.Time, row.EndedAt.Time
 		out = append(out, ActivityMetric{
-			DayKey:      health.DayOf(startedAt).Format(health.DateLayout),
-			DurationSec: int(endedAt.Sub(startedAt).Seconds()),
-			Row: health.ActivityRow{
-				StartedAt: startedAt,
-				EndedAt:   endedAt,
-				Kind:      "workout",
-				Steps:     int4Val(row.Steps),
-			},
-			ID:        row.ID,
-			SportID:   new(row.SportID),
-			DistanceM: int4FloatPtr(row.DistanceM),
-			Sets:      setEventCount(row.Events),
+			DayKey:      health.DayOf(view.Row.StartedAt).Format(health.DateLayout),
+			DurationSec: int(view.Row.EndedAt.Sub(view.Row.StartedAt).Seconds()),
+			Row:         view.Row,
+			ID:          view.ID,
 		})
+	}
+	phoneMetrics, err := phoneActivityMetrics(ctx, s.q, fromDay, toAt)
+	if err != nil {
+		return nil, err
+	}
+	for _, metric := range phoneMetrics {
+		if metricInDayRange(metric.DayKey, from, to) {
+			out = append(out, metric)
+		}
+	}
+	manualMetrics, err := manualActivityMetrics(ctx, s.q, fromDay, toAt)
+	if err != nil {
+		return nil, err
+	}
+	for _, metric := range manualMetrics {
+		if metricInDayRange(metric.DayKey, from, to) {
+			out = append(out, metric)
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]

@@ -372,6 +372,18 @@ CREATE TABLE sleep_edits (
   CHECK (edited_start IS NULL OR edited_end > edited_start)
 );
 
+CREATE TABLE activity_edits (
+  activity_id  TEXT PRIMARY KEY,
+  edited_start TIMESTAMPTZ,
+  edited_end   TIMESTAMPTZ,
+  deleted_at   TIMESTAMPTZ,
+  kept         BOOLEAN NOT NULL DEFAULT false,
+  dismissed_at TIMESTAMPTZ,
+  updated_at   TIMESTAMPTZ NOT NULL,
+  CHECK ((edited_start IS NULL) = (edited_end IS NULL)),
+  CHECK (edited_start IS NULL OR edited_end > edited_start)
+);
+
 CREATE TABLE activities (
   started_at    TIMESTAMPTZ NOT NULL,
   kind          TEXT NOT NULL CHECK (kind IN ('workout', 'auto')),
@@ -642,6 +654,16 @@ CREATE TABLE phone_workouts (
 );
 CREATE INDEX phone_workouts_day ON phone_workouts (day_key) WHERE state = 'finished';
 
+CREATE TABLE manual_workouts (
+  id         TEXT PRIMARY KEY CHECK (id ~ '^man_[0-9a-f]{16}$'),
+  sport_id   TEXT NOT NULL CHECK (sport_id <> ''),
+  started_at TIMESTAMPTZ NOT NULL,
+  ended_at   TIMESTAMPTZ NOT NULL,
+  day_key    DATE GENERATED ALWAYS AS ((started_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  CHECK (ended_at > started_at)
+);
+CREATE INDEX manual_workouts_day ON manual_workouts (day_key);
+
 CREATE TABLE phone_workout_samples (
   client_id  TEXT NOT NULL REFERENCES phone_workouts(client_id) ON DELETE CASCADE,
   seq        INT NOT NULL CHECK (seq >= 0),
@@ -679,6 +701,7 @@ UNION SELECT day_key FROM resp_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM spo2_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM sleep_sessions
 UNION SELECT day_key FROM activities
+UNION SELECT day_key FROM manual_workouts
 UNION SELECT day_key FROM pai_scores
 UNION SELECT d::date FROM phone_workouts pw
   CROSS JOIN LATERAL generate_series(
@@ -805,7 +828,7 @@ BEGIN
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
     pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces,
     goals, check_ins, notes, sleep_edits, sleep_plan, workout_plans, daily_energy,
-    phone_workouts
+    phone_workouts, manual_workouts, activity_edits
     TO heliolytics_app;
 
   GRANT SELECT, INSERT ON
@@ -818,7 +841,7 @@ BEGIN
 
   GRANT DELETE ON
     auth_nonces, sleep_sessions, activities, coverage, daily_metrics, sleep_edits, daily_energy,
-    phone_workout_samples
+    phone_workout_samples, activity_edits
     TO heliolytics_app;
 
   GRANT SELECT ON canonical_day_keys, heart_rate_minute_mean TO heliolytics_app;

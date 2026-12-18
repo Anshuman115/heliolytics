@@ -39,6 +39,11 @@ ON CONFLICT (client_id) DO UPDATE SET
   request_hash = EXCLUDED.request_hash,
   updated_at = EXCLUDED.updated_at;
 
+-- name: GetPhoneWorkoutByID :one
+SELECT sqlc.embed(phone_workouts)
+FROM phone_workouts
+WHERE id = sqlc.arg(id)::text;
+
 -- name: ListPhoneWorkouts :many
 SELECT client_id, id, sport_id, sport_family, state, started_at, ended_at,
        distance_m, pace_sec_per_km, elapsed_sec, steps, effort, plan, events,
@@ -69,6 +74,14 @@ FROM jsonb_to_recordset(sqlc.arg(samples)::jsonb) AS v(
   lng double precision, acc_m int, hr int, distance_m int
 );
 
+-- name: ListFinishedPhoneWorkoutsOverlapping :many
+SELECT id, sport_id, started_at, ended_at, distance_m, steps, events
+FROM phone_workouts
+WHERE state = 'finished'
+  AND started_at < sqlc.arg(to_at)::timestamptz
+  AND ended_at > sqlc.arg(from_at)::timestamptz
+ORDER BY started_at ASC, id ASC;
+
 -- name: ListPhoneWorkoutsByDayRange :many
 SELECT id, sport_id, started_at, ended_at, distance_m, steps, events
 FROM phone_workouts
@@ -77,7 +90,7 @@ WHERE state = 'finished'
 ORDER BY started_at ASC, id ASC;
 
 -- name: ListFinishedPhoneWorkoutsEnergyRange :many
-SELECT client_id, started_at, ended_at
+SELECT client_id, id, started_at, ended_at
 FROM phone_workouts
 WHERE state = 'finished'
   AND started_at < sqlc.arg(to_at)::timestamptz

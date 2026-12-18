@@ -70,6 +70,44 @@ func (q *Queries) GetPhoneWorkout(ctx context.Context, clientID string) (PhoneWo
 	return i, err
 }
 
+const getPhoneWorkoutByID = `-- name: GetPhoneWorkoutByID :one
+SELECT phone_workouts.client_id, phone_workouts.id, phone_workouts.sport_id, phone_workouts.sport_family, phone_workouts.state, phone_workouts.started_at, phone_workouts.ended_at, phone_workouts.distance_m, phone_workouts.pace_sec_per_km, phone_workouts.elapsed_sec, phone_workouts.steps, phone_workouts.effort, phone_workouts.plan, phone_workouts.events, phone_workouts.peak_hr_by_round, phone_workouts.laps, phone_workouts.pauses, phone_workouts.request_hash, phone_workouts.updated_at, phone_workouts.day_key
+FROM phone_workouts
+WHERE id = $1::text
+`
+
+type GetPhoneWorkoutByIDRow struct {
+	PhoneWorkout PhoneWorkout `json:"phone_workout"`
+}
+
+func (q *Queries) GetPhoneWorkoutByID(ctx context.Context, id string) (GetPhoneWorkoutByIDRow, error) {
+	row := q.db.QueryRow(ctx, getPhoneWorkoutByID, id)
+	var i GetPhoneWorkoutByIDRow
+	err := row.Scan(
+		&i.PhoneWorkout.ClientID,
+		&i.PhoneWorkout.ID,
+		&i.PhoneWorkout.SportID,
+		&i.PhoneWorkout.SportFamily,
+		&i.PhoneWorkout.State,
+		&i.PhoneWorkout.StartedAt,
+		&i.PhoneWorkout.EndedAt,
+		&i.PhoneWorkout.DistanceM,
+		&i.PhoneWorkout.PaceSecPerKm,
+		&i.PhoneWorkout.ElapsedSec,
+		&i.PhoneWorkout.Steps,
+		&i.PhoneWorkout.Effort,
+		&i.PhoneWorkout.Plan,
+		&i.PhoneWorkout.Events,
+		&i.PhoneWorkout.PeakHrByRound,
+		&i.PhoneWorkout.Laps,
+		&i.PhoneWorkout.Pauses,
+		&i.PhoneWorkout.RequestHash,
+		&i.PhoneWorkout.UpdatedAt,
+		&i.PhoneWorkout.DayKey,
+	)
+	return i, err
+}
+
 const insertPhoneWorkoutSamples = `-- name: InsertPhoneWorkoutSamples :exec
 INSERT INTO phone_workout_samples (client_id, seq, ts, lat, lng, acc_m, hr, distance_m)
 SELECT v.client_id, v.seq, v.ts, v.lat, v.lng, v.acc_m, v.hr, v.distance_m
@@ -301,7 +339,7 @@ func (q *Queries) ListFinishedPhoneWorkoutsDistanceRange(ctx context.Context, ar
 }
 
 const listFinishedPhoneWorkoutsEnergyRange = `-- name: ListFinishedPhoneWorkoutsEnergyRange :many
-SELECT client_id, started_at, ended_at
+SELECT client_id, id, started_at, ended_at
 FROM phone_workouts
 WHERE state = 'finished'
   AND started_at < $1::timestamptz
@@ -316,6 +354,7 @@ type ListFinishedPhoneWorkoutsEnergyRangeParams struct {
 
 type ListFinishedPhoneWorkoutsEnergyRangeRow struct {
 	ClientID  string             `json:"client_id"`
+	ID        string             `json:"id"`
 	StartedAt pgtype.Timestamptz `json:"started_at"`
 	EndedAt   pgtype.Timestamptz `json:"ended_at"`
 }
@@ -329,7 +368,12 @@ func (q *Queries) ListFinishedPhoneWorkoutsEnergyRange(ctx context.Context, arg 
 	items := []ListFinishedPhoneWorkoutsEnergyRangeRow{}
 	for rows.Next() {
 		var i ListFinishedPhoneWorkoutsEnergyRangeRow
-		if err := rows.Scan(&i.ClientID, &i.StartedAt, &i.EndedAt); err != nil {
+		if err := rows.Scan(
+			&i.ClientID,
+			&i.ID,
+			&i.StartedAt,
+			&i.EndedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -369,6 +413,58 @@ func (q *Queries) ListFinishedPhoneWorkoutsInStartRange(ctx context.Context, arg
 	for rows.Next() {
 		var i ListFinishedPhoneWorkoutsInStartRangeRow
 		if err := rows.Scan(&i.ClientID, &i.StartedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFinishedPhoneWorkoutsOverlapping = `-- name: ListFinishedPhoneWorkoutsOverlapping :many
+SELECT id, sport_id, started_at, ended_at, distance_m, steps, events
+FROM phone_workouts
+WHERE state = 'finished'
+  AND started_at < $1::timestamptz
+  AND ended_at > $2::timestamptz
+ORDER BY started_at ASC, id ASC
+`
+
+type ListFinishedPhoneWorkoutsOverlappingParams struct {
+	ToAt   pgtype.Timestamptz `json:"to_at"`
+	FromAt pgtype.Timestamptz `json:"from_at"`
+}
+
+type ListFinishedPhoneWorkoutsOverlappingRow struct {
+	ID        string             `json:"id"`
+	SportID   string             `json:"sport_id"`
+	StartedAt pgtype.Timestamptz `json:"started_at"`
+	EndedAt   pgtype.Timestamptz `json:"ended_at"`
+	DistanceM pgtype.Int4        `json:"distance_m"`
+	Steps     pgtype.Int4        `json:"steps"`
+	Events    []byte             `json:"events"`
+}
+
+func (q *Queries) ListFinishedPhoneWorkoutsOverlapping(ctx context.Context, arg ListFinishedPhoneWorkoutsOverlappingParams) ([]ListFinishedPhoneWorkoutsOverlappingRow, error) {
+	rows, err := q.db.Query(ctx, listFinishedPhoneWorkoutsOverlapping, arg.ToAt, arg.FromAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFinishedPhoneWorkoutsOverlappingRow{}
+	for rows.Next() {
+		var i ListFinishedPhoneWorkoutsOverlappingRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SportID,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.DistanceM,
+			&i.Steps,
+			&i.Events,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

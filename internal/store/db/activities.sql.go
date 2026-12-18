@@ -203,6 +203,127 @@ func (q *Queries) LatestWorkoutBefore(ctx context.Context, arg LatestWorkoutBefo
 	return i, err
 }
 
+const listActivitiesByStartSecond = `-- name: ListActivitiesByStartSecond :many
+SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.track_id, activities.sport_subtype, activities.exercise_duration_s, activities.total_duration_s, activities.aerobic_te, activities.anaerobic_te, activities.training_load, activities.vo2max_raw, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
+FROM activities
+WHERE kind = $1::text
+  AND started_at >= to_timestamp($2::bigint)
+  AND started_at < to_timestamp($2::bigint + 1)
+ORDER BY started_at ASC
+`
+
+type ListActivitiesByStartSecondParams struct {
+	Kind string `json:"kind"`
+	Unix int64  `json:"unix"`
+}
+
+type ListActivitiesByStartSecondRow struct {
+	Activity Activity `json:"activity"`
+}
+
+func (q *Queries) ListActivitiesByStartSecond(ctx context.Context, arg ListActivitiesByStartSecondParams) ([]ListActivitiesByStartSecondRow, error) {
+	rows, err := q.db.Query(ctx, listActivitiesByStartSecond, arg.Kind, arg.Unix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActivitiesByStartSecondRow{}
+	for rows.Next() {
+		var i ListActivitiesByStartSecondRow
+		if err := rows.Scan(
+			&i.Activity.StartedAt,
+			&i.Activity.Kind,
+			&i.Activity.EndedAt,
+			&i.Activity.SportType,
+			&i.Activity.SportName,
+			&i.Activity.Calories,
+			&i.Activity.AvgHr,
+			&i.Activity.MaxHr,
+			&i.Activity.MinHr,
+			&i.Activity.Steps,
+			&i.Activity.TrackID,
+			&i.Activity.SportSubtype,
+			&i.Activity.ExerciseDurationS,
+			&i.Activity.TotalDurationS,
+			&i.Activity.AerobicTe,
+			&i.Activity.AnaerobicTe,
+			&i.Activity.TrainingLoad,
+			&i.Activity.Vo2maxRaw,
+			&i.Activity.HasDetail,
+			&i.Activity.ObservedAt,
+			&i.Activity.SessionID,
+			&i.Activity.DayKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listActivitiesOverlapping = `-- name: ListActivitiesOverlapping :many
+SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.track_id, activities.sport_subtype, activities.exercise_duration_s, activities.total_duration_s, activities.aerobic_te, activities.anaerobic_te, activities.training_load, activities.vo2max_raw, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
+FROM activities
+WHERE started_at < $1::timestamptz
+  AND ended_at > $2::timestamptz
+ORDER BY started_at ASC, kind COLLATE "C" ASC
+`
+
+type ListActivitiesOverlappingParams struct {
+	ToAt   pgtype.Timestamptz `json:"to_at"`
+	FromAt pgtype.Timestamptz `json:"from_at"`
+}
+
+type ListActivitiesOverlappingRow struct {
+	Activity Activity `json:"activity"`
+}
+
+func (q *Queries) ListActivitiesOverlapping(ctx context.Context, arg ListActivitiesOverlappingParams) ([]ListActivitiesOverlappingRow, error) {
+	rows, err := q.db.Query(ctx, listActivitiesOverlapping, arg.ToAt, arg.FromAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActivitiesOverlappingRow{}
+	for rows.Next() {
+		var i ListActivitiesOverlappingRow
+		if err := rows.Scan(
+			&i.Activity.StartedAt,
+			&i.Activity.Kind,
+			&i.Activity.EndedAt,
+			&i.Activity.SportType,
+			&i.Activity.SportName,
+			&i.Activity.Calories,
+			&i.Activity.AvgHr,
+			&i.Activity.MaxHr,
+			&i.Activity.MinHr,
+			&i.Activity.Steps,
+			&i.Activity.TrackID,
+			&i.Activity.SportSubtype,
+			&i.Activity.ExerciseDurationS,
+			&i.Activity.TotalDurationS,
+			&i.Activity.AerobicTe,
+			&i.Activity.AnaerobicTe,
+			&i.Activity.TrainingLoad,
+			&i.Activity.Vo2maxRaw,
+			&i.Activity.HasDetail,
+			&i.Activity.ObservedAt,
+			&i.Activity.SessionID,
+			&i.Activity.DayKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listActivitiesRange = `-- name: ListActivitiesRange :many
 SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.track_id, activities.sport_subtype, activities.exercise_duration_s, activities.total_duration_s, activities.aerobic_te, activities.anaerobic_te, activities.training_load, activities.vo2max_raw, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
 FROM activities

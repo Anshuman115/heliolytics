@@ -238,8 +238,27 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/api/nights/{date}/vitals": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.nightVitals)},
 		},
-		"/api/activities":      {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.activities)}},
-		"/api/activities/{id}": {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.activityDetail)}},
+		"/api/activities": {
+			http.MethodGet:  {protected: true, handler: http.HandlerFunc(metrics.activities)},
+			http.MethodPost: {protected: true, maxBody: maxActivityEditBody, prepare: prepareManualWorkout, handler: http.HandlerFunc(metrics.createActivity)},
+		},
+		"/api/activities/{id}": {
+			http.MethodGet:    {protected: true, handler: http.HandlerFunc(metrics.activityDetail)},
+			http.MethodPatch:  {protected: true, maxBody: maxActivityEditBody, prepare: prepareActivityEdit, handler: http.HandlerFunc(metrics.patchActivity)},
+			http.MethodDelete: {protected: true, handler: http.HandlerFunc(metrics.deleteActivity)},
+		},
+		"/api/activities/{id}/restore": {
+			http.MethodPost: {protected: true, handler: http.HandlerFunc(metrics.restoreActivity)},
+		},
+		"/api/activities/{id}/keep": {
+			http.MethodPost: {protected: true, handler: http.HandlerFunc(metrics.keepActivity)},
+		},
+		"/api/workout-suggestions": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.workoutSuggestions)},
+		},
+		"/api/workout-suggestions/{id}/dismiss": {
+			http.MethodPost: {protected: true, handler: http.HandlerFunc(metrics.dismissWorkoutSuggestion)},
+		},
 		"/api/recovery-time":   {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.recoveryTime)}},
 		"/api/week-summary":    {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.weekSummary)}},
 		"/api/battery-history": {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.batteryHistory)}},
