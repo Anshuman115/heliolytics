@@ -14,7 +14,7 @@ import (
 const selectProfile = `-- name: SelectProfile :one
 SELECT singleton, name, birth_date, sex, height_cm, weight_kg,
        units, time_format, week_start, activity_level,
-       on_beta_blockers, pregnant, sleep_need_min, max_hr, revision
+       on_beta_blockers, pregnant, sleep_need_min, max_hr, zone_starts_pct, revision
 FROM profile
 WHERE singleton
 `
@@ -34,6 +34,7 @@ type SelectProfileRow struct {
 	Pregnant       pgtype.Bool    `json:"pregnant"`
 	SleepNeedMin   pgtype.Int2    `json:"sleep_need_min"`
 	MaxHr          pgtype.Int2    `json:"max_hr"`
+	ZoneStartsPct  []int16        `json:"zone_starts_pct"`
 	Revision       int64          `json:"revision"`
 }
 
@@ -55,6 +56,7 @@ func (q *Queries) SelectProfile(ctx context.Context) (SelectProfileRow, error) {
 		&i.Pregnant,
 		&i.SleepNeedMin,
 		&i.MaxHr,
+		&i.ZoneStartsPct,
 		&i.Revision,
 	)
 	return i, err
@@ -73,14 +75,14 @@ const upsertProfile = `-- name: UpsertProfile :exec
 INSERT INTO profile (
   singleton, name, birth_date, sex, height_cm, weight_kg,
   units, time_format, week_start, activity_level,
-  on_beta_blockers, pregnant, sleep_need_min, max_hr, revision, updated_at
+  on_beta_blockers, pregnant, sleep_need_min, max_hr, zone_starts_pct, revision, updated_at
 )
 VALUES (
   true, $1, $2, $3,
   $4, $5,
   $6, $7, $8, $9,
   $10, $11, $12, $13,
-  1, clock_timestamp()
+  $14, 1, clock_timestamp()
 )
 ON CONFLICT (singleton) DO UPDATE SET
   name = EXCLUDED.name,
@@ -96,6 +98,7 @@ ON CONFLICT (singleton) DO UPDATE SET
   pregnant = EXCLUDED.pregnant,
   sleep_need_min = EXCLUDED.sleep_need_min,
   max_hr = EXCLUDED.max_hr,
+  zone_starts_pct = EXCLUDED.zone_starts_pct,
   revision = profile.revision + 1,
   updated_at = clock_timestamp()
 `
@@ -114,6 +117,7 @@ type UpsertProfileParams struct {
 	Pregnant       pgtype.Bool    `json:"pregnant"`
 	SleepNeedMin   pgtype.Int2    `json:"sleep_need_min"`
 	MaxHr          pgtype.Int2    `json:"max_hr"`
+	ZoneStartsPct  []int16        `json:"zone_starts_pct"`
 }
 
 func (q *Queries) UpsertProfile(ctx context.Context, arg UpsertProfileParams) error {
@@ -131,6 +135,7 @@ func (q *Queries) UpsertProfile(ctx context.Context, arg UpsertProfileParams) er
 		arg.Pregnant,
 		arg.SleepNeedMin,
 		arg.MaxHr,
+		arg.ZoneStartsPct,
 	)
 	return err
 }

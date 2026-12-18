@@ -559,6 +559,13 @@ CREATE TABLE profile (
   pregnant         BOOLEAN,
   sleep_need_min   SMALLINT CHECK (sleep_need_min BETWEEN 300 AND 720),
   max_hr           SMALLINT CHECK (max_hr BETWEEN 120 AND 230),
+  zone_starts_pct  SMALLINT[] CHECK (zone_starts_pct IS NULL OR (
+                     cardinality(zone_starts_pct) = 5
+                     AND zone_starts_pct[1] >= 30 AND zone_starts_pct[5] < 100
+                     AND zone_starts_pct[1] < zone_starts_pct[2]
+                     AND zone_starts_pct[2] < zone_starts_pct[3]
+                     AND zone_starts_pct[3] < zone_starts_pct[4]
+                     AND zone_starts_pct[4] < zone_starts_pct[5])),
   revision         BIGINT NOT NULL DEFAULT 0,
   updated_at       TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );

@@ -28,6 +28,51 @@ func putProfile(t *testing.T, handler http.Handler, keys auth.KeySet, body []byt
 	return serve(handler, req)
 }
 
+func putHRZones(t *testing.T, handler http.Handler, keys auth.KeySet, kid string, body []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPut, "/api/hr-zones", strings.NewReader(string(body)))
+	req.Header.Set("Content-Type", "application/json")
+	signRequest(t, keys, kid, req, body)
+	return serve(handler, req)
+}
+
+func TestHRZonesPutStructuralAndSemanticFailuresAre400(t *testing.T) {
+	keys := testKeys()
+	cases := map[string]string{
+		"empty body":        ``,
+		"missing starts":    `{"maxHrBpm":185}`,
+		"missing max":       `{"zoneStartsPct":[50,60,70,80,90]}`,
+		"unknown key":       `{"maxHrBpm":185,"zoneStartsPct":[50,60,70,80,90],"x":1}`,
+		"max as text":       `{"maxHrBpm":"185","zoneStartsPct":[50,60,70,80,90]}`,
+		"max fractional":    `{"maxHrBpm":185.5,"zoneStartsPct":[50,60,70,80,90]}`,
+		"max low":           `{"maxHrBpm":119,"zoneStartsPct":[50,60,70,80,90]}`,
+		"max high":          `{"maxHrBpm":231,"zoneStartsPct":[50,60,70,80,90]}`,
+		"starts four":       `{"maxHrBpm":185,"zoneStartsPct":[50,60,70,80]}`,
+		"starts text":       `{"maxHrBpm":185,"zoneStartsPct":"50,60,70,80,90"}`,
+		"starts fractional": `{"maxHrBpm":185,"zoneStartsPct":[50,60,70.5,80,90]}`,
+		"starts not rising": `{"maxHrBpm":185,"zoneStartsPct":[50,60,60,80,90]}`,
+		"starts first low":  `{"maxHrBpm":185,"zoneStartsPct":[29,50,60,70,90]}`,
+		"starts last high":  `{"maxHrBpm":185,"zoneStartsPct":[40,55,65,78,100]}`,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			nonces := newFakeNonces()
+			profile := &stubProfile{}
+			handler := profileMux(t, keys, nonces, profile)
+			recorder := putHRZones(t, handler, keys, "phone", []byte(body))
+			if recorder.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
+			}
+			if message := errorMessage(t, recorder); message == "" {
+				t.Fatalf("error message empty in %s", recorder.Body.String())
+			}
+			if profile.calls != 0 {
+				t.Fatalf("callback called %d times", profile.calls)
+			}
+		})
+	}
+}
+
 func TestProfileFullReplacementCallsCallbackOnce(t *testing.T) {
 	keys := testKeys()
 	nonces := newFakeNonces()
@@ -310,6 +355,61 @@ func TestProfileCallbackFailureIsNot204(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHRZonesPutClearsAndStoresValues(t *testing.T) {
+	cases := []struct {
+		name       string
+		body       string
+		wantMax    *int
+		wantStarts *[5]int
+	}{
+		{"values", `{"maxHrBpm":185,"zoneStartsPct":[40,55,65,78,92]}`, new(185), &[5]int{40, 55, 65, 78, 92}},
+		{"null max", `{"maxHrBpm":null,"zoneStartsPct":[40,55,65,78,92]}`, nil, &[5]int{40, 55, 65, 78, 92}},
+		{"null starts", `{"maxHrBpm":200,"zoneStartsPct":null}`, new(200), nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := prepareHRZones(httptest.NewRequest(http.MethodPut, "/api/hr-zones", nil), []byte(tc.body))
+			if err != nil {
+				t.Fatalf("prepare: %v", err)
+			}
+			payload := raw.(hrZonesPayload)
+			if !sameIntPointer(payload.maxHr, tc.wantMax) {
+				t.Fatalf("maxHr = %v, want %v", payload.maxHr, tc.wantMax)
+			}
+			if !sameStartsPointer(payload.zoneStarts, tc.wantStarts) {
+				t.Fatalf("zoneStarts = %v, want %v", payload.zoneStarts, tc.wantStarts)
+			}
+		})
+	}
+}
+
+func TestHRZonesPutWebKeyIsForbidden(t *testing.T) {
+	keys := testKeys()
+	profile := &stubProfile{}
+	handler := profileMux(t, keys, newFakeNonces(), profile)
+	recorder := putHRZones(t, handler, keys, "web", []byte(`{"maxHrBpm":185,"zoneStartsPct":[50,60,70,80,90]}`))
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
+	}
+	if profile.calls != 0 {
+		t.Fatalf("callback called %d times", profile.calls)
+	}
+}
+
+func sameIntPointer(got, want *int) bool {
+	if got == nil || want == nil {
+		return got == nil && want == nil
+	}
+	return *got == *want
+}
+
+func sameStartsPointer(got, want *[5]int) bool {
+	if got == nil || want == nil {
+		return got == nil && want == nil
+	}
+	return *got == *want
 }
 
 func TestProfileResponseMapping(t *testing.T) {

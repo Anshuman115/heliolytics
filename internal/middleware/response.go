@@ -10,6 +10,7 @@ const (
 	CodeInvalidDate        = "invalid_date"
 	CodeInvalidRange       = "invalid_range"
 	CodeInvalidMetric      = "invalid_metric"
+	CodeInvalidParameter   = "invalid_parameter"
 	CodeRangeTooLarge      = "range_too_large"
 	CodeInvalidBody        = "invalid_body"
 	CodeUnknownPart        = "unknown_part"
@@ -42,6 +43,7 @@ var errorMessages = map[string]string{
 	CodeInvalidDate:        "from and to must be YYYY-MM-DD and must appear together",
 	CodeInvalidRange:       "from must not be after to",
 	CodeInvalidMetric:      "unknown or repeated metric",
+	CodeInvalidParameter:   "a query parameter is not valid",
 	CodeRangeTooLarge:      "the requested range is too large",
 	CodeInvalidBody:        "the request body is not valid",
 	CodeUnknownPart:        "an unknown part was submitted",

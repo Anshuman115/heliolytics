@@ -40,6 +40,11 @@ type profilePayload struct {
 	maxHr          store.Optional[json.Number]
 }
 
+type hrZonesPayload struct {
+	maxHr      *int
+	zoneStarts *[5]int
+}
+
 type profileResponse struct {
 	Name                 *string  `json:"name"`
 	BirthDate            *string  `json:"birthDate"`
@@ -77,28 +82,120 @@ func (h *profileHandler) get(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *profileHandler) hrZones(w http.ResponseWriter, r *http.Request) {
-	now := h.now()
-	p, err := h.st.GetProfile(r.Context())
+	out, err := h.resolveHRZones(r.Context(), h.now())
 	if err != nil {
 		writeStoreFailure(w, "hr_zones", err, "")
 		return
 	}
-	bpm, source, err := resolveMaxHR(r.Context(), h.st, p, now)
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *profileHandler) resolveHRZones(ctx context.Context, now time.Time) (hrZonesResponse, error) {
+	p, err := h.st.GetProfile(ctx)
 	if err != nil {
-		writeStoreFailure(w, "hr_zones", err, "")
-		return
+		return hrZonesResponse{}, err
 	}
-	writeJSON(w, http.StatusOK, hrZonesResponse{
+	bpm, source, err := resolveMaxHR(ctx, h.st, p, now)
+	if err != nil {
+		return hrZonesResponse{}, err
+	}
+	return hrZonesResponse{
 		MaxHrBpm:        bpm,
 		Source:          source,
-		ZoneStartsPct:   maxhr.ZoneStartsPct,
+		ZoneStartsPct:   zoneStarts(p),
 		ProfileRevision: p.Revision,
 		ModelVersion:    maxhr.ModelVersion,
 		ResolvedAt:      now.UTC().Truncate(time.Second),
-	})
+	}, nil
+}
+
+func prepareHRZones(_ *http.Request, body []byte) (any, error) {
+	invalidBody := middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
+	invalid := middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidProfile)
+	fields, failure := strictObject(body)
+	if failure != nil {
+		return nil, failure
+	}
+	if len(fields) != 2 {
+		return nil, invalidBody
+	}
+	rawMax, hasMax := fields["maxHrBpm"]
+	rawStarts, hasStarts := fields["zoneStartsPct"]
+	if !hasMax || !hasStarts {
+		return nil, invalidBody
+	}
+	var payload hrZonesPayload
+	number, ok := decodeNullableNumber(rawMax)
+	if !ok {
+		return nil, invalidBody
+	}
+	if number != nil {
+		bpm, ok := boundedInt(*number, health.MinMaxHR, health.MaxMaxHR)
+		if !ok {
+			return nil, invalid
+		}
+		payload.maxHr = &bpm
+	}
+	if trimmed := bytes.TrimSpace(rawStarts); string(trimmed) != "null" {
+		var values []json.RawMessage
+		if err := json.Unmarshal(trimmed, &values); err != nil {
+			return nil, invalidBody
+		}
+		if len(values) != 5 {
+			return nil, invalid
+		}
+		var starts [5]int
+		for i, raw := range values {
+			value, ok := decodeNullableNumber(raw)
+			if !ok || value == nil {
+				return nil, invalidBody
+			}
+			pct, ok := boundedInt(*value, 30, 99)
+			if !ok {
+				return nil, invalid
+			}
+			starts[i] = pct
+		}
+		for i := 1; i < len(starts); i++ {
+			if starts[i] <= starts[i-1] {
+				return nil, invalid
+			}
+		}
+		payload.zoneStarts = &starts
+	}
+	return payload, nil
+}
+
+func (h *profileHandler) putHrZones(w http.ResponseWriter, r *http.Request) {
+	payload, ok := middleware.Payload(r).(hrZonesPayload)
+	if !ok {
+		middleware.WriteCode(w, http.StatusInternalServerError, middleware.CodeInternal)
+		return
+	}
+	patch := store.ProfilePatch{
+		MaxHR:         store.Optional[int]{Set: true, Value: payload.maxHr},
+		ZoneStartsPct: store.Optional[[5]int]{Set: true, Value: payload.zoneStarts},
+	}
+	if err := h.update(r.Context(), patch); err != nil {
+		writeStoreFailure(w, "hr_zones", err, middleware.CodeInvalidProfile)
+		return
+	}
+	out, err := h.resolveHRZones(r.Context(), h.now())
+	if err != nil {
+		writeStoreFailure(w, "hr_zones", err, "")
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // resolveMaxHR builds the shared max-HR input for a profile at now.
+func zoneStarts(p store.Profile) [5]int {
+	if p.ZoneStartsPct != nil {
+		return *p.ZoneStartsPct
+	}
+	return maxhr.ZoneStartsPct
+}
+
 func resolveMaxHR(ctx context.Context, st *store.Store, p store.Profile, now time.Time) (int, string, error) {
 	obs, err := st.MaxHRObservations(ctx, now.Add(-maxhr.Window), now)
 	if err != nil {

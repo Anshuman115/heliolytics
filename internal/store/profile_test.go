@@ -23,7 +23,8 @@ func TestProfileEmptySingletonReadsAllNull(t *testing.T) {
 	}
 	if got.Name != nil || got.BirthDate != nil || got.Sex != nil || got.HeightCm != nil || got.WeightKg != nil ||
 		got.Units != nil || got.TimeFormat != nil || got.WeekStart != nil || got.ActivityLevel != nil ||
-		got.OnBetaBlockers != nil || got.Pregnant != nil || got.SleepNeedMin != nil || got.MaxHR != nil {
+		got.OnBetaBlockers != nil || got.Pregnant != nil || got.SleepNeedMin != nil || got.MaxHR != nil ||
+		got.ZoneStartsPct != nil {
 		t.Fatalf("empty profile = %+v, want all null", got)
 	}
 }
@@ -45,6 +46,7 @@ func TestProfileFullReplacementAndClear(t *testing.T) {
 	pregnant := false
 	sleepNeed := 480
 	maxHR := 185
+	zoneStarts := [5]int{40, 55, 65, 78, 92}
 	putProfile(t, st, Profile{
 		Name:           &name,
 		BirthDate:      &birth,
@@ -59,6 +61,7 @@ func TestProfileFullReplacementAndClear(t *testing.T) {
 		Pregnant:       &pregnant,
 		SleepNeedMin:   &sleepNeed,
 		MaxHR:          &maxHR,
+		ZoneStartsPct:  &zoneStarts,
 	})
 
 	got, err := st.GetProfile(ctx)
@@ -87,6 +90,9 @@ func TestProfileFullReplacementAndClear(t *testing.T) {
 	if got.SleepNeedMin == nil || *got.SleepNeedMin != sleepNeed || got.MaxHR == nil || *got.MaxHR != maxHR {
 		t.Fatalf("sleepNeed/maxHR = %v/%v", got.SleepNeedMin, got.MaxHR)
 	}
+	if got.ZoneStartsPct == nil || *got.ZoneStartsPct != zoneStarts {
+		t.Fatalf("zoneStarts = %v, want %v", got.ZoneStartsPct, zoneStarts)
+	}
 
 	putProfile(t, st, Profile{})
 	got, err = st.GetProfile(ctx)
@@ -95,7 +101,8 @@ func TestProfileFullReplacementAndClear(t *testing.T) {
 	}
 	if got.Name != nil || got.BirthDate != nil || got.Sex != nil || got.HeightCm != nil || got.WeightKg != nil ||
 		got.Units != nil || got.TimeFormat != nil || got.WeekStart != nil || got.ActivityLevel != nil ||
-		got.OnBetaBlockers != nil || got.Pregnant != nil || got.SleepNeedMin != nil || got.MaxHR != nil {
+		got.OnBetaBlockers != nil || got.Pregnant != nil || got.SleepNeedMin != nil || got.MaxHR != nil ||
+		got.ZoneStartsPct != nil {
 		t.Fatalf("cleared profile = %+v, want all null", got)
 	}
 	if n := countRows(t, st, "profile"); n != 1 {
@@ -116,6 +123,9 @@ func TestProfileRejectsInvalidValues(t *testing.T) {
 		{SleepNeedMin: new(721)},
 		{MaxHR: new(99)},
 		{MaxHR: new(251)},
+		{ZoneStartsPct: &[5]int{50, 60, 60, 80, 90}},
+		{ZoneStartsPct: &[5]int{29, 50, 60, 70, 90}},
+		{ZoneStartsPct: &[5]int{40, 55, 65, 78, 100}},
 	}
 	for _, bad := range badCases {
 		if err := st.WithTx(context.Background(), func(tx *Tx) error {

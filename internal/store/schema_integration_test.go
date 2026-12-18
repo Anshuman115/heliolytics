@@ -283,6 +283,9 @@ func TestSchemaConstraintsRejectInvalidRows(t *testing.T) {
 		`INSERT INTO profile (activity_level) VALUES ('extreme')`,
 		`INSERT INTO profile (sleep_need_min) VALUES (299)`,
 		`INSERT INTO profile (max_hr) VALUES (99)`,
+		`INSERT INTO profile (zone_starts_pct) VALUES ('{50,60,60,80,90}')`,
+		`INSERT INTO profile (zone_starts_pct) VALUES ('{29,50,60,70,90}')`,
+		`INSERT INTO profile (zone_starts_pct) VALUES ('{40,55,65,78,100}')`,
 	}
 	for _, sql := range invalid {
 		if _, err := st.pool.Exec(ctx, sql); err == nil {

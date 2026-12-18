@@ -259,6 +259,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		},
 		"/api/hr-zones": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(profile.hrZones)},
+			http.MethodPut: {protected: true, maxBody: maxProfileBody, prepare: prepareHRZones, handler: http.HandlerFunc(profile.putHrZones)},
 		},
 		"/api/goals": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(goals.get)},

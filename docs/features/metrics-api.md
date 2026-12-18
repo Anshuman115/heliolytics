@@ -29,6 +29,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/metrics/coverage` | signed | no parameters | `hasData`, `lastIngestAt`, `dataThrough`, `types`, `cursors` |
 | `GET /api/profile` | signed | none | Profile, preferences, extras and sleep need |
 | `GET /api/hr-zones` | signed | none | `maxHrBpm`, `source`, `zoneStartsPct`, `profileRevision`, `modelVersion`, `resolvedAt` |
+| `PUT /api/hr-zones` | `phone` only | none | 200 with the `GET /api/hr-zones` body |
 | `GET /api/battery-history` | signed | 366 days | `points`, `drainPerDayPct`, `charges14`, `lastFullChargeAt` |
 | `PUT /api/profile` | `phone` only | none | 204 with an empty body |
 | `GET /api/goals` | signed | none | Saved targets, `limits` and `suggested` |
@@ -109,7 +110,9 @@ The served session is the strap row with its edit applied. `GET /api/sleep/{id}`
 
 `GET /api/activities` returns `activities`, oldest first by `startedAt`, then `kind` (`auto` before `workout`) and `id`. Every row has `id`: a phone workout uses its server id; a strap or auto row derives it from `kind` and `started_at`, for example `w1782066600` for a workout or `u1782066600` for an auto activity. The id is stable across rebuilds.
 
-A finished phone workout appears once as kind `workout` with `sportId` from the phone, `distanceM` when set and `sets` counting its `set` events (0 when none). Unfinished phone workouts are not listed. Other activity rows keep `sportType`, `sportName`, `hasDetail` and the stored metrics; phone rows carry `steps` from the snapshot and have `sportType` 0, empty `sportName`, null calories and heart rates, and `hasDetail` false.
+A finished phone workout appears once as kind `workout` with `sportId` from the phone, `distanceM` when set and `sets` counting its `set` events (0 when none). Unfinished phone workouts are not listed. Other activity rows keep `sportType`, `sportName`, `hasDetail` and the stored metrics; phone rows carry `steps` from the snapshot and have `sportType` 0, empty `sportName`, null calories and heart rates, and `hasDetail` false. Every row has `auto`, true for kind `auto` and false otherwise.
+
+The optional query parameters `sport` and `sportType` filter the list. `sport` is an app sport id and matches phone or manual rows by `sportId`; `sportType` is an integer and matches strap rows by `sportType`. With both, a row matching either is listed. A repeated or empty `sport`, or a `sportType` that is not an integer or repeats, gets 400 `invalid_parameter` and lists nothing. The server keeps no copy of the app sport catalog.
 
 `GET /api/activities/{id}` accepts exactly the ids `/api/activities` serves: the phone server id or a `w`/`u` strap or auto id. Any other id and any missing row gets 404 `not_found`. Summary fields match the list row; `source` is `recorded` for a workout and `auto` for an auto activity, and `caloriesEstimated` is true for a phone workout and false otherwise.
 
@@ -159,7 +162,9 @@ When `perHour` is null, `reason` is the first match: `no_night` (no unflagged ni
 
 `GET /api/profile` returns all 15 keys (`name`, `birthDate`, `sex`, `heightCm`, `weightKg`, `units`, `timeFormat`, `weekStart`, `activityLevel`, `onBetaBlockers`, `pregnant`, `sleepNeedMin`, `sleepNeedSource`, `sleepNeedAgeRangeMin`, `sleepNeedAgeRangeMax`). Absent fields stay null. When `sleepNeedMin` is stored, `sleepNeedSource` is `profile`. Otherwise, when `birthDate` is set, `sleepNeedMin` uses the age guideline midpoint, `sleepNeedSource` is `age`, and `sleepNeedAgeRangeMin`/`Max` carry the guideline bounds. Without either input, all four sleep-need fields stay null.
 
-`GET /api/hr-zones` returns `maxHrBpm` (integer bpm, never null), `source`, `zoneStartsPct` (the five zone lower bounds in percent, `[50, 60, 70, 80, 90]`), `profileRevision`, `modelVersion` (`maxhr-1`) and `resolvedAt` (server time, RFC3339 UTC). `profileRevision` counts successful `PUT /api/profile` writes and is 0 before the first one.
+`GET /api/hr-zones` returns `maxHrBpm` (integer bpm, never null), `source`, `zoneStartsPct` (the five zone lower bounds in percent, `[50, 60, 70, 80, 90]` until custom starts are stored), `profileRevision`, `modelVersion` (`maxhr-1`) and `resolvedAt` (server time, RFC3339 UTC). `profileRevision` counts successful `PUT /api/profile` and `PUT /api/hr-zones` writes and is 0 before the first one.
+
+`PUT /api/hr-zones` accepts a strict JSON object with `maxHrBpm` and `zoneStartsPct`. `maxHrBpm` is a whole integer from 120 to 230, or null to clear the manual profile maximum. `zoneStartsPct` is five strictly increasing whole percentages from 30 to 99, or null to clear custom starts back to the defaults. The write stores both on the profile, bumps `profileRevision` and returns 200 with the `GET /api/hr-zones` body. Malformed, missing or extra fields, a non-integer or out-of-range maximum, and starts that are missing, not five, not integers, not strictly increasing, start below 30 or end at 100 or above get 400 with a message and change nothing.
 
 The base value is the first match of:
 
@@ -170,7 +175,7 @@ The base value is the first match of:
 
 Every base except `manual` can be raised by a learned value. The learned value comes from the `0x01` minute readings of the last 90 days. A minute counts only if another `0x01` reading within 60 seconds is within 10 bpm of it. Each IST day contributes its highest counted minute. The strap `daily_max_hr` of that day replaces it when it is higher and within 10 bpm of it. The learned value is the lower of the first two adjacent daily values, sorted highest first, that are within 3 bpm of each other. When it exceeds the base, the result is the learned value capped at base plus 15 and `source` is `learned`. The result never falls below the base. Arithmetic stays in floating point and rounds half up once at the end.
 
-A `PUT /api/profile` that changes `birthDate`, `sex`, `heightCm`, `weightKg` or `maxHr` reruns the rollup for every stored day in the same transaction.
+A `PUT /api/profile` that changes `birthDate`, `sex`, `heightCm`, `weightKg` or `maxHr` reruns the rollup for every stored day in the same transaction. Stored custom zone starts survive rebuild.
 
 ## Goals
 

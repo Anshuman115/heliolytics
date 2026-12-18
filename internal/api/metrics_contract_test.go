@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
@@ -195,6 +196,7 @@ func TestActivitiesAreOrderedAndKeepNulls(t *testing.T) {
 			AvgHr       *float64 `json:"avgHr"`
 			Steps       *float64 `json:"steps"`
 			HasDetail   bool     `json:"hasDetail"`
+			Auto        *bool    `json:"auto"`
 		} `json:"activities"`
 	}
 	decodeJSON(t, recorder, &body)
@@ -205,6 +207,12 @@ func TestActivitiesAreOrderedAndKeepNulls(t *testing.T) {
 	if auto.Kind != "auto" || auto.DurationSec != 2700 || auto.ID != "u1790834400" {
 		t.Fatalf("auto = %+v", auto)
 	}
+	if auto.Auto == nil || !*auto.Auto {
+		t.Fatalf("auto flag = %v, want true", auto.Auto)
+	}
+	if workout.Auto == nil || *workout.Auto {
+		t.Fatalf("workout auto flag = %v, want false", workout.Auto)
+	}
 	if auto.Calories == nil || *auto.Calories != 0 {
 		t.Fatalf("auto calories = %v, want 0", auto.Calories)
 	}
@@ -214,6 +222,79 @@ func TestActivitiesAreOrderedAndKeepNulls(t *testing.T) {
 	if workout.Calories != nil || workout.AvgHr != nil || workout.Steps != nil {
 		t.Fatalf("workout nulls lost: %+v", workout)
 	}
+}
+
+func TestActivityFiltersParseAndMatch(t *testing.T) {
+	parseCases := []struct {
+		target    string
+		sport     *string
+		sportType *int
+		code      string
+	}{
+		{"/api/activities", nil, nil, ""},
+		{"/api/activities?sport=run", new("run"), nil, ""},
+		{"/api/activities?sportType=1", nil, new(1), ""},
+		{"/api/activities?sport=run&sportType=2", new("run"), new(2), ""},
+		{"/api/activities?sportType=run", nil, nil, "invalid_parameter"},
+		{"/api/activities?sportType=", nil, nil, "invalid_parameter"},
+		{"/api/activities?sportType=1&sportType=2", nil, nil, "invalid_parameter"},
+		{"/api/activities?sport=", nil, nil, "invalid_parameter"},
+		{"/api/activities?sport=run&sport=ride", nil, nil, "invalid_parameter"},
+	}
+	for _, tc := range parseCases {
+		t.Run(tc.target, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, tc.target, nil)
+			sport, sportType, failure := activityFilters(r)
+			if tc.code != "" {
+				if failure == nil || failure.Code != tc.code || failure.Status != http.StatusBadRequest {
+					t.Fatalf("failure = %+v, want 400 %s", failure, tc.code)
+				}
+				return
+			}
+			if failure != nil {
+				t.Fatalf("unexpected failure: %+v", failure)
+			}
+			if !sameStringPointer(sport, tc.sport) || !sameIntPointer(sportType, tc.sportType) {
+				t.Fatalf("got sport=%v sportType=%v, want %v/%v", sport, sportType, tc.sport, tc.sportType)
+			}
+		})
+	}
+
+	phone := store.ActivityMetric{SportID: new("run"), Row: health.ActivityRow{Kind: health.KindWorkout}}
+	strap := store.ActivityMetric{Row: health.ActivityRow{Kind: health.KindWorkout, SportType: 1}}
+	auto := store.ActivityMetric{Row: health.ActivityRow{Kind: health.KindAuto, SportType: 2}}
+	cases := []struct {
+		name      string
+		metric    store.ActivityMetric
+		sport     *string
+		sportType *int
+		want      bool
+	}{
+		{"none matches phone", phone, nil, nil, true},
+		{"none matches strap", strap, nil, nil, true},
+		{"sport matches phone", phone, new("run"), nil, true},
+		{"sport ignores strap", strap, new("run"), nil, false},
+		{"sportType matches strap", strap, nil, new(1), true},
+		{"sportType matches auto", auto, nil, new(2), true},
+		{"sportType ignores phone", phone, nil, new(0), false},
+		{"both match sport", phone, new("run"), new(2), true},
+		{"both match sportType", auto, new("run"), new(2), true},
+		{"both miss", auto, new("run"), new(1), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := matchesActivityFilters(tc.metric, tc.sport, tc.sportType); got != tc.want {
+				t.Fatalf("matches = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func sameStringPointer(got, want *string) bool {
+	if got == nil || want == nil {
+		return got == nil && want == nil
+	}
+	return *got == *want
 }
 
 func TestSeriesHasStableLabelsAndEqualArrays(t *testing.T) {

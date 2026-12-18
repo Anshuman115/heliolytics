@@ -247,3 +247,14 @@ func errorCode(t *testing.T, recorder *httptest.ResponseRecorder) string {
 	decodeJSON(t, recorder, &envelope)
 	return envelope.Error.Code
 }
+
+func errorMessage(t *testing.T, recorder *httptest.ResponseRecorder) string {
+	t.Helper()
+	var envelope struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	decodeJSON(t, recorder, &envelope)
+	return envelope.Error.Message
+}

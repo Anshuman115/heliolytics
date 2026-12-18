@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
@@ -26,6 +27,7 @@ type activity struct {
 	DistanceM   *float64 `json:"distanceM,omitempty"`
 	Sets        *int     `json:"sets,omitempty"`
 	HasDetail   bool     `json:"hasDetail"`
+	Auto        bool     `json:"auto"`
 }
 
 type activitiesResponse struct {
@@ -33,6 +35,11 @@ type activitiesResponse struct {
 }
 
 func (h *metricsHandler) activities(w http.ResponseWriter, r *http.Request) {
+	sport, sportType, failure := activityFilters(r)
+	if failure != nil {
+		middleware.WriteError(w, failure)
+		return
+	}
 	from, to, failure := h.rangeBounds(r, maxDailyRangeDays)
 	if failure != nil {
 		middleware.WriteError(w, failure)
@@ -45,9 +52,47 @@ func (h *metricsHandler) activities(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]activity, 0, len(rows))
 	for _, row := range rows {
+		if !matchesActivityFilters(row, sport, sportType) {
+			continue
+		}
 		out = append(out, activityOf(row))
 	}
 	writeJSON(w, http.StatusOK, activitiesResponse{Activities: out})
+}
+
+func activityFilters(r *http.Request) (*string, *int, *middleware.Error) {
+	query := r.URL.Query()
+	invalid := middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidParameter)
+	var sport *string
+	if query.Has("sport") {
+		if len(query["sport"]) != 1 || query.Get("sport") == "" {
+			return nil, nil, invalid
+		}
+		value := query.Get("sport")
+		sport = &value
+	}
+	var sportType *int
+	if query.Has("sportType") {
+		if len(query["sportType"]) != 1 {
+			return nil, nil, invalid
+		}
+		value, err := strconv.Atoi(query.Get("sportType"))
+		if err != nil {
+			return nil, nil, invalid
+		}
+		sportType = &value
+	}
+	return sport, sportType, nil
+}
+
+func matchesActivityFilters(metric store.ActivityMetric, sport *string, sportType *int) bool {
+	if sport == nil && sportType == nil {
+		return true
+	}
+	if sport != nil && metric.SportID != nil && *metric.SportID == *sport {
+		return true
+	}
+	return sportType != nil && metric.SportID == nil && metric.Row.SportType == *sportType
 }
 
 func activityOf(metric store.ActivityMetric) activity {
@@ -73,5 +118,6 @@ func activityOf(metric store.ActivityMetric) activity {
 		DistanceM:   metric.DistanceM,
 		Sets:        metric.Sets,
 		HasDetail:   metric.Row.HasDetail,
+		Auto:        metric.Row.Kind == health.KindAuto,
 	}
 }

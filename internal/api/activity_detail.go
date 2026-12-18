@@ -10,7 +10,6 @@ import (
 
 	"github.com/Anshuman115/heliolytics/internal/activitydetail"
 	"github.com/Anshuman115/heliolytics/internal/health"
-	"github.com/Anshuman115/heliolytics/internal/maxhr"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/readiness"
 	"github.com/Anshuman115/heliolytics/internal/rollup"
@@ -214,14 +213,14 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 				DistanceM:   previous.DistanceM, AvgHR: previous.AvgHR, Sets: previousLifts,
 			})
 	}
-	splits := activitydetail.Splits(splitSamples, parts.pauses, startedAt, endedAt, maxHrBpm, maxhr.ZoneStartsPct)
+	splits := activitydetail.Splits(splitSamples, parts.pauses, startedAt, endedAt, maxHrBpm, zoneStarts(profile))
 	response := activityDetailResponse{
 		ID: id, Kind: health.KindWorkout, DayKey: dayKey,
 		StartedAt: formatInstant(startedAt), EndedAt: formatInstant(endedAt),
 		DurationSec: duration, SportType: 0, SportName: "",
 		DistanceM: workout.DistanceM, Steps: workout.Steps, HasDetail: false,
 		Source: "recorded", CaloriesEstimated: true,
-		Zones:         activitydetail.Zones(zoneSamples, maxHrBpm, maxhr.ZoneStartsPct),
+		Zones:         activitydetail.Zones(zoneSamples, maxHrBpm, zoneStarts(profile)),
 		Splits:        splits,
 		Sets:          parts.sets,
 		Rounds:        parts.rounds,
@@ -313,7 +312,7 @@ func (h *metricsHandler) serveStrapDetail(w http.ResponseWriter, r *http.Request
 		Calories: row.Calories, AvgHr: row.AvgHR, MaxHr: row.MaxHR, MinHr: row.MinHR,
 		Steps: row.Steps, HasDetail: row.HasDetail, Source: source,
 		CaloriesEstimated: false,
-		Zones:             activitydetail.Zones(zoneSamples, maxHrBpm, maxhr.ZoneStartsPct),
+		Zones:             activitydetail.Zones(zoneSamples, maxHrBpm, zoneStarts(profile)),
 		TrainingLoad:      trainingLoad,
 		TrainingEffect:    activityTrainingEffect(row.AerobicTE),
 		RecoveryHours:     recoveryHours,
