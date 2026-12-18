@@ -55,71 +55,26 @@ func (t *Tx) ReadEnergyInputs(ctx context.Context, fromDay, toDay time.Time) (En
 			sleep = append(sleep, view.Row)
 		}
 	}
-	activityViews, err := listStrapActivityViews(ctx, t.q, from, to)
+	served, err := listServedActivities(ctx, t.q, from, to)
 	if err != nil {
 		return EnergyInputs{}, err
 	}
-	workouts := make([]health.ActivityRow, 0, len(activityViews))
-	for _, view := range activityViews {
-		if view.Deleted || view.Row.Kind != health.KindWorkout {
+	workouts := make([]health.ActivityRow, 0, len(served))
+	phoneWorkouts := make([]PhoneWorkoutEnergy, 0, len(served))
+	phoneIndex := make(map[string]int, len(served))
+	for _, activity := range served {
+		if activity.Origin == ActivityOriginStrap {
+			if activity.Kind == health.KindWorkout {
+				workouts = append(workouts, activity.Row)
+			}
 			continue
 		}
-		workouts = append(workouts, view.Row)
-	}
-	phoneRows, err := t.q.ListFinishedPhoneWorkoutsEnergyRange(ctx, db.ListFinishedPhoneWorkoutsEnergyRangeParams{
-		FromAt: tsAt(from), ToAt: tsAt(to),
-	})
-	if err != nil {
-		return EnergyInputs{}, err
-	}
-	phoneIDs := make([]string, 0, len(phoneRows))
-	for _, r := range phoneRows {
-		phoneIDs = append(phoneIDs, r.ID)
-	}
-	phoneEdits, err := activityEditsByIDs(ctx, t.q, phoneIDs)
-	if err != nil {
-		return EnergyInputs{}, err
-	}
-	phoneWorkouts := make([]PhoneWorkoutEnergy, 0, len(phoneRows))
-	phoneIndex := make(map[string]int, len(phoneRows))
-	for _, r := range phoneRows {
-		edit := phoneEdits[r.ID]
-		if edit != nil && edit.DeletedAt != nil {
-			continue
+		if activity.Origin == ActivityOriginPhone {
+			phoneIndex[activity.ClientID] = len(phoneWorkouts)
 		}
-		start, end := r.StartedAt.Time, r.EndedAt.Time
-		if edit != nil && edit.EditedStart != nil && edit.EditedEnd != nil {
-			start, end = *edit.EditedStart, *edit.EditedEnd
-		}
-		phoneIndex[r.ClientID] = len(phoneWorkouts)
 		phoneWorkouts = append(phoneWorkouts, PhoneWorkoutEnergy{
-			Start: start, End: end,
+			Start: activity.Row.StartedAt, End: activity.Row.EndedAt,
 		})
-	}
-	manualRows, err := t.q.ListManualWorkoutsOverlapping(ctx, db.ListManualWorkoutsOverlappingParams{
-		FromAt: tsAt(from), ToAt: tsAt(to),
-	})
-	if err != nil {
-		return EnergyInputs{}, err
-	}
-	manualIDs := make([]string, 0, len(manualRows))
-	for _, r := range manualRows {
-		manualIDs = append(manualIDs, r.ID)
-	}
-	manualEdits, err := activityEditsByIDs(ctx, t.q, manualIDs)
-	if err != nil {
-		return EnergyInputs{}, err
-	}
-	for _, r := range manualRows {
-		edit := manualEdits[r.ID]
-		if edit != nil && edit.DeletedAt != nil {
-			continue
-		}
-		start, end := r.StartedAt.Time, r.EndedAt.Time
-		if edit != nil && edit.EditedStart != nil && edit.EditedEnd != nil {
-			start, end = *edit.EditedStart, *edit.EditedEnd
-		}
-		phoneWorkouts = append(phoneWorkouts, PhoneWorkoutEnergy{Start: start, End: end})
 	}
 	phoneSamples, err := t.q.ListFinishedPhoneHRSamplesRange(ctx, db.ListFinishedPhoneHRSamplesRangeParams{
 		FromAt: tsAt(from), ToAt: tsAt(to),

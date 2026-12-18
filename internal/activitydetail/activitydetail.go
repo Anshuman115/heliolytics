@@ -26,11 +26,6 @@ type TrackSample struct {
 	DistanceM *int
 }
 
-type Pause struct {
-	StartedAt time.Time  `json:"startedAt"`
-	EndedAt   *time.Time `json:"endedAt"`
-}
-
 type Split struct {
 	Km   int  `json:"km"`
 	Sec  int  `json:"sec"`
@@ -120,7 +115,7 @@ func Zones(samples []Sample, maxHrBpm int, startsPct [5]int) []Zone {
 
 // Splits returns nil when no sample carries a distance. Each split's zone is
 // the zone of the mean HR of distance-bearing samples in that split.
-func Splits(samples []TrackSample, pauses []Pause, startedAt, endedAt time.Time,
+func Splits(samples []TrackSample, pauses []health.Pause, startedAt, endedAt time.Time,
 	maxHrBpm int, startsPct [5]int) []Split {
 	distance := make([]TrackSample, 0, len(samples))
 	for _, sample := range samples {
@@ -138,7 +133,7 @@ func Splits(samples []TrackSample, pauses []Pause, startedAt, endedAt time.Time,
 			maxDistance = *sample.DistanceM
 		}
 	}
-	pauseIntervals := pauseIntervals(pauses, endedAt)
+	pauseIntervals := health.PauseIntervals(pauses, endedAt)
 	bounds := Bounds(maxHrBpm, startsPct)
 	out := make([]Split, 0, maxDistance/1000)
 	previousTime := startedAt
@@ -183,53 +178,8 @@ func Splits(samples []TrackSample, pauses []Pause, startedAt, endedAt time.Time,
 	return out
 }
 
-func pauseIntervals(pauses []Pause, endedAt time.Time) []health.InstantInterval {
-	raw := make([]health.InstantInterval, 0, len(pauses))
-	for _, pause := range pauses {
-		end := endedAt
-		if pause.EndedAt != nil {
-			end = *pause.EndedAt
-		}
-		if end.After(pause.StartedAt) {
-			raw = append(raw, health.InstantInterval{From: pause.StartedAt, To: end})
-		}
-	}
-	return health.MergeIntervals(raw)
-}
-
 func activeSeconds(from, to time.Time, pauses []health.InstantInterval) int {
-	if !to.After(from) {
-		return 0
-	}
-	active := to.Sub(from)
-	for _, pause := range pauses {
-		if !pause.To.After(from) || !pause.From.Before(to) {
-			continue
-		}
-		start := later(pause.From, from)
-		end := earlier(pause.To, to)
-		if end.After(start) {
-			active -= end.Sub(start)
-		}
-	}
-	if active <= 0 {
-		return 0
-	}
-	return int(active / time.Second)
-}
-
-func later(a, b time.Time) time.Time {
-	if a.After(b) {
-		return a
-	}
-	return b
-}
-
-func earlier(a, b time.Time) time.Time {
-	if a.Before(b) {
-		return a
-	}
-	return b
+	return int(health.ActiveDuration(pauses, from, to) / time.Second)
 }
 
 func LiftKg(sets []LiftSet) *float64 {

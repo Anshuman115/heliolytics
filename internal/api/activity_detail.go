@@ -5,14 +5,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"sort"
-	"strconv"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/activitydetail"
 	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
-	"github.com/Anshuman115/heliolytics/internal/readiness"
-	"github.com/Anshuman115/heliolytics/internal/rollup"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
@@ -104,19 +101,23 @@ type phoneDetailParts struct {
 	sets     []activitySetResponse
 	lifts    []activitydetail.LiftSet
 	rounds   []activityRoundResponse
-	pauses   []activitydetail.Pause
+	pauses   []health.Pause
 }
 
 func (h *metricsHandler) activityDetail(w http.ResponseWriter, r *http.Request) {
-	id := pathParam(r, "id")
-	phone, kind, startedAt, ok := parseActivityID(id)
-	if !ok {
+	ctx := r.Context()
+	served, err := h.st.GetServedActivity(ctx, pathParam(r, "id"))
+	if err != nil {
+		writeStoreFailure(w, "activity_detail", err, "")
+		return
+	}
+	if served == nil {
 		middleware.WriteCode(w, http.StatusNotFound, middleware.CodeNotFound)
 		return
 	}
-	ctx := r.Context()
-	if phone {
-		workout, err := h.st.GetFinishedPhoneWorkoutByID(ctx, id)
+	switch served.Origin {
+	case store.ActivityOriginPhone:
+		workout, err := h.st.GetFinishedPhoneWorkoutByID(ctx, served.ID)
 		if err != nil {
 			writeStoreFailure(w, "activity_detail", err, "")
 			return
@@ -125,29 +126,27 @@ func (h *metricsHandler) activityDetail(w http.ResponseWriter, r *http.Request) 
 			middleware.WriteCode(w, http.StatusNotFound, middleware.CodeNotFound)
 			return
 		}
-		h.servePhoneDetail(w, r, id, workout)
-		return
+		h.servePhoneDetail(w, r, *served, workout)
+	case store.ActivityOriginManual:
+		h.serveManualDetail(w, r, *served)
+	default:
+		h.serveStrapDetail(w, r, *served)
 	}
-	row, err := h.st.GetStrapActivity(ctx, startedAt, kind)
-	if err != nil {
-		writeStoreFailure(w, "activity_detail", err, "")
-		return
-	}
-	if row == nil {
-		middleware.WriteCode(w, http.StatusNotFound, middleware.CodeNotFound)
-		return
-	}
-	h.serveStrapDetail(w, r, id, *row)
 }
 
-func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request, id string, workout *store.PhoneWorkout) {
+func inActivityWindow(at, start, end time.Time) bool {
+	return !at.Before(start) && !at.After(end)
+}
+
+func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request,
+	served store.ServedActivity, workout *store.PhoneWorkout) {
 	ctx := r.Context()
 	if workout.EndedAt == nil {
 		middleware.WriteCode(w, http.StatusNotFound, middleware.CodeNotFound)
 		return
 	}
-	startedAt := workout.StartedAt.UTC()
-	endedAt := workout.EndedAt.UTC()
+	startedAt := served.Row.StartedAt.UTC()
+	endedAt := served.Row.EndedAt.UTC()
 	parts, err := parsePhoneDetail(workout)
 	if err != nil {
 		writeStoreFailure(w, "activity_detail", err, "")
@@ -155,10 +154,13 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 	}
 	samples := append([]store.PhoneWorkoutSample(nil), workout.Samples...)
 	sort.SliceStable(samples, func(i, j int) bool { return samples[i].TS.Before(samples[j].TS) })
-	var zoneSamples []activitydetail.Sample
-	var loadSamples []health.HeartRateSample
+	zoneSamples := make([]activitydetail.Sample, 0, len(samples))
+	loadSamples := make([]health.HeartRateSample, 0, len(samples))
 	splitSamples := make([]activitydetail.TrackSample, 0, len(samples))
 	for _, sample := range samples {
+		if !inActivityWindow(sample.TS, startedAt, endedAt) {
+			continue
+		}
 		if sample.HR != nil {
 			zoneSamples = append(zoneSamples, activitydetail.Sample{At: sample.TS, BPM: *sample.HR})
 			loadSamples = append(loadSamples, health.HeartRateSample{At: sample.TS, BPM: *sample.HR})
@@ -177,11 +179,12 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 		writeStoreFailure(w, "activity_detail", err, "")
 		return
 	}
-	trainingLoad, loadUsual, err := h.activityLoadFigures(ctx, startedAt, loadSamples, profile)
+	loads, err := h.newActivityLoads(ctx, profile, startedAt.Add(-30*24*time.Hour), startedAt)
 	if err != nil {
 		writeStoreFailure(w, "activity_detail", err, "")
 		return
 	}
+	trainingLoad, loadUsual := loads.figures(served.ID, startedAt, loadSamples)
 	sportID := workout.SportID
 	weekSessions, err := h.activityWeekSessions(ctx, startedAt, &sportID, 0)
 	if err != nil {
@@ -191,20 +194,20 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 	dayKey := health.DayOf(startedAt).Format(health.DateLayout)
 	duration := int(endedAt.Sub(startedAt).Seconds())
 	var compare *activitydetail.Compare
-	previous, err := h.st.LatestFinishedPhoneWorkoutBefore(ctx, workout.SportID, startedAt)
+	previous, err := h.st.LatestSportWorkoutBefore(ctx, workout.SportID, startedAt)
 	if err != nil {
 		writeStoreFailure(w, "activity_detail", err, "")
 		return
 	}
 	if previous != nil {
-		previousLifts, err := parseEventLifts(previous.Events)
+		_, previousLifts, err := parsePhoneEvents(previous.Events)
 		if err != nil {
 			writeStoreFailure(w, "activity_detail", err, "")
 			return
 		}
 		compare = activitydetail.CompareWorkouts(
 			activitydetail.WorkoutCompare{
-				ID: id, DayKey: dayKey, DurationSec: duration,
+				ID: served.ID, DayKey: dayKey, DurationSec: duration,
 				DistanceM: workout.DistanceM, Sets: parts.lifts,
 			},
 			activitydetail.WorkoutCompare{
@@ -215,7 +218,7 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 	}
 	splits := activitydetail.Splits(splitSamples, parts.pauses, startedAt, endedAt, maxHrBpm, zoneStarts(profile))
 	response := activityDetailResponse{
-		ID: id, Kind: health.KindWorkout, DayKey: dayKey,
+		ID: served.ID, Kind: health.KindWorkout, DayKey: dayKey,
 		StartedAt: formatInstant(startedAt), EndedAt: formatInstant(endedAt),
 		DurationSec: duration, SportType: 0, SportName: "",
 		DistanceM: workout.DistanceM, Steps: workout.Steps, HasDetail: false,
@@ -232,21 +235,28 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, response)
 }
 
-func (h *metricsHandler) serveStrapDetail(w http.ResponseWriter, r *http.Request, id string, row health.ActivityRow) {
+func (h *metricsHandler) serveStrapDetail(w http.ResponseWriter, r *http.Request, served store.ServedActivity) {
 	ctx := r.Context()
+	row := served.Row
 	startedAt := row.StartedAt.UTC()
 	endedAt := row.EndedAt.UTC()
-	hrSamples, err := h.st.WorkoutHRSamples(ctx, startedAt)
-	if err != nil {
-		writeStoreFailure(w, "activity_detail", err, "")
-		return
-	}
-	if row.Kind != health.KindWorkout {
-		hrSamples = nil
+	var hrSamples []health.HeartRateSample
+	var err error
+	if served.OriginalKind == health.KindWorkout {
+		hrSamples, err = h.st.WorkoutHRSamples(ctx, served.OriginalStart)
+		if err != nil {
+			writeStoreFailure(w, "activity_detail", err, "")
+			return
+		}
 	}
 	zoneSamples := make([]activitydetail.Sample, 0, len(hrSamples))
+	loadSamples := make([]health.HeartRateSample, 0, len(hrSamples))
 	for _, sample := range hrSamples {
+		if !inActivityWindow(sample.At, startedAt, endedAt) {
+			continue
+		}
 		zoneSamples = append(zoneSamples, activitydetail.Sample{At: sample.At, BPM: sample.BPM})
+		loadSamples = append(loadSamples, sample)
 	}
 	profile, err := h.st.GetProfile(ctx)
 	if err != nil {
@@ -258,11 +268,12 @@ func (h *metricsHandler) serveStrapDetail(w http.ResponseWriter, r *http.Request
 		writeStoreFailure(w, "activity_detail", err, "")
 		return
 	}
-	trainingLoad, loadUsual, err := h.activityLoadFigures(ctx, startedAt, hrSamples, profile)
+	loads, err := h.newActivityLoads(ctx, profile, startedAt.Add(-30*24*time.Hour), startedAt)
 	if err != nil {
 		writeStoreFailure(w, "activity_detail", err, "")
 		return
 	}
+	trainingLoad, loadUsual := loads.figures(served.ID, startedAt, loadSamples)
 	weekSessions, err := h.activityWeekSessions(ctx, startedAt, nil, row.SportType)
 	if err != nil {
 		writeStoreFailure(w, "activity_detail", err, "")
@@ -279,7 +290,7 @@ func (h *metricsHandler) serveStrapDetail(w http.ResponseWriter, r *http.Request
 	if previous != nil {
 		compare = activitydetail.CompareWorkouts(
 			activitydetail.WorkoutCompare{
-				ID: id, DayKey: dayKey, DurationSec: duration, AvgHR: row.AvgHR,
+				ID: served.ID, DayKey: dayKey, DurationSec: duration, AvgHR: row.AvgHR,
 			},
 			activitydetail.WorkoutCompare{
 				ID: previous.ID, DayKey: health.DayOf(previous.StartedAt).Format(health.DateLayout),
@@ -288,8 +299,8 @@ func (h *metricsHandler) serveStrapDetail(w http.ResponseWriter, r *http.Request
 			})
 	}
 	var recoveryHours, hrDropBpm *int
-	if row.Kind == health.KindWorkout {
-		figures, err := h.st.WorkoutRecovery(ctx, startedAt)
+	if row.Kind == health.KindWorkout && served.OriginalKind == health.KindWorkout {
+		figures, err := h.st.WorkoutRecovery(ctx, served.OriginalStart)
 		if err != nil {
 			writeStoreFailure(w, "activity_detail", err, "")
 			return
@@ -306,7 +317,7 @@ func (h *metricsHandler) serveStrapDetail(w http.ResponseWriter, r *http.Request
 		source = "recorded"
 	}
 	response := activityDetailResponse{
-		ID: id, Kind: row.Kind, DayKey: dayKey,
+		ID: served.ID, Kind: row.Kind, DayKey: dayKey,
 		StartedAt: formatInstant(startedAt), EndedAt: formatInstant(endedAt),
 		DurationSec: duration, SportType: row.SportType, SportName: sportName,
 		Calories: row.Calories, AvgHr: row.AvgHR, MaxHr: row.MaxHR, MinHr: row.MinHR,
@@ -324,6 +335,52 @@ func (h *metricsHandler) serveStrapDetail(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, response)
 }
 
+func (h *metricsHandler) serveManualDetail(w http.ResponseWriter, r *http.Request, served store.ServedActivity) {
+	ctx := r.Context()
+	startedAt := served.Row.StartedAt.UTC()
+	endedAt := served.Row.EndedAt.UTC()
+	dayKey := health.DayOf(startedAt).Format(health.DateLayout)
+	duration := int(endedAt.Sub(startedAt).Seconds())
+	weekSessions := 0
+	var compare *activitydetail.Compare
+	if served.SportID != nil {
+		var err error
+		weekSessions, err = h.activityWeekSessions(ctx, startedAt, served.SportID, 0)
+		if err != nil {
+			writeStoreFailure(w, "activity_detail", err, "")
+			return
+		}
+		previous, err := h.st.LatestSportWorkoutBefore(ctx, *served.SportID, startedAt)
+		if err != nil {
+			writeStoreFailure(w, "activity_detail", err, "")
+			return
+		}
+		if previous != nil {
+			_, previousLifts, err := parsePhoneEvents(previous.Events)
+			if err != nil {
+				writeStoreFailure(w, "activity_detail", err, "")
+				return
+			}
+			compare = activitydetail.CompareWorkouts(
+				activitydetail.WorkoutCompare{ID: served.ID, DayKey: dayKey, DurationSec: duration},
+				activitydetail.WorkoutCompare{
+					ID: previous.ID, DayKey: health.DayOf(previous.StartedAt).Format(health.DateLayout),
+					DurationSec: int(previous.EndedAt.Sub(previous.StartedAt).Seconds()),
+					DistanceM:   previous.DistanceM, AvgHR: previous.AvgHR, Sets: previousLifts,
+				})
+		}
+	}
+	response := activityDetailResponse{
+		ID: served.ID, Kind: health.KindWorkout, DayKey: dayKey,
+		StartedAt: formatInstant(startedAt), EndedAt: formatInstant(endedAt),
+		DurationSec: duration, SportType: 0, SportName: "",
+		HasDetail: false, Source: "recorded", CaloriesEstimated: false,
+		Zones:         []activitydetail.Zone{},
+		CompareToLast: compare, WeekSessions: weekSessions,
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
 func activityTrainingEffect(value *float64) *float64 {
 	if value == nil || *value < 0 || *value > 5 {
 		return nil
@@ -332,28 +389,21 @@ func activityTrainingEffect(value *float64) *float64 {
 	return &rounded
 }
 
-func parseActivityID(id string) (phone bool, kind string, startedAt time.Time, ok bool) {
-	if len(id) == 20 && id[:4] == "act_" {
-		for i := 4; i < len(id); i++ {
-			c := id[i]
-			if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-				return false, "", time.Time{}, false
-			}
+func parsePhoneEvents(raw []byte) ([]phoneEventPayload, []activitydetail.LiftSet, error) {
+	if len(raw) == 0 {
+		return nil, nil, nil
+	}
+	var events []phoneEventPayload
+	if err := json.Unmarshal(raw, &events); err != nil {
+		return nil, nil, err
+	}
+	var lifts []activitydetail.LiftSet
+	for _, event := range events {
+		if event.Type == "set" {
+			lifts = append(lifts, activitydetail.LiftSet{Kg: event.Kg, Reps: event.Reps})
 		}
-		return true, health.KindWorkout, time.Time{}, true
 	}
-	if len(id) < 2 || (id[0] != 'w' && id[0] != 'u') {
-		return false, "", time.Time{}, false
-	}
-	seconds, err := strconv.ParseInt(id[1:], 10, 64)
-	if err != nil || strconv.FormatInt(seconds, 10) != id[1:] {
-		return false, "", time.Time{}, false
-	}
-	kind = health.KindWorkout
-	if id[0] == 'u' {
-		kind = health.KindAuto
-	}
-	return false, kind, time.Unix(seconds, 0).UTC(), true
+	return events, lifts, nil
 }
 
 func parsePhoneDetail(workout *store.PhoneWorkout) (phoneDetailParts, error) {
@@ -365,12 +415,13 @@ func parsePhoneDetail(workout *store.PhoneWorkout) (phoneDetailParts, error) {
 		}
 		out.exercise = plan.Exercise
 	}
-	if len(workout.Events) > 0 {
-		if err := json.Unmarshal(workout.Events, &out.events); err != nil {
-			return out, err
-		}
+	events, lifts, err := parsePhoneEvents(workout.Events)
+	if err != nil {
+		return out, err
 	}
-	for _, event := range out.events {
+	out.events = events
+	out.lifts = lifts
+	for _, event := range events {
 		if event.Type != "set" {
 			continue
 		}
@@ -382,7 +433,6 @@ func parsePhoneDetail(workout *store.PhoneWorkout) (phoneDetailParts, error) {
 			set.At = &at
 		}
 		out.sets = append(out.sets, set)
-		out.lifts = append(out.lifts, activitydetail.LiftSet{Kg: event.Kg, Reps: event.Reps})
 	}
 	if len(workout.PeakHRByRound) > 0 {
 		var peaks []phonePeakPayload
@@ -396,23 +446,6 @@ func parsePhoneDetail(workout *store.PhoneWorkout) (phoneDetailParts, error) {
 	if len(workout.Pauses) > 0 {
 		if err := json.Unmarshal(workout.Pauses, &out.pauses); err != nil {
 			return out, err
-		}
-	}
-	return out, nil
-}
-
-func parseEventLifts(raw []byte) ([]activitydetail.LiftSet, error) {
-	if len(raw) == 0 {
-		return nil, nil
-	}
-	var events []phoneEventPayload
-	if err := json.Unmarshal(raw, &events); err != nil {
-		return nil, err
-	}
-	var out []activitydetail.LiftSet
-	for _, event := range events {
-		if event.Type == "set" {
-			out = append(out, activitydetail.LiftSet{Kg: event.Kg, Reps: event.Reps})
 		}
 	}
 	return out, nil
@@ -444,70 +477,4 @@ func (h *metricsHandler) activityWeekSessions(ctx context.Context, startedAt tim
 		}
 	}
 	return count, nil
-}
-
-func (h *metricsHandler) activityLoadFigures(ctx context.Context, startedAt time.Time,
-	currentHR []health.HeartRateSample, profile store.Profile) (*float64, *float64, error) {
-	params := readiness.DefaultParams()
-	fromDay := health.DayOf(startedAt.Add(-30*24*time.Hour)).AddDate(0, 0, -params.BaselineDays)
-	toDay := health.DayOf(startedAt)
-	days, err := h.st.ListDays(ctx, formatDay(fromDay), formatDay(toDay))
-	if err != nil {
-		return nil, nil, err
-	}
-	resting := make(map[int]float64, len(days))
-	for _, day := range days {
-		if day.RestingHr == nil {
-			continue
-		}
-		parsed, err := health.ParseDay(day.DayKey)
-		if err != nil {
-			continue
-		}
-		resting[readiness.DateKey(parsed)] = *day.RestingHr
-	}
-	sex := ""
-	if profile.Sex != nil {
-		sex = *profile.Sex
-	}
-	loadOf := func(workoutStart time.Time, samples []health.HeartRateSample) *float64 {
-		day := health.DayOf(workoutStart)
-		var currentResting *float64
-		if value, ok := resting[readiness.DateKey(day)]; ok {
-			currentResting = new(value)
-		}
-		return rollup.Load(day, samples, profile.BirthDate, sex, resting, currentResting, params)
-	}
-	var trainingLoad *float64
-	if raw := loadOf(startedAt, currentHR); raw != nil {
-		rounded := roundOne(*raw)
-		trainingLoad = &rounded
-	}
-	windowStart := startedAt.Add(-30 * 24 * time.Hour)
-	strapInputs, err := h.st.StrapWorkoutLoadInputs(ctx, windowStart, startedAt)
-	if err != nil {
-		return nil, nil, err
-	}
-	phoneInputs, err := h.st.PhoneWorkoutLoadInputs(ctx, windowStart, startedAt)
-	if err != nil {
-		return nil, nil, err
-	}
-	loaded := make([]activitydetail.LoadWorkout, 0, len(strapInputs)+len(phoneInputs))
-	for _, input := range strapInputs {
-		loaded = append(loaded, activitydetail.LoadWorkout{
-			StartedAt: input.StartedAt, Load: loadOf(input.StartedAt, input.Samples),
-		})
-	}
-	for _, input := range phoneInputs {
-		loaded = append(loaded, activitydetail.LoadWorkout{
-			StartedAt: input.StartedAt, Load: loadOf(input.StartedAt, input.Samples),
-		})
-	}
-	usual := activitydetail.LoadUsual(startedAt, loaded)
-	var loadUsual *float64
-	if usual != nil {
-		rounded := roundOne(*usual)
-		loadUsual = &rounded
-	}
-	return trainingLoad, loadUsual, nil
 }

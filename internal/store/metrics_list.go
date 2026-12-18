@@ -214,51 +214,29 @@ func (s *Store) ListActivities(ctx context.Context, from, to string) ([]Activity
 	if err != nil {
 		return nil, err
 	}
-	toAt := nextDay(toDay)
-	views, err := listStrapActivityViews(ctx, s.q, fromDay, toAt)
+	served, err := s.ListServedActivities(ctx, fromDay, nextDay(toDay))
 	if err != nil {
 		return nil, err
 	}
-	out := make([]ActivityMetric, 0, len(views))
-	for _, view := range views {
-		if view.Deleted || !activityInDayRange(health.DayOf(view.Row.StartedAt), fromDay, toDay) {
+	out := make([]ActivityMetric, 0, len(served))
+	for _, activity := range served {
+		day := health.DayOf(activity.Row.StartedAt)
+		if day.Before(fromDay) || day.After(toDay) {
 			continue
 		}
-		out = append(out, ActivityMetric{
-			DayKey:      health.DayOf(view.Row.StartedAt).Format(health.DateLayout),
-			DurationSec: int(view.Row.EndedAt.Sub(view.Row.StartedAt).Seconds()),
-			Row:         view.Row,
-			ID:          view.ID,
-		})
-	}
-	phoneMetrics, err := phoneActivityMetrics(ctx, s.q, fromDay, toAt)
-	if err != nil {
-		return nil, err
-	}
-	for _, metric := range phoneMetrics {
-		if metricInDayRange(metric.DayKey, from, to) {
-			out = append(out, metric)
+		metric := ActivityMetric{
+			DayKey:      day.Format(health.DateLayout),
+			DurationSec: int(activity.Row.EndedAt.Sub(activity.Row.StartedAt).Seconds()),
+			Row:         activity.Row,
+			ID:          activity.ID,
+			SportID:     activity.SportID,
+			Sets:        activity.Sets,
 		}
-	}
-	manualMetrics, err := manualActivityMetrics(ctx, s.q, fromDay, toAt)
-	if err != nil {
-		return nil, err
-	}
-	for _, metric := range manualMetrics {
-		if metricInDayRange(metric.DayKey, from, to) {
-			out = append(out, metric)
+		if activity.DistanceM != nil {
+			metric.DistanceM = new(float64(*activity.DistanceM))
 		}
+		out = append(out, metric)
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		if !a.Row.StartedAt.Equal(b.Row.StartedAt) {
-			return a.Row.StartedAt.Before(b.Row.StartedAt)
-		}
-		if a.Row.Kind != b.Row.Kind {
-			return a.Row.Kind < b.Row.Kind
-		}
-		return a.ID < b.ID
-	})
 	return out, nil
 }
 

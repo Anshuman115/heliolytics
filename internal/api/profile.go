@@ -188,7 +188,6 @@ func (h *profileHandler) putHrZones(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// resolveMaxHR builds the shared max-HR input for a profile at now.
 func zoneStarts(p store.Profile) [5]int {
 	if p.ZoneStartsPct != nil {
 		return *p.ZoneStartsPct
@@ -196,6 +195,7 @@ func zoneStarts(p store.Profile) [5]int {
 	return maxhr.ZoneStartsPct
 }
 
+// resolveMaxHR builds the shared max-HR input for a profile at now.
 func resolveMaxHR(ctx context.Context, st *store.Store, p store.Profile, now time.Time) (int, string, error) {
 	obs, err := st.MaxHRObservations(ctx, now.Add(-maxhr.Window), now)
 	if err != nil {

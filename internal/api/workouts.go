@@ -59,7 +59,7 @@ type workoutResponse struct {
 	Laps          json.RawMessage             `json:"laps"`
 	Pauses        json.RawMessage             `json:"pauses"`
 	GPS           []workoutTrackPointResponse `json:"gps"`
-	HRSamples     []workoutHRSampleResponse   `json:"hrSamples,omitempty"`
+	HRSamples     []workoutHRSampleResponse   `json:"hrSamples"`
 }
 
 var workoutFields = map[string]bool{
@@ -532,6 +532,7 @@ func workoutResponseOf(workout store.PhoneWorkout) workoutResponse {
 		Laps:          json.RawMessage(responseJSON(workout.Laps)),
 		Pauses:        json.RawMessage(responseJSON(workout.Pauses)),
 		GPS:           []workoutTrackPointResponse{},
+		HRSamples:     []workoutHRSampleResponse{},
 	}
 	for _, sample := range workout.Samples {
 		if sample.Lat != nil && sample.LNG != nil {

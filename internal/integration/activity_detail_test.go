@@ -200,8 +200,8 @@ func TestActivityDetailStrapWorkoutZonesAndRecovery(t *testing.T) {
 		t.Fatalf("strap hr/effect = %+v", body)
 	}
 	wantZones := []activityDetailZoneBody{
-		{Zone: 0, Sec: 5}, {Zone: 1, Sec: 0}, {Zone: 2, Sec: 1},
-		{Zone: 3, Sec: 10}, {Zone: 4, Sec: 0}, {Zone: 5, Sec: 0},
+		{Zone: 0, Sec: 5}, {Zone: 1, Sec: 0}, {Zone: 2, Sec: 0},
+		{Zone: 3, Sec: 6}, {Zone: 4, Sec: 0}, {Zone: 5, Sec: 0},
 	}
 	if fmt.Sprint(body.Zones) != fmt.Sprint(wantZones) {
 		t.Fatalf("zones = %+v, want %+v", body.Zones, wantZones)
@@ -210,8 +210,8 @@ func TestActivityDetailStrapWorkoutZonesAndRecovery(t *testing.T) {
 	for _, zone := range body.Zones {
 		total += zone.Sec
 	}
-	if total != 16 {
-		t.Fatalf("zone seconds = %d, want 16", total)
+	if total != 11 {
+		t.Fatalf("zone seconds = %d, want 11", total)
 	}
 	if body.RecoveryHours == nil || *body.RecoveryHours != 2 || body.HrDropBpm == nil || *body.HrDropBpm != 24 {
 		t.Fatalf("recovery = %+v, want hours 2 and drop 24", body)

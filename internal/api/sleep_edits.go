@@ -57,34 +57,12 @@ type sleepDeletedResponse struct {
 }
 
 func prepareSleepEdit(_ *http.Request, body []byte) (any, error) {
-	invalid := middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
-	fields, failure := strictObject(body)
+	invalid := func() *middleware.Error {
+		return middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
+	}
+	start, end, failure := parseStartEndBody(body, invalid)
 	if failure != nil {
 		return nil, failure
-	}
-	if len(fields) != 2 {
-		return nil, invalid
-	}
-	startRaw, okStart := fields["start"]
-	endRaw, okEnd := fields["end"]
-	if !okStart || !okEnd {
-		return nil, invalid
-	}
-	startText, ok := decodeString(startRaw)
-	if !ok {
-		return nil, invalid
-	}
-	endText, ok := decodeString(endRaw)
-	if !ok {
-		return nil, invalid
-	}
-	start, err := time.Parse(time.RFC3339, startText)
-	if err != nil {
-		return nil, invalid
-	}
-	end, err := time.Parse(time.RFC3339, endText)
-	if err != nil {
-		return nil, invalid
 	}
 	return sleepEditPayload{start: start, end: end}, nil
 }

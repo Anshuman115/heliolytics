@@ -28,16 +28,11 @@ type Sample struct {
 	DistanceM *int
 }
 
-type Pause struct {
-	StartedAt time.Time  `json:"startedAt"`
-	EndedAt   *time.Time `json:"endedAt"`
-}
-
 type Workout struct {
 	ID        string
 	StartedAt time.Time
 	EndedAt   time.Time
-	Pauses    []Pause
+	Pauses    []health.Pause
 	Samples   []Sample
 }
 
@@ -99,10 +94,10 @@ func Compute(day time.Time, minutes []Minute, workouts []Workout) Day {
 	}
 
 	for _, w := range workouts {
-		if w.EndedAt.IsZero() || !w.EndedAt.After(w.StartedAt) {
+		if !w.EndedAt.After(w.StartedAt) {
 			continue
 		}
-		pauses := mergedPauses(w)
+		pauses := health.PauseIntervals(w.Pauses, w.EndedAt)
 		markCovered(covered, w, rangeStart, rangeEnd)
 		allocateRoute(w, pauses, rangeStart, rangeEnd, dayIndex, routeDay, &routeHour, &routeHourSet, routeByWorkout)
 	}
@@ -184,23 +179,9 @@ func round2(v float64) float64 { return math.Round(v*100) / 100 }
 
 func minuteFloor(at time.Time) time.Time { return at.UTC().Truncate(time.Minute) }
 
-func mergedPauses(w Workout) []health.InstantInterval {
-	raw := make([]health.InstantInterval, 0, len(w.Pauses))
-	for _, p := range w.Pauses {
-		end := w.EndedAt
-		if p.EndedAt != nil {
-			end = *p.EndedAt
-		}
-		if end.After(p.StartedAt) {
-			raw = append(raw, health.InstantInterval{From: p.StartedAt, To: end})
-		}
-	}
-	return health.MergeIntervals(raw)
-}
-
 func markCovered(covered map[int64]struct{}, w Workout, rangeStart, rangeEnd time.Time) {
-	start := later(w.StartedAt, rangeStart)
-	end := earlier(w.EndedAt, rangeEnd)
+	start := health.Later(w.StartedAt, rangeStart)
+	end := health.Earlier(w.EndedAt, rangeEnd)
 	if !end.After(start) {
 		return
 	}
@@ -221,28 +202,28 @@ func allocateRoute(w Workout, pauses []health.InstantInterval, rangeStart, range
 	for i := 0; i+1 < len(withDistance); i++ {
 		a, b := withDistance[i], withDistance[i+1]
 		delta := *b.DistanceM - *a.DistanceM
-		if delta <= 0 {
+		if delta <= 0 || !b.TS.After(a.TS) {
 			continue
 		}
-		start := later(a.TS, w.StartedAt)
-		end := earlier(b.TS, w.EndedAt)
+		total := b.TS.Sub(a.TS)
+		start := health.Later(a.TS, w.StartedAt)
+		end := health.Earlier(b.TS, w.EndedAt)
 		if !end.After(start) {
 			continue
 		}
-		total := end.Sub(start)
-		scanStart := later(start, rangeStart)
-		scanEnd := earlier(end, rangeEnd)
+		scanStart := health.Later(start, rangeStart)
+		scanEnd := health.Earlier(end, rangeEnd)
 		if !scanEnd.After(scanStart) {
 			continue
 		}
 		for m := minuteFloor(scanStart); m.Before(scanEnd); m = m.Add(time.Minute) {
 			minuteEnd := m.Add(time.Minute)
-			overlapStart := later(start, m)
-			overlapEnd := earlier(end, minuteEnd)
+			overlapStart := health.Later(start, m)
+			overlapEnd := health.Earlier(end, minuteEnd)
 			if !overlapEnd.After(overlapStart) {
 				continue
 			}
-			active := overlapEnd.Sub(overlapStart) - pausedOverlap(pauses, overlapStart, overlapEnd)
+			active := overlapEnd.Sub(overlapStart) - health.PausedOverlap(pauses, overlapStart, overlapEnd)
 			if active <= 0 {
 				continue
 			}
@@ -258,33 +239,4 @@ func allocateRoute(w Workout, pauses []health.InstantInterval, rangeStart, range
 			routeByWorkout[idx][w.ID] += share
 		}
 	}
-}
-
-func pausedOverlap(pauses []health.InstantInterval, from, to time.Time) time.Duration {
-	var total time.Duration
-	for _, p := range pauses {
-		if !p.To.After(from) || !p.From.Before(to) {
-			continue
-		}
-		start := later(p.From, from)
-		end := earlier(p.To, to)
-		if end.After(start) {
-			total += end.Sub(start)
-		}
-	}
-	return total
-}
-
-func later(a, b time.Time) time.Time {
-	if a.After(b) {
-		return a
-	}
-	return b
-}
-
-func earlier(a, b time.Time) time.Time {
-	if a.Before(b) {
-		return a
-	}
-	return b
 }

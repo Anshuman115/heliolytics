@@ -128,16 +128,15 @@ func (t *Tx) ReadRollupInputs(ctx context.Context, fromDay, toDay time.Time) (Ro
 }
 
 func listActivities(ctx context.Context, q *db.Queries, fromDay, toDay time.Time) ([]health.ActivityRow, error) {
-	views, err := listStrapActivityViews(ctx, q, fromDay, nextDay(toDay))
+	served, err := listServedActivities(ctx, q, fromDay, nextDay(toDay))
 	if err != nil {
 		return nil, err
 	}
-	out := make([]health.ActivityRow, 0, len(views))
-	for _, view := range views {
-		if view.Deleted {
-			continue
+	out := make([]health.ActivityRow, 0, len(served))
+	for _, activity := range served {
+		if activity.Origin == ActivityOriginStrap {
+			out = append(out, activity.Row)
 		}
-		out = append(out, view.Row)
 	}
 	return out, nil
 }

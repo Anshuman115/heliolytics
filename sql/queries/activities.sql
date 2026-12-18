@@ -125,28 +125,3 @@ WHERE kind = 'workout'
 ORDER BY ended_at DESC
 LIMIT 1;
 
--- name: GetActivityByStartKind :one
-SELECT sqlc.embed(activities)
-FROM activities
-WHERE started_at >= sqlc.arg(started_at)::timestamptz
-  AND started_at < sqlc.arg(started_at)::timestamptz + interval '1 second'
-  AND kind = sqlc.arg(kind)::text
-ORDER BY started_at ASC
-LIMIT 1;
-
--- name: LatestWorkoutBefore :one
-SELECT sqlc.embed(activities)
-FROM activities
-WHERE kind = 'workout'
-  AND sport_type = sqlc.arg(sport_type)::smallint
-  AND started_at < sqlc.arg(before_at)::timestamptz
-ORDER BY started_at DESC
-LIMIT 1;
-
--- name: ListWorkoutsInStartRange :many
-SELECT sqlc.embed(activities)
-FROM activities
-WHERE kind = 'workout'
-  AND started_at >= sqlc.arg(from_at)::timestamptz
-  AND started_at < sqlc.arg(to_at)::timestamptz
-ORDER BY started_at ASC;

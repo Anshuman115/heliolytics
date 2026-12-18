@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func intPtr(v int) *int           { return &v }
@@ -137,7 +139,7 @@ func TestSplitsWithInterleavedHRSamplesAndPause(t *testing.T) {
 		{At: at(55), HR: intPtr(150), DistanceM: intPtr(1200)},
 		{At: at(75), HR: intPtr(160), DistanceM: intPtr(2005)},
 	}
-	got := Splits(track, []Pause{
+	got := Splits(track, []health.Pause{
 		{StartedAt: at(25), EndedAt: &pauseEnd},
 	}, base, at(200), 200, starts)
 
@@ -163,7 +165,7 @@ func TestSplitsWithInterleavedHRSamplesAndPause(t *testing.T) {
 	partial := Splits([]TrackSample{
 		{At: at(0), HR: intPtr(140), DistanceM: intPtr(0)},
 		{At: at(60), HR: intPtr(150), DistanceM: intPtr(1000)},
-	}, []Pause{{StartedAt: at(50), EndedAt: &overlapEnd}}, base, at(100), 200, starts)
+	}, []health.Pause{{StartedAt: at(50), EndedAt: &overlapEnd}}, base, at(100), 200, starts)
 	zone3b := 3
 	wantPartial := []Split{{Km: 1, Sec: 50, Zone: &zone3b}}
 	if !reflect.DeepEqual(partial, wantPartial) {

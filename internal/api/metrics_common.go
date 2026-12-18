@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -210,4 +212,44 @@ func shortestClockDelta(from, to int) int {
 		diff += day
 	}
 	return diff
+}
+
+func newID(prefix string) (string, error) {
+	raw := make([]byte, 8)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return prefix + hex.EncodeToString(raw), nil
+}
+
+func parseStartEndBody(body []byte, invalid func() *middleware.Error) (time.Time, time.Time, *middleware.Error) {
+	fields, failure := strictObject(body)
+	if failure != nil {
+		return time.Time{}, time.Time{}, failure
+	}
+	if len(fields) != 2 {
+		return time.Time{}, time.Time{}, invalid()
+	}
+	startRaw, okStart := fields["start"]
+	endRaw, okEnd := fields["end"]
+	if !okStart || !okEnd {
+		return time.Time{}, time.Time{}, invalid()
+	}
+	startText, ok := decodeString(startRaw)
+	if !ok {
+		return time.Time{}, time.Time{}, invalid()
+	}
+	endText, ok := decodeString(endRaw)
+	if !ok {
+		return time.Time{}, time.Time{}, invalid()
+	}
+	start, err := time.Parse(time.RFC3339, startText)
+	if err != nil {
+		return time.Time{}, time.Time{}, invalid()
+	}
+	end, err := time.Parse(time.RFC3339, endText)
+	if err != nil {
+		return time.Time{}, time.Time{}, invalid()
+	}
+	return start, end, nil
 }

@@ -1,8 +1,6 @@
 package api
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"net/http"
 	"strings"
@@ -14,10 +12,7 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
-const (
-	maxActivityEditBody  int64 = 1 << 10
-	manualWorkoutIDBytes       = 8
-)
+const maxActivityEditBody int64 = 1 << 10
 
 type activityEditPayload struct {
 	start time.Time
@@ -59,33 +54,12 @@ func invalidActivityRange() *middleware.Error {
 }
 
 func prepareActivityEdit(_ *http.Request, body []byte) (any, error) {
-	fields, failure := strictObject(body)
+	invalid := func() *middleware.Error {
+		return middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
+	}
+	start, end, failure := parseStartEndBody(body, invalid)
 	if failure != nil {
 		return nil, failure
-	}
-	if len(fields) != 2 {
-		return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
-	}
-	startRaw, okStart := fields["start"]
-	endRaw, okEnd := fields["end"]
-	if !okStart || !okEnd {
-		return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
-	}
-	startText, ok := decodeString(startRaw)
-	if !ok {
-		return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
-	}
-	endText, ok := decodeString(endRaw)
-	if !ok {
-		return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
-	}
-	start, err := time.Parse(time.RFC3339, startText)
-	if err != nil {
-		return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
-	}
-	end, err := time.Parse(time.RFC3339, endText)
-	if err != nil {
-		return nil, middleware.Fail(http.StatusBadRequest, middleware.CodeInvalidBody)
 	}
 	return activityEditPayload{
 		start: start.UTC().Truncate(time.Microsecond),
@@ -152,14 +126,6 @@ func prepareManualWorkout(_ *http.Request, body []byte) (any, error) {
 	}, nil
 }
 
-func newManualWorkoutID() (string, error) {
-	raw := make([]byte, manualWorkoutIDBytes)
-	if _, err := rand.Read(raw); err != nil {
-		return "", err
-	}
-	return "man_" + hex.EncodeToString(raw), nil
-}
-
 func writeActivityFailure(w http.ResponseWriter, route string, err error) {
 	switch {
 	case errors.Is(err, store.ErrActivityNotFound):
@@ -188,7 +154,7 @@ func (h *metricsHandler) createActivity(w http.ResponseWriter, r *http.Request) 
 		middleware.WriteError(w, invalidActivityBody("end must not be in the future"))
 		return
 	}
-	id, err := newManualWorkoutID()
+	id, err := newID("man_")
 	if err != nil {
 		writeStoreFailure(w, "/api/activities", err, "")
 		return

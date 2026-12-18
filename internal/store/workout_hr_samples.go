@@ -97,9 +97,8 @@ func workoutTrackIDs(o health.Observations) []int64 {
 	return ids
 }
 
-// linkWorkoutDetails binds stored detail samples to their canonical workout by
-// track id, and sets activities.has_detail from a linked non-empty stream. The
-// 0x05 and 0x06 uploads run it after reconciliation, so either arrival order
+// linkWorkoutDetails binds detail samples to their canonical workout by track
+// id, sets has_detail, and runs after reconciliation so either upload order
 // links the same rows.
 func (t *Tx) linkWorkoutDetails(ctx context.Context, o health.Observations) error {
 	ids := workoutTrackIDs(o)

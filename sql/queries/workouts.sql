@@ -75,7 +75,7 @@ FROM jsonb_to_recordset(sqlc.arg(samples)::jsonb) AS v(
 );
 
 -- name: ListFinishedPhoneWorkoutsOverlapping :many
-SELECT id, sport_id, started_at, ended_at, distance_m, steps, events
+SELECT id, client_id, sport_id, started_at, ended_at, distance_m, steps, events, pauses
 FROM phone_workouts
 WHERE state = 'finished'
   AND started_at < sqlc.arg(to_at)::timestamptz
@@ -109,51 +109,22 @@ WHERE w.state = 'finished'
   AND s.hr IS NOT NULL
 ORDER BY s.ts ASC, w.client_id ASC;
 
--- name: ListFinishedPhoneWorkoutsDistanceRange :many
-SELECT client_id, id, started_at, ended_at, pauses
-FROM phone_workouts
-WHERE state = 'finished'
-  AND started_at < sqlc.arg(to_at)::timestamptz
-  AND ended_at > sqlc.arg(from_at)::timestamptz
-ORDER BY started_at ASC, id ASC;
-
--- name: ListPhoneWorkoutDistanceSamplesRange :many
-SELECT s.client_id, s.seq, s.ts, s.distance_m
-FROM phone_workout_samples s
-JOIN phone_workouts w ON w.client_id = s.client_id
-WHERE w.state = 'finished'
-  AND w.started_at < sqlc.arg(to_at)::timestamptz
-  AND w.ended_at > sqlc.arg(from_at)::timestamptz
-ORDER BY s.client_id ASC, s.seq ASC;
-
 -- name: GetFinishedPhoneWorkoutClientIDByID :one
 SELECT client_id
 FROM phone_workouts
 WHERE id = sqlc.arg(id)::text AND state = 'finished';
 
--- name: LatestFinishedPhoneWorkoutBefore :one
-SELECT id, started_at, ended_at, distance_m, events
-FROM phone_workouts
-WHERE state = 'finished'
-  AND sport_id = sqlc.arg(sport_id)::text
-  AND started_at < sqlc.arg(before_at)::timestamptz
-ORDER BY started_at DESC, id DESC
-LIMIT 1;
+-- name: ListPhoneWorkoutDistanceSamplesByIDs :many
+SELECT w.id, s.seq, s.ts, s.distance_m
+FROM phone_workout_samples s
+JOIN phone_workouts w ON w.client_id = s.client_id
+WHERE w.id = ANY(sqlc.arg(ids)::text[])
+ORDER BY w.id ASC, s.seq ASC;
 
--- name: ListFinishedPhoneWorkoutsInStartRange :many
-SELECT client_id, started_at
-FROM phone_workouts
-WHERE state = 'finished'
-  AND started_at >= sqlc.arg(from_at)::timestamptz
-  AND started_at < sqlc.arg(to_at)::timestamptz
-ORDER BY started_at ASC, id ASC;
-
--- name: ListFinishedPhoneWorkoutHRSamplesInStartRange :many
-SELECT w.client_id, s.ts, s.hr
-FROM phone_workouts w
-JOIN phone_workout_samples s ON s.client_id = w.client_id
-WHERE w.state = 'finished'
-  AND w.started_at >= sqlc.arg(from_at)::timestamptz
-  AND w.started_at < sqlc.arg(to_at)::timestamptz
+-- name: ListPhoneWorkoutHRSamplesByIDs :many
+SELECT w.id, s.ts, s.hr
+FROM phone_workout_samples s
+JOIN phone_workouts w ON w.client_id = s.client_id
+WHERE w.id = ANY(sqlc.arg(ids)::text[])
   AND s.hr IS NOT NULL
-ORDER BY w.started_at ASC, w.id ASC, s.ts ASC, s.seq ASC;
+ORDER BY w.id ASC, s.ts ASC, s.seq ASC;

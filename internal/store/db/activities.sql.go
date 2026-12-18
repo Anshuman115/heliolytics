@@ -37,55 +37,6 @@ func (q *Queries) DeleteWorkoutSessionsIn(ctx context.Context, keys []pgtype.Tim
 	return err
 }
 
-const getActivityByStartKind = `-- name: GetActivityByStartKind :one
-SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.track_id, activities.sport_subtype, activities.exercise_duration_s, activities.total_duration_s, activities.aerobic_te, activities.anaerobic_te, activities.training_load, activities.vo2max_raw, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
-FROM activities
-WHERE started_at >= $1::timestamptz
-  AND started_at < $1::timestamptz + interval '1 second'
-  AND kind = $2::text
-ORDER BY started_at ASC
-LIMIT 1
-`
-
-type GetActivityByStartKindParams struct {
-	StartedAt pgtype.Timestamptz `json:"started_at"`
-	Kind      string             `json:"kind"`
-}
-
-type GetActivityByStartKindRow struct {
-	Activity Activity `json:"activity"`
-}
-
-func (q *Queries) GetActivityByStartKind(ctx context.Context, arg GetActivityByStartKindParams) (GetActivityByStartKindRow, error) {
-	row := q.db.QueryRow(ctx, getActivityByStartKind, arg.StartedAt, arg.Kind)
-	var i GetActivityByStartKindRow
-	err := row.Scan(
-		&i.Activity.StartedAt,
-		&i.Activity.Kind,
-		&i.Activity.EndedAt,
-		&i.Activity.SportType,
-		&i.Activity.SportName,
-		&i.Activity.Calories,
-		&i.Activity.AvgHr,
-		&i.Activity.MaxHr,
-		&i.Activity.MinHr,
-		&i.Activity.Steps,
-		&i.Activity.TrackID,
-		&i.Activity.SportSubtype,
-		&i.Activity.ExerciseDurationS,
-		&i.Activity.TotalDurationS,
-		&i.Activity.AerobicTe,
-		&i.Activity.AnaerobicTe,
-		&i.Activity.TrainingLoad,
-		&i.Activity.Vo2maxRaw,
-		&i.Activity.HasDetail,
-		&i.Activity.ObservedAt,
-		&i.Activity.SessionID,
-		&i.Activity.DayKey,
-	)
-	return i, err
-}
-
 const insertAutoActivities = `-- name: InsertAutoActivities :exec
 INSERT INTO activities (started_at, kind, ended_at, sport_type, sport_name,
   calories, avg_hr, max_hr, min_hr, steps, has_detail, observed_at, session_id)
@@ -152,55 +103,6 @@ func (q *Queries) InsertAutoActivities(ctx context.Context, arg InsertAutoActivi
 		arg.SessionID,
 	)
 	return err
-}
-
-const latestWorkoutBefore = `-- name: LatestWorkoutBefore :one
-SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.track_id, activities.sport_subtype, activities.exercise_duration_s, activities.total_duration_s, activities.aerobic_te, activities.anaerobic_te, activities.training_load, activities.vo2max_raw, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
-FROM activities
-WHERE kind = 'workout'
-  AND sport_type = $1::smallint
-  AND started_at < $2::timestamptz
-ORDER BY started_at DESC
-LIMIT 1
-`
-
-type LatestWorkoutBeforeParams struct {
-	SportType int16              `json:"sport_type"`
-	BeforeAt  pgtype.Timestamptz `json:"before_at"`
-}
-
-type LatestWorkoutBeforeRow struct {
-	Activity Activity `json:"activity"`
-}
-
-func (q *Queries) LatestWorkoutBefore(ctx context.Context, arg LatestWorkoutBeforeParams) (LatestWorkoutBeforeRow, error) {
-	row := q.db.QueryRow(ctx, latestWorkoutBefore, arg.SportType, arg.BeforeAt)
-	var i LatestWorkoutBeforeRow
-	err := row.Scan(
-		&i.Activity.StartedAt,
-		&i.Activity.Kind,
-		&i.Activity.EndedAt,
-		&i.Activity.SportType,
-		&i.Activity.SportName,
-		&i.Activity.Calories,
-		&i.Activity.AvgHr,
-		&i.Activity.MaxHr,
-		&i.Activity.MinHr,
-		&i.Activity.Steps,
-		&i.Activity.TrackID,
-		&i.Activity.SportSubtype,
-		&i.Activity.ExerciseDurationS,
-		&i.Activity.TotalDurationS,
-		&i.Activity.AerobicTe,
-		&i.Activity.AnaerobicTe,
-		&i.Activity.TrainingLoad,
-		&i.Activity.Vo2maxRaw,
-		&i.Activity.HasDetail,
-		&i.Activity.ObservedAt,
-		&i.Activity.SessionID,
-		&i.Activity.DayKey,
-	)
-	return i, err
 }
 
 const listActivitiesByStartSecond = `-- name: ListActivitiesByStartSecond :many
@@ -507,67 +409,6 @@ func (q *Queries) ListWorkoutSessionsOverlapping(ctx context.Context, arg ListWo
 	items := []ListWorkoutSessionsOverlappingRow{}
 	for rows.Next() {
 		var i ListWorkoutSessionsOverlappingRow
-		if err := rows.Scan(
-			&i.Activity.StartedAt,
-			&i.Activity.Kind,
-			&i.Activity.EndedAt,
-			&i.Activity.SportType,
-			&i.Activity.SportName,
-			&i.Activity.Calories,
-			&i.Activity.AvgHr,
-			&i.Activity.MaxHr,
-			&i.Activity.MinHr,
-			&i.Activity.Steps,
-			&i.Activity.TrackID,
-			&i.Activity.SportSubtype,
-			&i.Activity.ExerciseDurationS,
-			&i.Activity.TotalDurationS,
-			&i.Activity.AerobicTe,
-			&i.Activity.AnaerobicTe,
-			&i.Activity.TrainingLoad,
-			&i.Activity.Vo2maxRaw,
-			&i.Activity.HasDetail,
-			&i.Activity.ObservedAt,
-			&i.Activity.SessionID,
-			&i.Activity.DayKey,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listWorkoutsInStartRange = `-- name: ListWorkoutsInStartRange :many
-SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.track_id, activities.sport_subtype, activities.exercise_duration_s, activities.total_duration_s, activities.aerobic_te, activities.anaerobic_te, activities.training_load, activities.vo2max_raw, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
-FROM activities
-WHERE kind = 'workout'
-  AND started_at >= $1::timestamptz
-  AND started_at < $2::timestamptz
-ORDER BY started_at ASC
-`
-
-type ListWorkoutsInStartRangeParams struct {
-	FromAt pgtype.Timestamptz `json:"from_at"`
-	ToAt   pgtype.Timestamptz `json:"to_at"`
-}
-
-type ListWorkoutsInStartRangeRow struct {
-	Activity Activity `json:"activity"`
-}
-
-func (q *Queries) ListWorkoutsInStartRange(ctx context.Context, arg ListWorkoutsInStartRangeParams) ([]ListWorkoutsInStartRangeRow, error) {
-	rows, err := q.db.Query(ctx, listWorkoutsInStartRange, arg.FromAt, arg.ToAt)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListWorkoutsInStartRangeRow{}
-	for rows.Next() {
-		var i ListWorkoutsInStartRangeRow
 		if err := rows.Scan(
 			&i.Activity.StartedAt,
 			&i.Activity.Kind,

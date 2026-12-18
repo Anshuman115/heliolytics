@@ -115,7 +115,7 @@ func TestRoutePairsSamplesWithDistanceIgnoringHROnlySamples(t *testing.T) {
 		ID:        "act_interleaved",
 		StartedAt: start,
 		EndedAt:   end,
-		Pauses:    []Pause{{StartedAt: at(day, 9, 5), EndedAt: &pauseEnd}},
+		Pauses:    []health.Pause{{StartedAt: at(day, 9, 5), EndedAt: &pauseEnd}},
 		Samples: []Sample{
 			{TS: at(day, 9, 0), DistanceM: new(0)},
 			{TS: at(day, 9, 1)},
@@ -147,7 +147,7 @@ func TestPausedStretchAddsNoRouteMetres(t *testing.T) {
 		ID:        "act_pause",
 		StartedAt: start,
 		EndedAt:   end,
-		Pauses:    []Pause{{StartedAt: at(day, 13, 0), EndedAt: &pauseEnd}},
+		Pauses:    []health.Pause{{StartedAt: at(day, 13, 0), EndedAt: &pauseEnd}},
 		Samples: []Sample{
 			{TS: start, DistanceM: new(0)},
 			{TS: end, DistanceM: new(120)},
@@ -169,7 +169,7 @@ func TestPausedStretchWithOpenEndRunsToWorkoutEnd(t *testing.T) {
 		ID:        "act_open",
 		StartedAt: start,
 		EndedAt:   at(day, 14, 0),
-		Pauses:    []Pause{{StartedAt: at(day, 13, 0)}},
+		Pauses:    []health.Pause{{StartedAt: at(day, 13, 0)}},
 		Samples: []Sample{
 			{TS: start, DistanceM: new(0)},
 			{TS: at(day, 14, 0), DistanceM: new(120)},

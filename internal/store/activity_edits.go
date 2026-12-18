@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"sort"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -48,14 +46,6 @@ type activityOrigin struct {
 	Start  time.Time
 	End    time.Time
 	Source string
-}
-
-type strapActivityView struct {
-	ID       string
-	Row      health.ActivityRow
-	Original health.ActivityRow
-	Edit     *ActivityEdit
-	Deleted  bool
 }
 
 func activityEditOf(row db.ActivityEdit) ActivityEdit {
@@ -140,151 +130,13 @@ func getActivityEdit(ctx context.Context, q *db.Queries, id string) (*ActivityEd
 	return &edit, nil
 }
 
-func listStrapActivityViews(ctx context.Context, q *db.Queries, from, to time.Time) ([]strapActivityView, error) {
-	rows, err := q.ListActivitiesOverlapping(ctx, db.ListActivitiesOverlappingParams{
-		FromAt: tsAt(from), ToAt: tsAt(to),
-	})
-	if err != nil {
-		return nil, err
-	}
-	originals := make([]health.ActivityRow, 0, len(rows))
-	ids := make([]string, 0, len(rows))
-	for _, r := range rows {
-		row := activityRowOf(r.Activity)
-		originals = append(originals, row)
-		ids = append(ids, activityIDOf(row.Kind, row.StartedAt))
-	}
-	edits, err := activityEditsByIDs(ctx, q, ids)
-	if err != nil {
-		return nil, err
-	}
-	views := make([]strapActivityView, 0, len(originals))
-	for i, row := range originals {
-		id := ids[i]
-		edit := edits[id]
-		view := strapActivityView{ID: id, Row: row, Original: row, Edit: edit}
-		if edit != nil {
-			view.Deleted = edit.DeletedAt != nil
-			if edit.EditedStart != nil && edit.EditedEnd != nil {
-				view.Row.StartedAt = *edit.EditedStart
-				view.Row.EndedAt = *edit.EditedEnd
-			}
-			if edit.Kept && row.Kind == health.KindAuto {
-				view.Row.Kind = health.KindWorkout
-			}
-		}
-		views = append(views, view)
-	}
-	sort.SliceStable(views, func(i, j int) bool {
-		if !views[i].Row.StartedAt.Equal(views[j].Row.StartedAt) {
-			return views[i].Row.StartedAt.Before(views[j].Row.StartedAt)
-		}
-		if views[i].Row.Kind != views[j].Row.Kind {
-			return views[i].Row.Kind < views[j].Row.Kind
-		}
-		return views[i].ID < views[j].ID
-	})
-	return views, nil
-}
-
-func phoneActivityMetrics(ctx context.Context, q *db.Queries, from, to time.Time) ([]ActivityMetric, error) {
-	rows, err := q.ListFinishedPhoneWorkoutsOverlapping(ctx, db.ListFinishedPhoneWorkoutsOverlappingParams{
-		FromAt: tsAt(from), ToAt: tsAt(to),
-	})
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]string, 0, len(rows))
-	for _, row := range rows {
-		ids = append(ids, row.ID)
-	}
-	edits, err := activityEditsByIDs(ctx, q, ids)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]ActivityMetric, 0, len(rows))
-	for _, row := range rows {
-		if !row.EndedAt.Valid {
-			continue
-		}
-		edit := edits[row.ID]
-		if edit != nil && edit.DeletedAt != nil {
-			continue
-		}
-		startedAt, endedAt := row.StartedAt.Time.UTC(), row.EndedAt.Time.UTC()
-		if edit != nil && edit.EditedStart != nil && edit.EditedEnd != nil {
-			startedAt, endedAt = *edit.EditedStart, *edit.EditedEnd
-		}
-		out = append(out, ActivityMetric{
-			DayKey:      health.DayOf(startedAt).Format(health.DateLayout),
-			DurationSec: int(endedAt.Sub(startedAt).Seconds()),
-			Row: health.ActivityRow{
-				StartedAt: startedAt,
-				EndedAt:   endedAt,
-				Kind:      health.KindWorkout,
-				Steps:     int4Val(row.Steps),
-			},
-			ID:        row.ID,
-			SportID:   new(row.SportID),
-			DistanceM: int4FloatPtr(row.DistanceM),
-			Sets:      setEventCount(row.Events),
-		})
-	}
-	return out, nil
-}
-
-func manualActivityMetrics(ctx context.Context, q *db.Queries, from, to time.Time) ([]ActivityMetric, error) {
-	rows, err := q.ListManualWorkoutsOverlapping(ctx, db.ListManualWorkoutsOverlappingParams{
-		FromAt: tsAt(from), ToAt: tsAt(to),
-	})
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]string, 0, len(rows))
-	for _, row := range rows {
-		ids = append(ids, row.ID)
-	}
-	edits, err := activityEditsByIDs(ctx, q, ids)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]ActivityMetric, 0, len(rows))
-	for _, row := range rows {
-		edit := edits[row.ID]
-		if edit != nil && edit.DeletedAt != nil {
-			continue
-		}
-		workout := manualWorkoutOf(row)
-		if edit != nil && edit.EditedStart != nil && edit.EditedEnd != nil {
-			workout.StartedAt, workout.EndedAt = *edit.EditedStart, *edit.EditedEnd
-		}
-		out = append(out, workout.Metric())
-	}
-	return out, nil
-}
-
-func parseStrapActivityID(id string) (string, int64, bool) {
-	if len(id) < 2 {
-		return "", 0, false
-	}
-	var kind string
-	switch id[0] {
-	case 'u':
-		kind = health.KindAuto
-	case 'w':
-		kind = health.KindWorkout
-	default:
-		return "", 0, false
-	}
-	unix, err := strconv.ParseInt(id[1:], 10, 64)
-	if err != nil || unix < 0 {
-		return "", 0, false
-	}
-	return kind, unix, true
-}
-
 func getActivityOrigin(ctx context.Context, q *db.Queries, id string) (*activityOrigin, error) {
-	if strings.HasPrefix(id, "man_") {
+	ref, ok := ParseActivityID(id)
+	if !ok {
+		return nil, nil
+	}
+	switch ref.Origin {
+	case ActivityOriginManual:
 		row, err := q.GetManualWorkout(ctx, id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -295,8 +147,7 @@ func getActivityOrigin(ctx context.Context, q *db.Queries, id string) (*activity
 		workout := manualWorkoutOf(row)
 		return &activityOrigin{ID: id, Kind: health.KindWorkout, Start: workout.StartedAt,
 			End: workout.EndedAt, Source: "manual"}, nil
-	}
-	if strings.HasPrefix(id, "act_") {
+	case ActivityOriginPhone:
 		row, err := q.GetPhoneWorkoutByID(ctx, id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -310,26 +161,23 @@ func getActivityOrigin(ctx context.Context, q *db.Queries, id string) (*activity
 		}
 		return &activityOrigin{ID: id, Kind: health.KindWorkout, Start: workout.StartedAt.Time.UTC(),
 			End: workout.EndedAt.Time.UTC(), Source: "phone"}, nil
-	}
-	kind, unix, ok := parseStrapActivityID(id)
-	if !ok {
+	default:
+		rows, err := q.ListActivitiesByStartSecond(ctx, db.ListActivitiesByStartSecondParams{
+			Kind: ref.Kind, Unix: ref.Unix,
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			row := activityRowOf(r.Activity)
+			if activityIDOf(row.Kind, row.StartedAt) != id {
+				continue
+			}
+			return &activityOrigin{ID: id, Kind: row.Kind, Start: row.StartedAt,
+				End: row.EndedAt, Source: "strap"}, nil
+		}
 		return nil, nil
 	}
-	rows, err := q.ListActivitiesByStartSecond(ctx, db.ListActivitiesByStartSecondParams{
-		Kind: kind, Unix: unix,
-	})
-	if err != nil {
-		return nil, err
-	}
-	for _, r := range rows {
-		row := activityRowOf(r.Activity)
-		if activityIDOf(row.Kind, row.StartedAt) != id {
-			continue
-		}
-		return &activityOrigin{ID: id, Kind: row.Kind, Start: row.StartedAt,
-			End: row.EndedAt, Source: "strap"}, nil
-	}
-	return nil, nil
 }
 
 func activityOriginAndEdit(ctx context.Context, q *db.Queries, id string) (*activityOrigin, *ActivityEdit, error) {
@@ -483,24 +331,24 @@ func (t *Tx) InsertManualWorkout(ctx context.Context, workout ManualWorkout) err
 func (s *Store) ListWorkoutSuggestions(ctx context.Context, now time.Time) ([]WorkoutSuggestion, error) {
 	today := health.DayOf(now)
 	first := today.AddDate(0, 0, -6)
-	views, err := listStrapActivityViews(ctx, s.q, first, nextDay(today))
+	served, err := s.ListServedActivities(ctx, first, nextDay(today))
 	if err != nil {
 		return nil, err
 	}
 	out := make([]WorkoutSuggestion, 0)
-	for _, view := range views {
-		if view.Deleted || view.Original.Kind != health.KindAuto {
+	for _, activity := range served {
+		if activity.Origin != ActivityOriginStrap || activity.OriginalKind != health.KindAuto {
 			continue
 		}
-		if view.Edit != nil && (view.Edit.Kept || view.Edit.DismissedAt != nil) {
+		if activity.Edit != nil && (activity.Edit.Kept || activity.Edit.DismissedAt != nil) {
 			continue
 		}
-		day := health.DayOf(view.Row.StartedAt)
+		day := health.DayOf(activity.Row.StartedAt)
 		if day.Before(first) || day.After(today) {
 			continue
 		}
 		out = append(out, WorkoutSuggestion{
-			ID: view.ID, Start: view.Row.StartedAt, End: view.Row.EndedAt,
+			ID: activity.ID, Start: activity.Row.StartedAt, End: activity.Row.EndedAt,
 		})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -570,12 +418,4 @@ func (t *Tx) PutActivityEditRow(ctx context.Context, edit ActivityEdit) error {
 		DismissedAt: tsPtr(edit.DismissedAt),
 		UpdatedAt:   tsAt(edit.UpdatedAt),
 	})
-}
-
-func activityInDayRange(day, from, to time.Time) bool {
-	return !day.Before(from) && !day.After(to)
-}
-
-func metricInDayRange(dayKey string, from, to string) bool {
-	return dayKey >= from && dayKey <= to
 }

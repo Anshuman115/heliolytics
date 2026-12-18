@@ -15,23 +15,26 @@ import (
 )
 
 type activityRowJSON struct {
-	ID          string   `json:"id"`
-	Kind        string   `json:"kind"`
-	DayKey      string   `json:"dayKey"`
-	StartedAt   string   `json:"startedAt"`
-	EndedAt     string   `json:"endedAt"`
-	DurationSec int      `json:"durationSec"`
-	SportType   int      `json:"sportType"`
-	SportName   string   `json:"sportName"`
-	SportID     *string  `json:"sportId"`
-	Calories    *int     `json:"calories"`
-	AvgHr       *int     `json:"avgHr"`
-	MaxHr       *int     `json:"maxHr"`
-	MinHr       *int     `json:"minHr"`
-	Steps       *int     `json:"steps"`
-	DistanceM   *float64 `json:"distanceM"`
-	Sets        *int     `json:"sets"`
-	HasDetail   bool     `json:"hasDetail"`
+	ID           string   `json:"id"`
+	Kind         string   `json:"kind"`
+	DayKey       string   `json:"dayKey"`
+	StartedAt    string   `json:"startedAt"`
+	EndedAt      string   `json:"endedAt"`
+	DurationSec  int      `json:"durationSec"`
+	SportType    int      `json:"sportType"`
+	SportName    string   `json:"sportName"`
+	SportID      *string  `json:"sportId"`
+	Calories     *int     `json:"calories"`
+	AvgHr        *int     `json:"avgHr"`
+	MaxHr        *int     `json:"maxHr"`
+	MinHr        *int     `json:"minHr"`
+	Steps        *int     `json:"steps"`
+	DistanceM    *float64 `json:"distanceM"`
+	Sets         *int     `json:"sets"`
+	HasDetail    bool     `json:"hasDetail"`
+	Auto         *bool    `json:"auto"`
+	TrainingLoad *float64 `json:"trainingLoad"`
+	LoadVsUsual  *float64 `json:"loadVsUsual"`
 }
 
 type suggestionRowJSON struct {

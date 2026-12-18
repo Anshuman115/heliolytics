@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
@@ -10,24 +11,26 @@ import (
 )
 
 type activity struct {
-	ID          string   `json:"id"`
-	Kind        string   `json:"kind"`
-	DayKey      string   `json:"dayKey"`
-	StartedAt   string   `json:"startedAt"`
-	EndedAt     string   `json:"endedAt"`
-	DurationSec int      `json:"durationSec"`
-	SportType   int      `json:"sportType"`
-	SportName   string   `json:"sportName"`
-	SportID     *string  `json:"sportId,omitempty"`
-	Calories    *int     `json:"calories"`
-	AvgHr       *int     `json:"avgHr"`
-	MaxHr       *int     `json:"maxHr"`
-	MinHr       *int     `json:"minHr"`
-	Steps       *int     `json:"steps"`
-	DistanceM   *float64 `json:"distanceM,omitempty"`
-	Sets        *int     `json:"sets,omitempty"`
-	HasDetail   bool     `json:"hasDetail"`
-	Auto        bool     `json:"auto"`
+	ID           string   `json:"id"`
+	Kind         string   `json:"kind"`
+	DayKey       string   `json:"dayKey"`
+	StartedAt    string   `json:"startedAt"`
+	EndedAt      string   `json:"endedAt"`
+	DurationSec  int      `json:"durationSec"`
+	SportType    int      `json:"sportType"`
+	SportName    string   `json:"sportName"`
+	SportID      *string  `json:"sportId,omitempty"`
+	Calories     *int     `json:"calories"`
+	AvgHr        *int     `json:"avgHr"`
+	MaxHr        *int     `json:"maxHr"`
+	MinHr        *int     `json:"minHr"`
+	Steps        *int     `json:"steps"`
+	DistanceM    *float64 `json:"distanceM,omitempty"`
+	Sets         *int     `json:"sets,omitempty"`
+	HasDetail    bool     `json:"hasDetail"`
+	Auto         bool     `json:"auto"`
+	TrainingLoad *float64 `json:"trainingLoad"`
+	LoadVsUsual  *float64 `json:"loadVsUsual"`
 }
 
 type activitiesResponse struct {
@@ -50,12 +53,38 @@ func (h *metricsHandler) activities(w http.ResponseWriter, r *http.Request) {
 		writeStoreFailure(w, "activities", err, "")
 		return
 	}
-	out := make([]activity, 0, len(rows))
+	matched := make([]store.ActivityMetric, 0, len(rows))
 	for _, row := range rows {
-		if !matchesActivityFilters(row, sport, sportType) {
-			continue
+		if matchesActivityFilters(row, sport, sportType) {
+			matched = append(matched, row)
 		}
-		out = append(out, activityOf(row))
+	}
+	var loads *activityLoads
+	if len(matched) > 0 {
+		profile, err := h.st.GetProfile(r.Context())
+		if err != nil {
+			writeStoreFailure(w, "activities", err, "")
+			return
+		}
+		loads, err = h.newActivityLoads(r.Context(), profile,
+			from.Add(-30*24*time.Hour), to.AddDate(0, 0, 1))
+		if err != nil {
+			writeStoreFailure(w, "activities", err, "")
+			return
+		}
+	}
+	out := make([]activity, 0, len(matched))
+	for _, row := range matched {
+		item := activityOf(row)
+		if loads != nil {
+			trainingLoad, loadUsual := loads.figures(row.ID, row.Row.StartedAt, nil)
+			item.TrainingLoad = trainingLoad
+			if trainingLoad != nil && loadUsual != nil && *loadUsual != 0 {
+				ratio := *trainingLoad / *loadUsual
+				item.LoadVsUsual = round2(&ratio)
+			}
+		}
+		out = append(out, item)
 	}
 	writeJSON(w, http.StatusOK, activitiesResponse{Activities: out})
 }

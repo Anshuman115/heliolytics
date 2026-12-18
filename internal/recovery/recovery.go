@@ -39,10 +39,9 @@ type Day struct {
 	WindowHours *int
 }
 
-// Associate maps each workout ID to its winning effect. An effect belongs to a
-// workout only when exactly one workout starts at or before the effect's end
-// time and has a valid HR sample span covering it. The latest end time wins
-// for several effects on one workout.
+// Associate maps each workout ID to its winning effect: an effect matches when
+// exactly one workout starts at or before its end time and its HR span covers
+// it, with the latest end time winning.
 func Associate(effects []Effect, workouts []Workout) map[string]Effect {
 	out := make(map[string]Effect)
 	for _, effect := range effects {
@@ -126,10 +125,9 @@ func hoursLeft(readyAt, now time.Time) (int, bool) {
 	return int((remaining + time.Hour - 1) / time.Hour), false
 }
 
-// HRDrop returns the heart rate one minute before endTime minus the heart rate
-// one minute after it, each the nearest valid sample within 2 seconds (ties
-// earlier). It is nil outside the sample span or when either target has no
-// sample.
+// HRDrop returns the HR one minute before endTime minus one minute after it,
+// each the nearest valid sample within 2 seconds (ties earlier), or nil
+// outside the sample span or when either target has no sample.
 func HRDrop(samples []Sample, endTime time.Time) *int {
 	if len(samples) == 0 {
 		return nil

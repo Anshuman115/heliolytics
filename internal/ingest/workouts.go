@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/Anshuman115/heliolytics/internal/rollup"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
@@ -18,7 +17,7 @@ func SavePhoneWorkout(ctx context.Context, st *store.Store, in store.PhoneWorkou
 			return err
 		}
 		if result.Changed {
-			if err := rollup.Run(ctx, tx, rollup.RunInput{TouchedDays: result.Days}); err != nil {
+			if err := runActivityDays(ctx, tx, result.Days); err != nil {
 				return err
 			}
 		}

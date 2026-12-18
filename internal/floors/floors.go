@@ -46,6 +46,7 @@ type Day struct {
 // Compute derives the day from served minutes oldest first and the daily totals
 // of the thirty-day window, oldest first.
 func Compute(day time.Time, minutes []Minute, daily []DailyTotal) Day {
+	day = health.DayOf(day)
 	out := Day{
 		DayKey:   day.Format(health.DateLayout),
 		Goal:     Goal,

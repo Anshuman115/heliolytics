@@ -1,8 +1,6 @@
 package api
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"math"
@@ -15,10 +13,7 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
-const (
-	maxWorkoutPlanBody int64 = 1 << 10
-	workoutPlanIDBytes       = 8
-)
+const maxWorkoutPlanBody int64 = 1 << 10
 
 type workoutPlansHandler struct {
 	st  *store.Store
@@ -155,14 +150,6 @@ func decodeWorkoutPlanInt(fields map[string]json.RawMessage, name string, nullab
 	return new(int(value)), nil
 }
 
-func newWorkoutPlanID() (string, error) {
-	raw := make([]byte, workoutPlanIDBytes)
-	if _, err := rand.Read(raw); err != nil {
-		return "", err
-	}
-	return "wp_" + hex.EncodeToString(raw), nil
-}
-
 func workoutPlanResponseOf(plan store.WorkoutPlan) workoutPlanResponse {
 	return workoutPlanResponse{
 		ID:           plan.ID,
@@ -190,7 +177,7 @@ func (h *workoutPlansHandler) get(w http.ResponseWriter, r *http.Request) {
 
 func (h *workoutPlansHandler) post(w http.ResponseWriter, r *http.Request) {
 	payload := middleware.Payload(r).(workoutPlanPayload)
-	id, err := newWorkoutPlanID()
+	id, err := newID("wp_")
 	if err != nil {
 		writeStoreFailure(w, "/api/workout-plans", err, "")
 		return

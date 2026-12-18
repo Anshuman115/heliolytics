@@ -27,32 +27,23 @@ func (s *Store) ListDistanceMinutes(ctx context.Context, fromDay, toDay time.Tim
 	return out, nil
 }
 
-// ListDistanceWorkouts returns finished phone workouts overlapping [fromAt,
-// toAt), with pauses and all samples in sequence order.
+// ListDistanceWorkouts returns served finished phone workouts overlapping
+// [fromAt, toAt), with pauses and all samples in sequence order.
 func (s *Store) ListDistanceWorkouts(ctx context.Context, fromAt, toAt time.Time) ([]distance.Workout, error) {
-	rows, err := s.q.ListFinishedPhoneWorkoutsDistanceRange(ctx, db.ListFinishedPhoneWorkoutsDistanceRangeParams{
-		ToAt:   tsAt(toAt),
-		FromAt: tsAt(fromAt),
-	})
+	served, err := s.ListServedActivities(ctx, fromAt, toAt)
 	if err != nil {
 		return nil, err
 	}
-	sampleRows, err := s.q.ListPhoneWorkoutDistanceSamplesRange(ctx, db.ListPhoneWorkoutDistanceSamplesRangeParams{
-		ToAt:   tsAt(toAt),
-		FromAt: tsAt(fromAt),
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]distance.Workout, 0, len(rows))
-	index := make(map[string]int, len(rows))
-	for _, r := range rows {
-		if !r.EndedAt.Valid {
+	out := make([]distance.Workout, 0, len(served))
+	index := make(map[string]int, len(served))
+	ids := make([]string, 0, len(served))
+	for _, activity := range served {
+		if activity.Origin != ActivityOriginPhone {
 			continue
 		}
-		pauses := []distance.Pause{}
-		if len(r.Pauses) > 0 {
-			if err := json.Unmarshal(r.Pauses, &pauses); err != nil {
+		pauses := []health.Pause{}
+		if len(activity.Pauses) > 0 {
+			if err := json.Unmarshal(activity.Pauses, &pauses); err != nil {
 				return nil, err
 			}
 			for i := range pauses {
@@ -63,23 +54,30 @@ func (s *Store) ListDistanceWorkouts(ctx context.Context, fromAt, toAt time.Time
 				}
 			}
 		}
-		index[r.ClientID] = len(out)
+		index[activity.ID] = len(out)
 		out = append(out, distance.Workout{
-			ID:        r.ID,
-			StartedAt: r.StartedAt.Time.UTC(),
-			EndedAt:   r.EndedAt.Time.UTC(),
+			ID:        activity.ID,
+			StartedAt: activity.Row.StartedAt.UTC(),
+			EndedAt:   activity.Row.EndedAt.UTC(),
 			Pauses:    pauses,
 			Samples:   make([]distance.Sample, 0),
 		})
+		ids = append(ids, activity.ID)
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	sampleRows, err := s.q.ListPhoneWorkoutDistanceSamplesByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
 	}
 	for _, r := range sampleRows {
-		idx, ok := index[r.ClientID]
+		idx, ok := index[r.ID]
 		if !ok {
 			continue
 		}
 		out[idx].Samples = append(out[idx].Samples, distance.Sample{
-			TS:        r.Ts.Time.UTC(),
-			DistanceM: int4Val(r.DistanceM),
+			TS: r.Ts.Time.UTC(), DistanceM: int4Val(r.DistanceM),
 		})
 	}
 	return out, nil
