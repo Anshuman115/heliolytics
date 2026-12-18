@@ -348,7 +348,7 @@ func TestActivityDetailUnknownMalformedAndWrongMethod(t *testing.T) {
 	}
 
 	wrong := s.serve(s.newRequest(t, phoneKid, http.MethodPost, "/api/activities/w123", "", nil, ""))
-	if wrong.Code != http.StatusMethodNotAllowed || wrong.Header().Get("Allow") != http.MethodGet {
+	if wrong.Code != http.StatusMethodNotAllowed || wrong.Header().Get("Allow") != "DELETE, GET, PATCH" {
 		t.Fatalf("wrong method = %d allow=%q", wrong.Code, wrong.Header().Get("Allow"))
 	}
 	unsigned := s.serve(mustNewRequest(t, http.MethodGet, "/api/activities/w123"))
