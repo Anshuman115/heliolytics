@@ -142,7 +142,7 @@ FROM activities WHERE kind = 'workout'`); got != "1782094816|6|5383|5383|63|true
 		t.Fatalf("activities = %d, want one fixture workout", len(body.Activities))
 	}
 	allowed := map[string]bool{
-		"kind": true, "dayKey": true, "startedAt": true, "endedAt": true,
+		"id": true, "kind": true, "dayKey": true, "startedAt": true, "endedAt": true,
 		"durationSec": true, "sportType": true, "sportName": true,
 		"calories": true, "avgHr": true, "maxHr": true, "minHr": true,
 		"steps": true, "hasDetail": true,
