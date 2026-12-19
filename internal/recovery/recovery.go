@@ -8,6 +8,10 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
+// EndSlack is how far an effect's end time may follow a workout's clipped HR
+// span end. The strap stamps end_time one second after the summary end.
+const EndSlack = 2 * time.Second
+
 // Effect is one unflagged workout_effects row with an end time.
 type Effect struct {
 	EndTime     time.Time
@@ -41,7 +45,7 @@ type Day struct {
 
 // Associate maps each workout ID to its winning effect: an effect matches when
 // exactly one workout starts at or before its end time and its HR span covers
-// it, with the latest end time winning.
+// it, allowing EndSlack past the span end, with the latest end time winning.
 func Associate(effects []Effect, workouts []Workout) map[string]Effect {
 	out := make(map[string]Effect)
 	for _, effect := range effects {
@@ -51,7 +55,8 @@ func Associate(effects []Effect, workouts []Workout) map[string]Effect {
 			if !workout.HasSpan || workout.StartedAt.After(effect.EndTime) {
 				continue
 			}
-			if effect.EndTime.Before(workout.SpanStart) || effect.EndTime.After(workout.SpanEnd) {
+			if effect.EndTime.Before(workout.SpanStart) ||
+				effect.EndTime.After(workout.SpanEnd.Add(EndSlack)) {
 				continue
 			}
 			count++
@@ -126,8 +131,8 @@ func hoursLeft(readyAt, now time.Time) (int, bool) {
 }
 
 // HRDrop returns the HR one minute before endTime minus one minute after it,
-// each the nearest valid sample within 2 seconds (ties earlier), or nil
-// outside the sample span or when either target has no sample.
+// each the nearest valid sample within 2 seconds (ties earlier), or nil when
+// the before target is outside the sample span or a target has no sample.
 func HRDrop(samples []Sample, endTime time.Time) *int {
 	if len(samples) == 0 {
 		return nil
@@ -143,8 +148,7 @@ func HRDrop(samples []Sample, endTime time.Time) *int {
 	}
 	beforeTarget := endTime.Add(-time.Minute)
 	afterTarget := endTime.Add(time.Minute)
-	if beforeTarget.Before(first) || beforeTarget.After(last) ||
-		afterTarget.Before(first) || afterTarget.After(last) {
+	if beforeTarget.Before(first) || beforeTarget.After(last) {
 		return nil
 	}
 	before, ok := nearestBPM(samples, beforeTarget)

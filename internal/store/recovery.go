@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -75,7 +76,7 @@ func (s *Store) WorkoutRecovery(ctx context.Context, startedAt time.Time) (Worko
 	if spanEnd.Before(spanStart) {
 		return WorkoutRecoveryFigures{}, nil
 	}
-	effects, err := s.recoveryEffectsBetween(ctx, served.Row.StartedAt, spanEnd)
+	effects, err := s.recoveryEffectsBetween(ctx, served.Row.StartedAt, spanEnd.Add(recovery.EndSlack))
 	if err != nil {
 		return WorkoutRecoveryFigures{}, err
 	}
@@ -96,8 +97,52 @@ func (s *Store) WorkoutRecovery(ctx context.Context, startedAt time.Time) (Worko
 		hours := recovery.WindowHours(*effect.RecoveryMin)
 		out.RecoveryHours = &hours
 	}
+	samples, err = s.hrDropSamples(ctx, effect.EndTime, samples)
+	if err != nil {
+		return WorkoutRecoveryFigures{}, err
+	}
 	out.HRDropBpm = recovery.HRDrop(samples, effect.EndTime)
 	return out, nil
+}
+
+// hrDropSamples appends the all-day high-resolution readings within two
+// seconds of the after target, preferring 0x57 over 0x4C over 0x55 over 0x02
+// at one instant so HRDrop keeps the winner.
+func (s *Store) hrDropSamples(ctx context.Context, endTime time.Time, linked []recovery.Sample) ([]recovery.Sample, error) {
+	target := endTime.Add(time.Minute)
+	rows, err := s.ListHighResolutionHeartRate(ctx,
+		target.Add(-2*time.Second), target.Add(2*time.Second+time.Nanosecond))
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return linked, nil
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		if !rows[i].At.Equal(rows[j].At) {
+			return rows[i].At.Before(rows[j].At)
+		}
+		return hrSourceRank(rows[i].Source) < hrSourceRank(rows[j].Source)
+	})
+	out := make([]recovery.Sample, 0, len(linked)+len(rows))
+	out = append(out, linked...)
+	for _, row := range rows {
+		out = append(out, recovery.Sample{At: row.At, BPM: row.BPM})
+	}
+	return out, nil
+}
+
+func hrSourceRank(source string) int {
+	switch source {
+	case health.TypeHRBlocks:
+		return 0
+	case health.TypeHRFlatOlder:
+		return 1
+	case health.TypeHRFlat:
+		return 2
+	default:
+		return 3
+	}
 }
 
 func recoveryEffect(endTime, recoveryMin pgtype.Int8) recovery.Effect {
@@ -128,7 +173,7 @@ func (s *Store) recoveryEffectsBetween(ctx context.Context, from, to time.Time) 
 
 func (s *Store) workoutSampleSpans(ctx context.Context, from, to time.Time) ([]recovery.Workout, error) {
 	served, err := s.ListServedActivities(ctx,
-		from.Add(-time.Microsecond), to.Add(time.Microsecond))
+		from.Add(-recovery.EndSlack-time.Microsecond), to.Add(time.Microsecond))
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +206,7 @@ func (s *Store) workoutSampleSpans(ctx context.Context, from, to time.Time) ([]r
 		}
 		spanStart := health.Later(r.SpanStart.Time.UTC(), activity.Row.StartedAt)
 		spanEnd := health.Earlier(r.SpanEnd.Time.UTC(), activity.Row.EndedAt)
-		if spanEnd.Before(spanStart) || spanEnd.Before(from) {
+		if spanEnd.Before(spanStart) || spanEnd.Add(recovery.EndSlack).Before(from) {
 			continue
 		}
 		out = append(out, recovery.Workout{

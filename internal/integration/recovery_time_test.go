@@ -71,6 +71,16 @@ func seedRecoveryEffect(t *testing.T, s *stack, end time.Time, recoveryMin *int,
 	}
 }
 
+func seedRecoveryAllDaySample(t *testing.T, s *stack, at time.Time, source string, bpm int) {
+	t.Helper()
+	if _, err := s.sql.Exec(t.Context(), `INSERT INTO heart_rate_samples
+		(sampled_at, source, bpm, tz_quarter_hours, session_id, observed_at)
+		VALUES ($1, $2, $3, CASE WHEN $2 = '0x02' THEN 0 ELSE NULL END,
+			'recovery-session', $1)`, at, source, bpm); err != nil {
+		t.Fatalf("seed all-day heart rate: %v", err)
+	}
+}
+
 func decodeRecoveryTime(t *testing.T, s *stack, query string) recoveryTimeBody {
 	t.Helper()
 	recorder := s.get(t, webKid, "/api/recovery-time", query)
@@ -192,6 +202,93 @@ func TestRecoveryTimeAmbiguousWorkoutIsNull(t *testing.T) {
 	if figures, err := s.db.WorkoutRecovery(t.Context(), end.Add(-30*time.Minute)); err != nil ||
 		figures.RecoveryHours != nil || figures.HRDropBpm != nil {
 		t.Fatalf("ambiguous WorkoutRecovery = %+v, %v", figures, err)
+	}
+}
+
+func TestRecoveryTimeEffectEndOneSecondAfterServedEnd(t *testing.T) {
+	s := newStack(t)
+	seedRecoverySession(t, s)
+	start := time.Date(2026, 12, 8, 4, 0, 0, 0, time.UTC)
+	id, track := seedRecoveryWorkout(t, s, start)
+	end := start.Add(time.Hour)
+	seedRecoverySamples(t, s, track, start,
+		recoverySampleSeed{at: start, bpm: 100},
+		recoverySampleSeed{at: end.Add(-time.Minute), bpm: 150},
+		recoverySampleSeed{at: end, bpm: 140},
+		recoverySampleSeed{at: end.Add(time.Second), bpm: 126},
+	)
+	minutes := 1700
+	seedRecoveryEffect(t, s, end.Add(time.Second), &minutes, false)
+
+	body := decodeRecoveryTime(t, s, "date=2026-12-08")
+	if body.WorkoutID == nil || *body.WorkoutID != id ||
+		body.WindowHours == nil || *body.WindowHours != 29 {
+		t.Fatalf("recovery-time = %+v, want workout %s windowHours 29", body, id)
+	}
+
+	detail, _ := decodeActivityDetail(t, s, id)
+	if detail.RecoveryHours == nil || *detail.RecoveryHours != 29 {
+		t.Fatalf("activity detail recoveryHours = %v, want 29", detail.RecoveryHours)
+	}
+}
+
+func TestRecoveryTimeHRDropFromAllDayHeartRate(t *testing.T) {
+	target := time.Minute
+	cases := []struct {
+		name    string
+		seed    func(t *testing.T, s *stack, afterTarget time.Time)
+		wantBpm *int
+	}{
+		{
+			name: "high resolution sample at target wins over 0x02",
+			seed: func(t *testing.T, s *stack, afterTarget time.Time) {
+				seedRecoveryAllDaySample(t, s, afterTarget, "0x57", 119)
+				seedRecoveryAllDaySample(t, s, afterTarget, "0x02", 140)
+			},
+			wantBpm: new(37),
+		},
+		{
+			name: "sample outside two seconds",
+			seed: func(t *testing.T, s *stack, afterTarget time.Time) {
+				seedRecoveryAllDaySample(t, s, afterTarget.Add(3*time.Second), "0x57", 119)
+			},
+		},
+		{
+			name: "minute mean only",
+			seed: func(t *testing.T, s *stack, afterTarget time.Time) {
+				seedRecoveryAllDaySample(t, s, afterTarget, "0x01", 119)
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStack(t)
+			seedRecoverySession(t, s)
+			start := time.Date(2026, 12, 9, 4, 0, 0, 0, time.UTC)
+			id, track := seedRecoveryWorkout(t, s, start)
+			end := start.Add(time.Hour)
+			effectEnd := end.Add(time.Second)
+			seedRecoverySamples(t, s, track, start,
+				recoverySampleSeed{at: start, bpm: 100},
+				recoverySampleSeed{at: effectEnd.Add(-time.Minute), bpm: 156},
+				recoverySampleSeed{at: end, bpm: 140},
+				recoverySampleSeed{at: effectEnd, bpm: 130},
+			)
+			minutes := 1700
+			seedRecoveryEffect(t, s, effectEnd, &minutes, false)
+			tc.seed(t, s, effectEnd.Add(target))
+
+			detail, _ := decodeActivityDetail(t, s, id)
+			if tc.wantBpm == nil {
+				if detail.HrDropBpm != nil {
+					t.Fatalf("hrDropBpm = %d, want null", *detail.HrDropBpm)
+				}
+				return
+			}
+			if detail.HrDropBpm == nil || *detail.HrDropBpm != *tc.wantBpm {
+				t.Fatalf("hrDropBpm = %v, want %d", detail.HrDropBpm, *tc.wantBpm)
+			}
+		})
 	}
 }
 

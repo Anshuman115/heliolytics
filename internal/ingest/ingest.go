@@ -134,6 +134,7 @@ func write(ctx context.Context, tx *store.Tx, meta store.SessionMeta, catalog []
 	if err := markUnmatchedWorkoutDetail(ctx, tx, &batch); err != nil {
 		return parse.ParsedBatch{}, nil, store.Mutation{}, err
 	}
+	markMismatchWarnings(&batch, parsedCatalog, payloads)
 	return batch, codes, mutation, nil
 }
 
