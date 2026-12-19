@@ -99,6 +99,8 @@ A `0x01` step byte of `0xff` means that the strap recorded nothing. A zero is a 
 
 A summary-only workout can displace a detailed winner. A `0x05` upload therefore also refreshes the `0x06` watermark, and removes it when no detailed winner remains. The response still lists only the submitted types.
 
+`0x05` and `0x06` advance one shared transfer mark. Both cursors are stored together only when each is present, both transfers completed (an explicitly `empty` detail without a file counts) and both name the same instant; otherwise neither is stored. A cursor on only one of the two counts as a mismatch. A mismatch warns `workout_mark_mismatch offset=0 count=1` on each of the two types the upload carried; the warning never rejects the type and never changes `complete`. Two equal cursors never warn, even when the pair was withheld for a partial, rejected or empty status, which reports its own reason.
+
 A known key without a parser is stored in `raw_blobs`, is never deleted, and gets the status `raw_only`. It writes no canonical row, so its `dataThrough` is null. It gets no warning. The known keys are listed in `health.KnownRawKeys`:
 
 - Types whose layout is not established: `0x07`, `0x2C`, `0x30`, `0x3F`, `0x40`, `0x08`, `0x0B`, `0x11`, `0x1E`.

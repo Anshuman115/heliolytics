@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/parse"
 )
 
@@ -140,6 +141,74 @@ func TestConfirmedCursors(t *testing.T) {
 			for key, want := range tc.want {
 				if !got[key].Equal(at(want)) {
 					t.Fatalf("cursors[%s] = %v, want %s", key, got[key], want)
+				}
+			}
+		})
+	}
+}
+
+func TestMarkMismatchWarnings(t *testing.T) {
+	const five, six = health.TypeWorkout, health.TypeWorkoutDetail
+	const want = "workout_mark_mismatch offset=0 count=1"
+	pair := map[string][]byte{five: {1}, six: {1}}
+	summaryOnly := map[string][]byte{five: {1}}
+	accepted := parse.TypeResult{Status: "accepted"}
+
+	tests := []struct {
+		name     string
+		catalog  string
+		types    map[string]parse.TypeResult
+		payloads map[string][]byte
+		want     map[string]bool
+	}{
+		{"equal marks",
+			`{"chunked":[{"code":"0x05","cursor":"2026-12-15T15:32:47Z"},{"code":"0x06","cursor":"2026-12-15T15:32:47Z"}]}`,
+			nil, pair, map[string]bool{}},
+		{"equal instants at different offsets",
+			`{"chunked":[{"code":"0x05","cursor":"2026-12-15T15:32:47Z"},{"code":"0x06","cursor":"2026-12-15T21:02:47+05:30"}]}`,
+			nil, pair, map[string]bool{}},
+		{"unequal marks",
+			`{"chunked":[{"code":"0x05","cursor":"2026-12-15T15:32:47Z"},{"code":"0x06","cursor":"2026-12-15T16:33:17.960Z"}]}`,
+			nil, pair, map[string]bool{five: true, six: true}},
+		{"summary cursor only",
+			`{"chunked":[{"code":"0x05","cursor":"2026-12-15T15:32:47Z"},{"code":"0x06"}]}`,
+			nil, pair, map[string]bool{five: true, six: true}},
+		{"detail cursor only",
+			`{"chunked":[{"code":"0x05"},{"code":"0x06","cursor":"2026-12-15T15:32:47Z"}]}`,
+			nil, pair, map[string]bool{five: true, six: true}},
+		{"neither cursor",
+			`{"chunked":[{"code":"0x05"},{"code":"0x06"}]}`,
+			nil, pair, map[string]bool{}},
+		{"equal marks with a rejected detail",
+			`{"chunked":[{"code":"0x05","cursor":"2026-12-15T15:32:47Z"},{"code":"0x06","cursor":"2026-12-15T15:32:47Z"}]}`,
+			map[string]parse.TypeResult{six: {Status: parse.StatusRejected}},
+			pair, map[string]bool{}},
+		{"empty detail with an unequal cursor",
+			`{"chunked":[{"code":"0x05","cursor":"2026-12-15T15:32:47Z"},{"code":"0x06","status":"empty","cursor":"2026-12-15T16:33:17.960Z"}]}`,
+			map[string]parse.TypeResult{six: {Status: "accepted", Rows: 0}},
+			summaryOnly, map[string]bool{five: true}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			catalog, err := parse.ParseCatalog([]byte(tc.catalog), "s")
+			if err != nil {
+				t.Fatalf("ParseCatalog: %v", err)
+			}
+			batch := parse.ParsedBatch{Types: make(map[string]parse.TypeResult, len(tc.payloads))}
+			for code := range tc.payloads {
+				batch.Types[code] = accepted
+			}
+			for code, result := range tc.types {
+				batch.Types[code] = result
+			}
+			markMismatchWarnings(&batch, catalog, tc.payloads)
+			for _, code := range []string{five, six} {
+				warnings := batch.Types[code].Warnings
+				switch {
+				case tc.want[code] && (len(warnings) != 1 || warnings[0].String() != want):
+					t.Fatalf("%s warnings = %v, want %q", code, warnings, want)
+				case !tc.want[code] && len(warnings) != 0:
+					t.Fatalf("%s warnings = %v, want none", code, warnings)
 				}
 			}
 		})
