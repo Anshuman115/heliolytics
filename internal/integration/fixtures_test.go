@@ -254,6 +254,28 @@ func (s *stack) queryText(t *testing.T, statement string, args ...any) string {
 	return value
 }
 
+type uiSpo2Sample struct {
+	at   time.Time
+	pct  int
+	auto bool
+}
+
+func uiSpo2Blob(samples []uiSpo2Sample) []byte {
+	out := make([]byte, 0, 1+len(samples)*65)
+	out = append(out, 0x02)
+	for _, sample := range samples {
+		record := make([]byte, 65)
+		binary.LittleEndian.PutUint32(record, uint32(sample.at.Unix()))
+		value := byte(sample.pct)
+		if sample.auto {
+			value |= 0x80
+		}
+		record[4] = value
+		out = append(out, record...)
+	}
+	return out
+}
+
 func (s *stack) tabulated(t *testing.T) map[string]int {
 	t.Helper()
 	out := make(map[string]int, len(appTables))

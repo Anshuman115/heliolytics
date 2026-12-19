@@ -143,28 +143,6 @@ func uiStressBlob(count int, value byte) []byte {
 	return out
 }
 
-type uiSpo2Sample struct {
-	at   time.Time
-	pct  int
-	auto bool
-}
-
-func uiSpo2Blob(samples []uiSpo2Sample) []byte {
-	out := make([]byte, 0, 1+len(samples)*65)
-	out = append(out, 0x02)
-	for _, sample := range samples {
-		record := make([]byte, 65)
-		binary.LittleEndian.PutUint32(record, uint32(sample.at.Unix()))
-		value := byte(sample.pct)
-		if sample.auto {
-			value |= 0x80
-		}
-		record[4] = value
-		out = append(out, record...)
-	}
-	return out
-}
-
 // Wire endpoints are inclusive minutes.
 type uiSleepStage struct {
 	start int

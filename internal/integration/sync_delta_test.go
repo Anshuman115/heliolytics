@@ -54,14 +54,9 @@ func syncCanonicalCounts(t *testing.T, s *stack) map[string]int {
 // nonce table is omitted because every signed request appends to it.
 func syncStateCounts(t *testing.T, s *stack) map[string]int {
 	t.Helper()
-	out := make(map[string]int, len(appTables))
-	for _, table := range appTables {
-		if table == "auth_nonces" {
-			continue
-		}
-		out[table] = s.count(t, table)
-	}
-	return out
+	counts := s.tabulated(t)
+	delete(counts, "auth_nonces")
+	return counts
 }
 
 func assertUniqueRows(t *testing.T, s *stack, table, key string) {

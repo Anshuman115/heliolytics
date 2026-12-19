@@ -1,36 +1,12 @@
 package integration
 
 import (
-	"encoding/binary"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
 )
-
-type spo2Record struct {
-	at   time.Time
-	pct  byte
-	auto bool
-}
-
-// spo2Blob frames one round: the 0x02 round header then one 65-byte record per
-// sample, epoch at +0 and the percentage in the low seven bits at +4.
-func spo2Blob(samples []spo2Record) []byte {
-	out := make([]byte, 0, 1+len(samples)*65)
-	out = append(out, 0x02)
-	for _, sample := range samples {
-		record := make([]byte, 65)
-		binary.LittleEndian.PutUint32(record, uint32(sample.at.Unix()))
-		record[4] = sample.pct
-		if sample.auto {
-			record[4] |= 0x80
-		}
-		out = append(out, record...)
-	}
-	return out
-}
 
 type postIngestDay struct {
 	DayKey      string   `json:"dayKey"`
@@ -57,7 +33,7 @@ func TestPostIngestTodayReadsShowTheNewDay(t *testing.T) {
 		t.Fatalf("days before the ingest = %d, want none", len(empty.Days))
 	}
 
-	spo2 := []spo2Record{
+	spo2 := []uiSpo2Sample{
 		{at: minute.Add(time.Minute), pct: 99, auto: true},
 		{at: minute.Add(2 * time.Minute), pct: 95, auto: true},
 		{at: minute.Add(3 * time.Minute), pct: 97, auto: true},
@@ -68,7 +44,7 @@ func TestPostIngestTodayReadsShowTheNewDay(t *testing.T) {
 		catalogPart(t, catalogEntry{Code: "0x01", RoundStart: istWallClock(minute)}),
 		map[string][]byte{
 			"0x01": activityMinute(70, 42),
-			"0x25": spo2Blob(spo2),
+			"0x25": uiSpo2Blob(spo2),
 		})
 	// One 0x01 minute carries a step sample and a heart-rate sample.
 	if rows := result.Types["0x01"].Rows; rows != 2 {
