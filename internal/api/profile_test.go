@@ -28,6 +28,51 @@ func putProfile(t *testing.T, handler http.Handler, keys auth.KeySet, body []byt
 	return serve(handler, req)
 }
 
+func putHRZones(t *testing.T, handler http.Handler, keys auth.KeySet, kid string, body []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPut, "/api/hr-zones", strings.NewReader(string(body)))
+	req.Header.Set("Content-Type", "application/json")
+	signRequest(t, keys, kid, req, body)
+	return serve(handler, req)
+}
+
+func TestHRZonesPutStructuralAndSemanticFailuresAre400(t *testing.T) {
+	keys := testKeys()
+	cases := map[string]string{
+		"empty body":        ``,
+		"missing starts":    `{"maxHrBpm":185}`,
+		"missing max":       `{"zoneStartsPct":[50,60,70,80,90]}`,
+		"unknown key":       `{"maxHrBpm":185,"zoneStartsPct":[50,60,70,80,90],"x":1}`,
+		"max as text":       `{"maxHrBpm":"185","zoneStartsPct":[50,60,70,80,90]}`,
+		"max fractional":    `{"maxHrBpm":185.5,"zoneStartsPct":[50,60,70,80,90]}`,
+		"max low":           `{"maxHrBpm":119,"zoneStartsPct":[50,60,70,80,90]}`,
+		"max high":          `{"maxHrBpm":231,"zoneStartsPct":[50,60,70,80,90]}`,
+		"starts four":       `{"maxHrBpm":185,"zoneStartsPct":[50,60,70,80]}`,
+		"starts text":       `{"maxHrBpm":185,"zoneStartsPct":"50,60,70,80,90"}`,
+		"starts fractional": `{"maxHrBpm":185,"zoneStartsPct":[50,60,70.5,80,90]}`,
+		"starts not rising": `{"maxHrBpm":185,"zoneStartsPct":[50,60,60,80,90]}`,
+		"starts first low":  `{"maxHrBpm":185,"zoneStartsPct":[29,50,60,70,90]}`,
+		"starts last high":  `{"maxHrBpm":185,"zoneStartsPct":[40,55,65,78,100]}`,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			nonces := newFakeNonces()
+			profile := &stubProfile{}
+			handler := profileMux(t, keys, nonces, profile)
+			recorder := putHRZones(t, handler, keys, "phone", []byte(body))
+			if recorder.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
+			}
+			if message := errorMessage(t, recorder); message == "" {
+				t.Fatalf("error message empty in %s", recorder.Body.String())
+			}
+			if profile.calls != 0 {
+				t.Fatalf("callback called %d times", profile.calls)
+			}
+		})
+	}
+}
+
 func TestProfileFullReplacementCallsCallbackOnce(t *testing.T) {
 	keys := testKeys()
 	nonces := newFakeNonces()
@@ -216,8 +261,8 @@ func TestProfileSemanticFailuresAre422(t *testing.T) {
 		"sleepNeedMin high":       `{"sleepNeedMin":721}`,
 		"sleepNeedMin fractional": `{"sleepNeedMin":480.5}`,
 		"maxHr zero":              `{"maxHr":0}`,
-		"maxHr low":               `{"maxHr":99}`,
-		"maxHr high":              `{"maxHr":251}`,
+		"maxHr low":               `{"maxHr":119}`,
+		"maxHr high":              `{"maxHr":231}`,
 		"maxHr fractional":        `{"maxHr":185.5}`,
 	}
 	for name, body := range cases {
@@ -245,8 +290,8 @@ func TestProfileSemanticFailuresAre422(t *testing.T) {
 func TestProfileSemanticBoundaryValuesAccepted(t *testing.T) {
 	keys := testKeys()
 	cases := []string{
-		`{"units":"metric","timeFormat":"24h","weekStart":"monday","activityLevel":"none","sleepNeedMin":300,"maxHr":100}`,
-		`{"units":"imperial","timeFormat":"12h","weekStart":"sunday","activityLevel":"light","sleepNeedMin":720,"maxHr":250}`,
+		`{"units":"metric","timeFormat":"24h","weekStart":"monday","activityLevel":"none","sleepNeedMin":300,"maxHr":120}`,
+		`{"units":"imperial","timeFormat":"12h","weekStart":"sunday","activityLevel":"light","sleepNeedMin":720,"maxHr":230}`,
 		`{"weekStart":"saturday","activityLevel":"low"}`,
 		`{"activityLevel":"mid"}`,
 		`{"activityLevel":"high"}`,
@@ -312,7 +357,62 @@ func TestProfileCallbackFailureIsNot204(t *testing.T) {
 	}
 }
 
-func TestProfileResponseAndHRZonesMapping(t *testing.T) {
+func TestHRZonesPutClearsAndStoresValues(t *testing.T) {
+	cases := []struct {
+		name       string
+		body       string
+		wantMax    *int
+		wantStarts *[5]int
+	}{
+		{"values", `{"maxHrBpm":185,"zoneStartsPct":[40,55,65,78,92]}`, new(185), &[5]int{40, 55, 65, 78, 92}},
+		{"null max", `{"maxHrBpm":null,"zoneStartsPct":[40,55,65,78,92]}`, nil, &[5]int{40, 55, 65, 78, 92}},
+		{"null starts", `{"maxHrBpm":200,"zoneStartsPct":null}`, new(200), nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := prepareHRZones(httptest.NewRequest(http.MethodPut, "/api/hr-zones", nil), []byte(tc.body))
+			if err != nil {
+				t.Fatalf("prepare: %v", err)
+			}
+			payload := raw.(hrZonesPayload)
+			if !sameIntPointer(payload.maxHr, tc.wantMax) {
+				t.Fatalf("maxHr = %v, want %v", payload.maxHr, tc.wantMax)
+			}
+			if !sameStartsPointer(payload.zoneStarts, tc.wantStarts) {
+				t.Fatalf("zoneStarts = %v, want %v", payload.zoneStarts, tc.wantStarts)
+			}
+		})
+	}
+}
+
+func TestHRZonesPutWebKeyIsForbidden(t *testing.T) {
+	keys := testKeys()
+	profile := &stubProfile{}
+	handler := profileMux(t, keys, newFakeNonces(), profile)
+	recorder := putHRZones(t, handler, keys, "web", []byte(`{"maxHrBpm":185,"zoneStartsPct":[50,60,70,80,90]}`))
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
+	}
+	if profile.calls != 0 {
+		t.Fatalf("callback called %d times", profile.calls)
+	}
+}
+
+func sameIntPointer(got, want *int) bool {
+	if got == nil || want == nil {
+		return got == nil && want == nil
+	}
+	return *got == *want
+}
+
+func sameStartsPointer(got, want *[5]int) bool {
+	if got == nil || want == nil {
+		return got == nil && want == nil
+	}
+	return *got == *want
+}
+
+func TestProfileResponseMapping(t *testing.T) {
 	today := health.Day(2026, time.December, 13)
 
 	t.Run("empty profile keeps every key null", func(t *testing.T) {
@@ -338,30 +438,25 @@ func TestProfileResponseAndHRZonesMapping(t *testing.T) {
 				t.Fatalf("key %s = %v (present=%v), want null", k, val, ok)
 			}
 		}
-		hr := hrZonesResponseOf(store.Profile{}, today)
-		if hr.MaxHr != nil || hr.Source != nil {
-			t.Fatalf("empty hr zones = %+v, want nulls", hr)
-		}
 	})
 
-	t.Run("age guidelines and hr zones rounding", func(t *testing.T) {
+	t.Run("age guidelines", func(t *testing.T) {
 		cases := []struct {
 			name    string
 			birth   time.Time
 			wantMin int
 			wantMax int
 			wantMid int
-			wantHR  int
 		}{
-			{"age 0", health.Day(2026, time.June, 1), 720, 900, 810, 208},
-			{"age 2", health.Day(2024, time.June, 1), 660, 840, 750, 207},
-			{"age 4", health.Day(2022, time.June, 1), 600, 780, 690, 205},
-			{"age 10", health.Day(2016, time.June, 1), 540, 660, 600, 201},
-			{"age 15", health.Day(2011, time.June, 1), 480, 600, 540, 198},
-			{"age 35 half-up", health.Day(1991, time.December, 13), 420, 540, 480, 184},
-			{"day before 36th birthday", health.Day(1990, time.December, 14), 420, 540, 480, 184},
-			{"age 36", health.Day(1990, time.December, 13), 420, 540, 480, 183},
-			{"age 65", health.Day(1961, time.December, 13), 420, 480, 450, 163},
+			{"age 0", health.Day(2026, time.June, 1), 720, 900, 810},
+			{"age 2", health.Day(2024, time.June, 1), 660, 840, 750},
+			{"age 4", health.Day(2022, time.June, 1), 600, 780, 690},
+			{"age 10", health.Day(2016, time.June, 1), 540, 660, 600},
+			{"age 15", health.Day(2011, time.June, 1), 480, 600, 540},
+			{"age 35", health.Day(1991, time.December, 13), 420, 540, 480},
+			{"day before 36th birthday", health.Day(1990, time.December, 14), 420, 540, 480},
+			{"age 36", health.Day(1990, time.December, 13), 420, 540, 480},
+			{"age 65", health.Day(1961, time.December, 13), 420, 480, 450},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -377,18 +472,13 @@ func TestProfileResponseAndHRZonesMapping(t *testing.T) {
 					t.Fatalf("ageRange = %v..%v, want %d..%d",
 						resp.SleepNeedAgeRangeMin, resp.SleepNeedAgeRangeMax, tc.wantMin, tc.wantMax)
 				}
-				hr := hrZonesResponseOf(store.Profile{BirthDate: &tc.birth}, today)
-				if hr.Source == nil || *hr.Source != "age" || hr.MaxHr == nil || *hr.MaxHr != tc.wantHR {
-					t.Fatalf("hrZones = %+v, want (%d, age)", hr, tc.wantHR)
-				}
 			})
 		}
 	})
 
-	t.Run("explicit sleepNeed and maxHr override age", func(t *testing.T) {
+	t.Run("explicit sleepNeed overrides age", func(t *testing.T) {
 		birth := health.Day(1990, time.December, 13)
 		need := 450
-		maxHR := 185
 		resp := profileResponseOf(store.Profile{BirthDate: &birth, SleepNeedMin: &need}, today)
 		if resp.SleepNeedSource == nil || *resp.SleepNeedSource != "profile" ||
 			resp.SleepNeedMin == nil || *resp.SleepNeedMin != 450 {
@@ -403,10 +493,6 @@ func TestProfileResponseAndHRZonesMapping(t *testing.T) {
 			noBirth.SleepNeedMin == nil || *noBirth.SleepNeedMin != 450 ||
 			noBirth.SleepNeedAgeRangeMin != nil || noBirth.SleepNeedAgeRangeMax != nil {
 			t.Fatalf("explicit need without birth = %+v", noBirth)
-		}
-		hr := hrZonesResponseOf(store.Profile{BirthDate: &birth, MaxHR: &maxHR}, today)
-		if hr.Source == nil || *hr.Source != "profile" || hr.MaxHr == nil || *hr.MaxHr != 185 {
-			t.Fatalf("override hrZones = %+v", hr)
 		}
 	})
 }

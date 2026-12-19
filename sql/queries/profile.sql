@@ -1,7 +1,7 @@
 -- name: SelectProfile :one
 SELECT singleton, name, birth_date, sex, height_cm, weight_kg,
        units, time_format, week_start, activity_level,
-       on_beta_blockers, pregnant, sleep_need_min, max_hr
+       on_beta_blockers, pregnant, sleep_need_min, max_hr, zone_starts_pct, revision
 FROM profile
 WHERE singleton;
 
@@ -9,14 +9,14 @@ WHERE singleton;
 INSERT INTO profile (
   singleton, name, birth_date, sex, height_cm, weight_kg,
   units, time_format, week_start, activity_level,
-  on_beta_blockers, pregnant, sleep_need_min, max_hr, updated_at
+  on_beta_blockers, pregnant, sleep_need_min, max_hr, zone_starts_pct, revision, updated_at
 )
 VALUES (
   true, sqlc.arg(name), sqlc.arg(birth_date), sqlc.arg(sex),
   sqlc.arg(height_cm), sqlc.arg(weight_kg),
   sqlc.arg(units), sqlc.arg(time_format), sqlc.arg(week_start), sqlc.arg(activity_level),
   sqlc.arg(on_beta_blockers), sqlc.arg(pregnant), sqlc.arg(sleep_need_min), sqlc.arg(max_hr),
-  clock_timestamp()
+  sqlc.arg(zone_starts_pct), 1, clock_timestamp()
 )
 ON CONFLICT (singleton) DO UPDATE SET
   name = EXCLUDED.name,
@@ -32,4 +32,9 @@ ON CONFLICT (singleton) DO UPDATE SET
   pregnant = EXCLUDED.pregnant,
   sleep_need_min = EXCLUDED.sleep_need_min,
   max_hr = EXCLUDED.max_hr,
+  zone_starts_pct = EXCLUDED.zone_starts_pct,
+  revision = profile.revision + 1,
   updated_at = clock_timestamp();
+
+-- name: SetProfileRevision :exec
+UPDATE profile SET revision = sqlc.arg(revision) WHERE singleton;

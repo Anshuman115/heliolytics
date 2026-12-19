@@ -49,8 +49,9 @@ func TestProfileEmptyReadsAndAuthScopes(t *testing.T) {
 		}
 
 		zones := getJSONMap(t, s, kid, "/api/hr-zones")
-		if len(zones) != 2 || zones["maxHr"] != nil || zones["source"] != nil {
-			t.Fatalf("empty hr-zones (%s) = %v, want two nulls", kid, zones)
+		if len(zones) != 6 || zones["maxHrBpm"] != 190.0 || zones["source"] != "fallback" ||
+			zones["profileRevision"] != 0.0 || zones["modelVersion"] != "maxhr-1" {
+			t.Fatalf("empty hr-zones (%s) = %v, want fallback 190 at revision 0", kid, zones)
 		}
 	}
 
@@ -113,7 +114,8 @@ func TestProfilePartialUpdatesExplicitClearsAndHRZones(t *testing.T) {
 	}{
 		{`{"units":null}`, http.StatusBadRequest},
 		{`{"sleepNeedSource":"profile"}`, http.StatusBadRequest},
-		{`{"maxHr":99}`, http.StatusUnprocessableEntity},
+		{`{"maxHr":119}`, http.StatusUnprocessableEntity},
+		{`{"maxHr":231}`, http.StatusUnprocessableEntity},
 		{`{"sleepNeedMin":0}`, http.StatusUnprocessableEntity},
 	} {
 		rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "", []byte(bad.body), "application/json"))
@@ -141,7 +143,7 @@ func TestProfilePartialUpdatesExplicitClearsAndHRZones(t *testing.T) {
 	wantAgeMaxHR := float64((2080 - 7*age + 5) / 10)
 
 	zones := getJSONMap(t, s, webKid, "/api/hr-zones")
-	if zones["maxHr"] != wantAgeMaxHR || zones["source"] != "age" {
+	if zones["maxHrBpm"] != wantAgeMaxHR || zones["source"] != "age" {
 		t.Fatalf("age hr-zones = %v, want (%v, age)", zones, wantAgeMaxHR)
 	}
 
@@ -151,8 +153,8 @@ func TestProfilePartialUpdatesExplicitClearsAndHRZones(t *testing.T) {
 		t.Fatalf("set maxHr status = %d: %s", rec.Code, rec.Body.String())
 	}
 	zones = getJSONMap(t, s, phoneKid, "/api/hr-zones")
-	if zones["maxHr"] != 185.0 || zones["source"] != "profile" {
-		t.Fatalf("override hr-zones = %v, want (185, profile)", zones)
+	if zones["maxHrBpm"] != 185.0 || zones["source"] != "manual" {
+		t.Fatalf("override hr-zones = %v, want (185, manual)", zones)
 	}
 
 	rec = s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
@@ -161,7 +163,7 @@ func TestProfilePartialUpdatesExplicitClearsAndHRZones(t *testing.T) {
 		t.Fatalf("clear maxHr status = %d: %s", rec.Code, rec.Body.String())
 	}
 	zones = getJSONMap(t, s, phoneKid, "/api/hr-zones")
-	if zones["maxHr"] != wantAgeMaxHR || zones["source"] != "age" {
+	if zones["maxHrBpm"] != wantAgeMaxHR || zones["source"] != "age" {
 		t.Fatalf("reverted hr-zones = %v, want (%v, age)", zones, wantAgeMaxHR)
 	}
 
@@ -177,17 +179,22 @@ func TestProfilePartialUpdatesExplicitClearsAndHRZones(t *testing.T) {
 		t.Fatalf("after clearing birthDate = %v", prof)
 	}
 	zones = getJSONMap(t, s, phoneKid, "/api/hr-zones")
-	if zones["maxHr"] != nil || zones["source"] != nil {
-		t.Fatalf("no-birthDate hr-zones = %v, want two nulls", zones)
+	if zones["maxHrBpm"] != 190.0 || zones["source"] != "fallback" {
+		t.Fatalf("no-birthDate hr-zones = %v, want (190, fallback)", zones)
 	}
 }
 
 func TestProfilePreferencesAndMaxHRSurviveReplay(t *testing.T) {
 	s := newStack(t)
 	body := `{"name":"Replay","birthDate":"1990-02-03","sex":"female","heightCm":165,"weightKg":60,"units":"imperial","timeFormat":"12h","weekStart":"sunday","activityLevel":"light","onBetaBlockers":false,"pregnant":false,"sleepNeedMin":450,"maxHr":182}`
-	rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "", []byte(body), "application/json"))
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("PUT profile status = %d: %s", rec.Code, rec.Body.String())
+	for _, body := range []string{
+		body,
+		`{"units":"metric"}`,
+	} {
+		rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "", []byte(body), "application/json"))
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("PUT profile %s status = %d: %s", body, rec.Code, rec.Body.String())
+		}
 	}
 
 	replayed := replayIntoFreshDB(t, s)
@@ -200,7 +207,11 @@ func TestProfilePreferencesAndMaxHRSurviveReplay(t *testing.T) {
 	}
 	wantZones := getJSONMap(t, s, webKid, "/api/hr-zones")
 	gotZones := getJSONMap(t, replayed, webKid, "/api/hr-zones")
-	if gotZones["maxHr"] != wantZones["maxHr"] || gotZones["source"] != wantZones["source"] {
+	if wantZones["profileRevision"] != 2.0 {
+		t.Fatalf("source profileRevision = %v, want 2", wantZones["profileRevision"])
+	}
+	if gotZones["maxHrBpm"] != wantZones["maxHrBpm"] || gotZones["source"] != wantZones["source"] ||
+		gotZones["profileRevision"] != wantZones["profileRevision"] {
 		t.Fatalf("replayed hr-zones = %v, want %v", gotZones, wantZones)
 	}
 }

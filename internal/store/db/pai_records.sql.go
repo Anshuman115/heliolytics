@@ -11,6 +11,20 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const latestPaiMaxHr = `-- name: LatestPaiMaxHr :one
+SELECT max_hr FROM pai_records
+WHERE NOT out_of_range
+ORDER BY sampled_at DESC
+LIMIT 1
+`
+
+func (q *Queries) LatestPaiMaxHr(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, latestPaiMaxHr)
+	var max_hr int32
+	err := row.Scan(&max_hr)
+	return max_hr, err
+}
+
 const upsertPaiRecord = `-- name: UpsertPaiRecord :exec
 INSERT INTO pai_records (
   sampled_at, version, timezone, activity_scores, zone_pai, zone_minutes, daily_pai,

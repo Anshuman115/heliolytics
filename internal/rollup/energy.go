@@ -19,6 +19,12 @@ type EnergyWorkout struct {
 	Calories *int
 }
 
+type EnergyPhoneWorkout struct {
+	Start time.Time
+	End   time.Time
+	HR    []EnergyHRMinute
+}
+
 type EnergyDayInput struct {
 	Day             time.Time
 	WeightKg        *float64
@@ -30,6 +36,7 @@ type EnergyDayInput struct {
 	HeartRate       []EnergyHRMinute
 	Sleep           []health.SleepRow
 	Workouts        []EnergyWorkout
+	PhoneWorkouts   []EnergyPhoneWorkout
 	DailyRestingHR  []health.DailyHR
 	ServedRestingHR []health.DailyHR
 }
@@ -94,6 +101,9 @@ type energyMinute struct {
 	workout        *EnergyWorkout
 	workoutRate    float64
 	workoutOverlap float64
+	phone          bool
+	phoneHrSum     int
+	phoneHrCount   int
 }
 
 func EnergyForDay(in EnergyDayInput) *EnergyResult {
@@ -170,6 +180,31 @@ func EnergyForDay(in EnergyDayInput) *EnergyResult {
 			}
 		})
 	}
+	for i := range in.PhoneWorkouts {
+		workout := &in.PhoneWorkouts[i]
+		if !workout.End.After(workout.Start) {
+			continue
+		}
+		forEachOverlapMinute(dayStart, dayEnd, workout.Start, workout.End, func(at time.Time, _ time.Duration) {
+			get(at).phone = true
+		})
+		for _, hr := range workout.HR {
+			if hr.Minute.Before(dayStart) || !hr.Minute.Before(dayEnd) ||
+				hr.Minute.Before(workout.Start) || !hr.Minute.Before(workout.End) {
+				continue
+			}
+			m := get(hr.Minute.Truncate(time.Minute))
+			m.phone = true
+			m.phoneHrSum += hr.BPM
+			m.phoneHrCount++
+		}
+	}
+	for _, m := range minutes {
+		if m.phoneHrCount > 0 {
+			m.hr = m.phoneHrSum / m.phoneHrCount
+			m.hasHR = true
+		}
+	}
 
 	if len(minutes) == 0 {
 		return nil
@@ -220,6 +255,20 @@ func EnergyForDay(in EnergyDayInput) *EnergyResult {
 		}
 		return m.steps, true
 	}
+	stepRule := func(i, steps int) float64 {
+		prevSteps, prevOK := neighborStep(i, -1)
+		nextSteps, nextOK := neighborStep(i, 1)
+		switch {
+		case steps >= 145 && ((prevOK && prevSteps >= 145) || (nextOK && nextSteps >= 145)):
+			return b + NetKcal(RunningMET(steps, h), w)
+		case steps >= 60:
+			return b + NetKcal(WalkingMET(steps, age, w, h), w)
+		case steps > 0 || (prevOK && prevSteps > 0) || (nextOK && nextSteps > 0):
+			return 1.3 * b
+		default:
+			return 1.15 * b
+		}
+	}
 
 	total := 0.0
 	for i, key := range keys {
@@ -233,23 +282,20 @@ func EnergyForDay(in EnergyDayInput) *EnergyResult {
 		switch {
 		case m.workout != nil:
 			value = math.Max(b, m.workoutRate*m.workoutOverlap)
+		case m.phone:
+			if m.hasHR && rest != nil && maxHR != nil && *maxHR > *rest {
+				hrr := health.HRReserveFraction(m.hr, *rest, float64(*maxHR))
+				met := 1 + hrr*(35/3.5-1)
+				value = b + NetKcal(met, w)
+			} else {
+				value = stepRule(i, steps)
+			}
 		case !awake:
 			value = 0.95 * b
 		default:
-			prevSteps, prevOK := neighborStep(i, -1)
-			nextSteps, nextOK := neighborStep(i, 1)
-			switch {
-			case steps >= 145 && ((prevOK && prevSteps >= 145) || (nextOK && nextSteps >= 145)):
-				value = b + NetKcal(RunningMET(steps, h), w)
-			case steps >= 60:
-				value = b + NetKcal(WalkingMET(steps, age, w, h), w)
-			case steps > 0 || (prevOK && prevSteps > 0) || (nextOK && nextSteps > 0):
-				value = 1.3 * b
-			default:
-				value = 1.15 * b
-			}
+			value = stepRule(i, steps)
 		}
-		if m.workout == nil && awake && steps < 20 && m.hasHR && hrRun[i] &&
+		if m.workout == nil && !m.phone && awake && steps < 20 && m.hasHR && hrRun[i] &&
 			rest != nil && maxHR != nil && *maxHR > *rest {
 			hrr := health.HRReserveFraction(m.hr, *rest, float64(*maxHR))
 			met := math.Min(6, 1+hrr*(35/3.5-1))

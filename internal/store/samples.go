@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"strconv"
 	"strings"
@@ -409,6 +410,181 @@ var sdnnTable = sampleTable[health.SDNNSample, sdnnValue]{
 			p.OutOfRange = append(p.OutOfRange, r.OutOfRange)
 		}
 		return q.UpsertSdnnSamples(ctx, p)
+	},
+}
+
+type workoutEffectInt struct {
+	value   int64
+	present bool
+}
+
+type workoutEffectFloat struct {
+	bits    uint32
+	present bool
+}
+
+type workoutEffectValue struct {
+	maxHR, recoveryMin, optimalLoadMin, optimalLoadMax, lastValidVO2Max, endTime workoutEffectInt
+	epoc, vo2Max, aerobicTE, anaerobicTE, weeklyLoad, monthlyLoad                workoutEffectFloat
+	fields                                                                       string
+	outOfRange                                                                   bool
+}
+
+func workoutEffectIntOf(v *int64) workoutEffectInt {
+	if v == nil {
+		return workoutEffectInt{}
+	}
+	return workoutEffectInt{value: *v, present: true}
+}
+
+func workoutEffectFloatOf(v *float64) workoutEffectFloat {
+	if v == nil {
+		return workoutEffectFloat{}
+	}
+	return workoutEffectFloat{bits: math.Float32bits(float32(*v)), present: true}
+}
+
+func workoutEffectIntFromDB(v pgtype.Int8) workoutEffectInt {
+	if !v.Valid {
+		return workoutEffectInt{}
+	}
+	return workoutEffectInt{value: v.Int64, present: true}
+}
+
+func workoutEffectFloatFromDB(v pgtype.Float4) workoutEffectFloat {
+	if !v.Valid {
+		return workoutEffectFloat{}
+	}
+	return workoutEffectFloat{bits: math.Float32bits(v.Float32), present: true}
+}
+
+func canonicalJSONObject(raw []byte) ([]byte, bool) {
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil || decoded == nil {
+		return nil, false
+	}
+	encoded, err := json.Marshal(decoded)
+	if err != nil {
+		return nil, false
+	}
+	return encoded, true
+}
+
+var workoutEffectTable = sampleTable[health.WorkoutEffect, workoutEffectValue]{
+	name: "workout_effects",
+	normalize: func(r health.WorkoutEffect) (health.WorkoutEffect, error) {
+		var err error
+		r.EffectTime, err = sampleInstant(r.EffectTime, "workout_effects")
+		if err != nil {
+			return r, err
+		}
+		if len(r.Fields) == 0 {
+			r.Fields = []byte("{}")
+		}
+		encoded, ok := canonicalJSONObject(r.Fields)
+		if !ok {
+			return r, invalidRow("workout_effects", "fields is not a JSON object")
+		}
+		r.Fields = encoded
+		return r, nil
+	},
+	key: func(r health.WorkoutEffect) sampleKey {
+		return keyOfFlag(r.EffectTime, "", r.OutOfRange)
+	},
+	value: func(r health.WorkoutEffect) workoutEffectValue {
+		return workoutEffectValue{
+			maxHR:           workoutEffectIntOf(r.MaxHR),
+			recoveryMin:     workoutEffectIntOf(r.RecoveryMin),
+			optimalLoadMin:  workoutEffectIntOf(r.OptimalLoadMin),
+			optimalLoadMax:  workoutEffectIntOf(r.OptimalLoadMax),
+			lastValidVO2Max: workoutEffectIntOf(r.LastValidVO2Max),
+			endTime:         workoutEffectIntOf(r.EndTime),
+			epoc:            workoutEffectFloatOf(r.EPOC),
+			vo2Max:          workoutEffectFloatOf(r.VO2Max),
+			aerobicTE:       workoutEffectFloatOf(r.AerobicTE),
+			anaerobicTE:     workoutEffectFloatOf(r.AnaerobicTE),
+			weeklyLoad:      workoutEffectFloatOf(r.WeeklyLoad),
+			monthlyLoad:     workoutEffectFloatOf(r.MonthlyLoad),
+			fields:          string(r.Fields),
+			outOfRange:      r.OutOfRange,
+		}
+	},
+	touch: func(*mutationBuilder, health.WorkoutEffect) {},
+	stored: func(ctx context.Context, q *db.Queries, chunk []health.WorkoutEffect, sessionID string) (map[sampleKey]storedSample[workoutEffectValue], error) {
+		rows, err := q.ListWorkoutEffectsByKeys(ctx, db.ListWorkoutEffectsByKeysParams{
+			Keys:      instantKeys(chunk, func(r health.WorkoutEffect) time.Time { return r.EffectTime }),
+			SessionID: sessionID,
+		})
+		return storedBy(rows,
+			func(r db.ListWorkoutEffectsByKeysRow) sampleKey {
+				return keyOfFlag(r.EffectTime.Time, "", r.OutOfRange)
+			},
+			func(r db.ListWorkoutEffectsByKeysRow) storedSample[workoutEffectValue] {
+				fields, ok := canonicalJSONObject(r.Fields)
+				if !ok {
+					fields = r.Fields
+				}
+				return storedSample[workoutEffectValue]{
+					value: workoutEffectValue{
+						maxHR:           workoutEffectIntFromDB(r.MaxHr),
+						recoveryMin:     workoutEffectIntFromDB(r.RecoveryMin),
+						optimalLoadMin:  workoutEffectIntFromDB(r.OptimalLoadMin),
+						optimalLoadMax:  workoutEffectIntFromDB(r.OptimalLoadMax),
+						lastValidVO2Max: workoutEffectIntFromDB(r.LastValidVo2max),
+						endTime:         workoutEffectIntFromDB(r.EndTime),
+						epoc:            workoutEffectFloatFromDB(r.Epoc),
+						vo2Max:          workoutEffectFloatFromDB(r.Vo2max),
+						aerobicTE:       workoutEffectFloatFromDB(r.AerobicTe),
+						anaerobicTE:     workoutEffectFloatFromDB(r.AnaerobicTe),
+						weeklyLoad:      workoutEffectFloatFromDB(r.WeeklyLoad),
+						monthlyLoad:     workoutEffectFloatFromDB(r.MonthlyLoad),
+						fields:          string(fields),
+						outOfRange:      r.OutOfRange,
+					},
+					observed:  r.ObservedAt.Time,
+					sessionID: r.SessionID,
+				}
+			}), err
+	},
+	upsert: func(ctx context.Context, q *db.Queries, rows []health.WorkoutEffect, sessionID string, observedAt time.Time) error {
+		n := len(rows)
+		p := db.UpsertWorkoutEffectsParams{
+			EffectTime:      make([]pgtype.Timestamptz, 0, n),
+			MaxHr:           make([]pgtype.Numeric, 0, n),
+			RecoveryMin:     make([]pgtype.Numeric, 0, n),
+			OptimalLoadMin:  make([]pgtype.Numeric, 0, n),
+			OptimalLoadMax:  make([]pgtype.Numeric, 0, n),
+			LastValidVo2max: make([]pgtype.Numeric, 0, n),
+			EndTime:         make([]pgtype.Numeric, 0, n),
+			Epoc:            make([]pgtype.Numeric, 0, n),
+			Vo2max:          make([]pgtype.Numeric, 0, n),
+			AerobicTe:       make([]pgtype.Numeric, 0, n),
+			AnaerobicTe:     make([]pgtype.Numeric, 0, n),
+			WeeklyLoad:      make([]pgtype.Numeric, 0, n),
+			MonthlyLoad:     make([]pgtype.Numeric, 0, n),
+			Fields:          make([][]byte, 0, n),
+			OutOfRange:      make([]bool, 0, n),
+			SessionID:       sessionID,
+			ObservedAt:      tsAt(observedAt),
+		}
+		for _, r := range rows {
+			p.EffectTime = append(p.EffectTime, tsAt(r.EffectTime))
+			p.MaxHr = append(p.MaxHr, numericInt64Ptr(r.MaxHR))
+			p.RecoveryMin = append(p.RecoveryMin, numericInt64Ptr(r.RecoveryMin))
+			p.OptimalLoadMin = append(p.OptimalLoadMin, numericInt64Ptr(r.OptimalLoadMin))
+			p.OptimalLoadMax = append(p.OptimalLoadMax, numericInt64Ptr(r.OptimalLoadMax))
+			p.LastValidVo2max = append(p.LastValidVo2max, numericInt64Ptr(r.LastValidVO2Max))
+			p.EndTime = append(p.EndTime, numericInt64Ptr(r.EndTime))
+			p.Epoc = append(p.Epoc, numericFloatPtr(r.EPOC))
+			p.Vo2max = append(p.Vo2max, numericFloatPtr(r.VO2Max))
+			p.AerobicTe = append(p.AerobicTe, numericFloatPtr(r.AerobicTE))
+			p.AnaerobicTe = append(p.AnaerobicTe, numericFloatPtr(r.AnaerobicTE))
+			p.WeeklyLoad = append(p.WeeklyLoad, numericFloatPtr(r.WeeklyLoad))
+			p.MonthlyLoad = append(p.MonthlyLoad, numericFloatPtr(r.MonthlyLoad))
+			p.Fields = append(p.Fields, r.Fields)
+			p.OutOfRange = append(p.OutOfRange, r.OutOfRange)
+		}
+		return q.UpsertWorkoutEffects(ctx, p)
 	},
 }
 

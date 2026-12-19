@@ -209,6 +209,8 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	profile := &profileHandler{st: st, update: profileFn, now: now}
 	goals := &goalsHandler{st: st, now: now}
 	checkIns := &checkInsHandler{st: st, now: now}
+	workouts := &workoutsHandler{st: st, now: now}
+	workoutPlans := &workoutPlansHandler{st: st, now: now}
 	notes := &notesHandler{st: st, now: now}
 	sleepPlan := &sleepPlanHandler{st: st, now: now}
 	stepsDay := &stepsHandler{st: st, now: now}
@@ -236,7 +238,28 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/api/nights/{date}/vitals": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.nightVitals)},
 		},
-		"/api/activities":      {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.activities)}},
+		"/api/activities": {
+			http.MethodGet:  {protected: true, handler: http.HandlerFunc(metrics.activities)},
+			http.MethodPost: {protected: true, maxBody: maxActivityEditBody, prepare: prepareManualWorkout, handler: http.HandlerFunc(metrics.createActivity)},
+		},
+		"/api/activities/{id}": {
+			http.MethodGet:    {protected: true, handler: http.HandlerFunc(metrics.activityDetail)},
+			http.MethodPatch:  {protected: true, maxBody: maxActivityEditBody, prepare: prepareActivityEdit, handler: http.HandlerFunc(metrics.patchActivity)},
+			http.MethodDelete: {protected: true, handler: http.HandlerFunc(metrics.deleteActivity)},
+		},
+		"/api/activities/{id}/restore": {
+			http.MethodPost: {protected: true, handler: http.HandlerFunc(metrics.restoreActivity)},
+		},
+		"/api/activities/{id}/keep": {
+			http.MethodPost: {protected: true, handler: http.HandlerFunc(metrics.keepActivity)},
+		},
+		"/api/workout-suggestions": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.workoutSuggestions)},
+		},
+		"/api/workout-suggestions/{id}/dismiss": {
+			http.MethodPost: {protected: true, handler: http.HandlerFunc(metrics.dismissWorkoutSuggestion)},
+		},
+		"/api/recovery-time":   {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.recoveryTime)}},
 		"/api/week-summary":    {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.weekSummary)}},
 		"/api/battery-history": {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.batteryHistory)}},
 
@@ -255,6 +278,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		},
 		"/api/hr-zones": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(profile.hrZones)},
+			http.MethodPut: {protected: true, maxBody: maxProfileBody, prepare: prepareHRZones, handler: http.HandlerFunc(profile.putHrZones)},
 		},
 		"/api/goals": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(goals.get)},
@@ -262,6 +286,15 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		},
 		"/api/steps": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(stepsDay.get)},
+		},
+		"/api/floors": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.floors)},
+		},
+		"/api/on-your-feet": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.onYourFeet)},
+		},
+		"/api/distance": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.distance)},
 		},
 		"/api/your-normal": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(yourNormal.get)},
@@ -275,8 +308,15 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/api/check-ins/{date}": {
 			http.MethodPut: {protected: true, maxBody: maxCheckInBody, prepare: prepareCheckIn, handler: http.HandlerFunc(checkIns.put)},
 		},
+		"/api/workouts/{clientId}": {
+			http.MethodPut: {protected: true, maxBody: maxWorkoutBody, prepare: prepareWorkout, handler: http.HandlerFunc(workouts.put)},
+		},
 		"/api/notes": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(notes.get)},
+		},
+		"/api/workout-plans": {
+			http.MethodGet:  {protected: true, handler: http.HandlerFunc(workoutPlans.get)},
+			http.MethodPost: {protected: true, maxBody: maxWorkoutPlanBody, prepare: prepareWorkoutPlan, handler: http.HandlerFunc(workoutPlans.post)},
 		},
 		"/api/sleep-plan": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(sleepPlan.get)},

@@ -25,6 +25,8 @@ type Profile struct {
 	Pregnant       *bool
 	SleepNeedMin   *int
 	MaxHR          *int
+	ZoneStartsPct  *[5]int
+	Revision       int64
 }
 
 // Optional tracks whether a patch field was supplied (including explicit null)
@@ -49,6 +51,7 @@ type ProfilePatch struct {
 	Pregnant       Optional[bool]
 	SleepNeedMin   Optional[int]
 	MaxHR          Optional[int]
+	ZoneStartsPct  Optional[[5]int]
 }
 
 // Apply returns a copy of p with only the fields marked Set in patch replaced.
@@ -66,6 +69,7 @@ func (p Profile) Apply(patch ProfilePatch) Profile {
 	applyOpt(&p.Pregnant, patch.Pregnant)
 	applyOpt(&p.SleepNeedMin, patch.SleepNeedMin)
 	applyOpt(&p.MaxHR, patch.MaxHR)
+	applyOpt(&p.ZoneStartsPct, patch.ZoneStartsPct)
 	return p
 }
 
@@ -84,6 +88,10 @@ func applyOpt[T any](dst **T, opt Optional[T]) {
 func (s *Store) GetProfile(ctx context.Context) (Profile, error) { return getProfile(ctx, s.q) }
 
 func (t *Tx) GetProfile(ctx context.Context) (Profile, error) { return getProfile(ctx, t.q) }
+
+func (t *Tx) SetProfileRevision(ctx context.Context, revision int64) error {
+	return t.q.SetProfileRevision(ctx, revision)
+}
 
 func getProfile(ctx context.Context, q *db.Queries) (Profile, error) {
 	row, err := q.SelectProfile(ctx)
@@ -109,6 +117,14 @@ func getProfile(ctx context.Context, q *db.Queries) (Profile, error) {
 	p.Pregnant = boolVal(row.Pregnant)
 	p.SleepNeedMin = int2Val(row.SleepNeedMin)
 	p.MaxHR = int2Val(row.MaxHr)
+	if len(row.ZoneStartsPct) == 5 {
+		var starts [5]int
+		for i, value := range row.ZoneStartsPct {
+			starts[i] = int(value)
+		}
+		p.ZoneStartsPct = &starts
+	}
+	p.Revision = row.Revision
 	return p, nil
 }
 
@@ -140,6 +156,12 @@ func (t *Tx) PutProfile(ctx context.Context, p Profile) error {
 	if p.MaxHR != nil && (*p.MaxHR < health.MinMaxHR || *p.MaxHR > health.MaxMaxHR) {
 		return invalidRow("profile", "max_hr out of range")
 	}
+	if p.ZoneStartsPct != nil {
+		z := *p.ZoneStartsPct
+		if z[0] < 30 || z[4] >= 100 || z[0] >= z[1] || z[1] >= z[2] || z[2] >= z[3] || z[3] >= z[4] {
+			return invalidRow("profile", "zone_starts_pct out of range")
+		}
+	}
 	birthDate := p.BirthDate
 	if birthDate != nil {
 		day := health.DayOf(*birthDate)
@@ -170,7 +192,19 @@ func (t *Tx) PutProfile(ctx context.Context, p Profile) error {
 		Pregnant:       boolPtr(p.Pregnant),
 		SleepNeedMin:   int2Ptr(p.SleepNeedMin),
 		MaxHr:          int2Ptr(p.MaxHR),
+		ZoneStartsPct:  zoneStartsPtr(p.ZoneStartsPct),
 	})
+}
+
+func zoneStartsPtr(starts *[5]int) []int16 {
+	if starts == nil {
+		return nil
+	}
+	out := make([]int16, 5)
+	for i, value := range starts {
+		out[i] = int16(value)
+	}
+	return out
 }
 
 func checkEnum(field string, v *string, allowed ...string) error {

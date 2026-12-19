@@ -2,11 +2,14 @@ package store
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
+	"github.com/Anshuman115/heliolytics/internal/maxhr"
 	"github.com/Anshuman115/heliolytics/internal/store/db"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -60,6 +63,36 @@ func (s *Store) DailyMaxHr(ctx context.Context, from, to time.Time) ([]DailyHRVa
 		out = append(out, DailyHRValue{Day: dateOf(row.DayKey), BPM: float64(row.Bpm)})
 	}
 	return out, nil
+}
+
+// MaxHRObservations loads the strap readings the maximum heart rate is learned from.
+func (s *Store) MaxHRObservations(ctx context.Context, from, to time.Time) (maxhr.Observations, error) {
+	var obs maxhr.Observations
+	minutes, err := s.q.ListHeartRateMinuteSeries(ctx, db.ListHeartRateMinuteSeriesParams{FromAt: tsAt(from), ToAt: tsAt(to)})
+	if err != nil {
+		return obs, err
+	}
+	obs.Minutes = make([]maxhr.Minute, len(minutes))
+	for i, m := range minutes {
+		obs.Minutes[i] = maxhr.Minute{At: m.SampledAt.Time, BPM: int(m.Bpm)}
+	}
+	daily, err := s.DailyMaxHr(ctx, from, to)
+	if err != nil {
+		return obs, err
+	}
+	obs.DailyMax = make([]maxhr.DailyMax, len(daily))
+	for i, d := range daily {
+		obs.DailyMax[i] = maxhr.DailyMax{Day: d.Day, BPM: int(d.BPM)}
+	}
+	pai, err := s.q.LatestPaiMaxHr(ctx)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return obs, err
+	default:
+		obs.StrapMaxBPM = new(int(pai))
+	}
+	return obs, nil
 }
 
 func writeDailyHR(ctx context.Context, q *db.Queries, o health.Observations, sessionID string, observedAt time.Time, b *mutationBuilder) error {

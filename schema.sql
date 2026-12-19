@@ -163,6 +163,30 @@ CREATE TABLE daily_max_hr (
 );
 CREATE INDEX daily_max_hr_day ON daily_max_hr (day_key, bpm DESC, sampled_at DESC) WHERE NOT out_of_range;
 
+CREATE TABLE workout_effects (
+  effect_time       TIMESTAMPTZ NOT NULL,
+  max_hr            BIGINT,
+  recovery_min      BIGINT,
+  optimal_load_min  BIGINT,
+  optimal_load_max  BIGINT,
+  last_valid_vo2max BIGINT,
+  end_time          BIGINT,
+  epoc              REAL,
+  vo2max            REAL,
+  aerobic_te        REAL,
+  anaerobic_te      REAL,
+  weekly_load       REAL,
+  monthly_load      REAL,
+  fields            JSONB NOT NULL CHECK (jsonb_typeof(fields) = 'object'),
+  session_id        TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  observed_at       TIMESTAMPTZ NOT NULL,
+  out_of_range      BOOLEAN NOT NULL DEFAULT false,
+  day_key           DATE GENERATED ALWAYS AS ((effect_time AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  flag_key          TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
+  PRIMARY KEY (effect_time, flag_key)
+);
+CREATE INDEX workout_effects_day ON workout_effects (day_key, effect_time DESC) WHERE NOT out_of_range;
+
 CREATE TABLE step_samples (
   sampled_at    TIMESTAMPTZ NOT NULL,
   steps         SMALLINT NOT NULL CHECK (out_of_range OR steps BETWEEN 0 AND 400),
@@ -187,6 +211,29 @@ CREATE TABLE activity_minutes (
   flag_key      TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range OR raw_record = '\xffffffffffffffff'::bytea THEN session_id ELSE '' END) STORED,
   PRIMARY KEY (sampled_at, flag_key, blank)
 );
+
+CREATE TABLE activity_detail_minutes (
+  sampled_at    TIMESTAMPTZ NOT NULL,
+  version       SMALLINT NOT NULL CHECK (version BETWEEN 0 AND 255),
+  distance_type SMALLINT NOT NULL CHECK (distance_type BETWEEN 0 AND 255),
+  floors        SMALLINT NOT NULL CHECK (floors BETWEEN 0 AND 255),
+  run           SMALLINT NOT NULL CHECK (run BETWEEN 0 AND 255),
+  fat_burn      SMALLINT NOT NULL CHECK (fat_burn BETWEEN 0 AND 255),
+  stand         SMALLINT NOT NULL CHECK (stand BETWEEN 0 AND 255),
+  walk          SMALLINT NOT NULL CHECK (walk BETWEEN 0 AND 255),
+  sit           SMALLINT NOT NULL CHECK (sit BETWEEN 0 AND 255),
+  steps         SMALLINT NOT NULL CHECK (steps BETWEEN 0 AND 255),
+  calories      SMALLINT NOT NULL CHECK (calories BETWEEN 0 AND 255),
+  distance_cm   INT NOT NULL CHECK (distance_cm BETWEEN 0 AND 65535),
+  blank         BOOLEAN GENERATED ALWAYS AS (version = 255) STORED,
+  session_id    TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  observed_at   TIMESTAMPTZ NOT NULL,
+  out_of_range  BOOLEAN NOT NULL DEFAULT false,
+  day_key       DATE GENERATED ALWAYS AS ((sampled_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  flag_key      TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range OR version = 255 THEN session_id ELSE '' END) STORED,
+  PRIMARY KEY (sampled_at, flag_key, blank)
+);
+CREATE INDEX activity_detail_minutes_day ON activity_detail_minutes (day_key) WHERE NOT blank AND NOT out_of_range;
 
 CREATE TABLE temperature_samples (
   sampled_at    TIMESTAMPTZ NOT NULL,
@@ -325,6 +372,18 @@ CREATE TABLE sleep_edits (
   CHECK (edited_start IS NULL OR edited_end > edited_start)
 );
 
+CREATE TABLE activity_edits (
+  activity_id  TEXT PRIMARY KEY,
+  edited_start TIMESTAMPTZ,
+  edited_end   TIMESTAMPTZ,
+  deleted_at   TIMESTAMPTZ,
+  kept         BOOLEAN NOT NULL DEFAULT false,
+  dismissed_at TIMESTAMPTZ,
+  updated_at   TIMESTAMPTZ NOT NULL,
+  CHECK ((edited_start IS NULL) = (edited_end IS NULL)),
+  CHECK (edited_start IS NULL OR edited_end > edited_start)
+);
+
 CREATE TABLE activities (
   started_at    TIMESTAMPTZ NOT NULL,
   kind          TEXT NOT NULL CHECK (kind IN ('workout', 'auto')),
@@ -336,6 +395,14 @@ CREATE TABLE activities (
   max_hr        SMALLINT CHECK (max_hr BETWEEN 25 AND 250),
   min_hr        SMALLINT CHECK (min_hr BETWEEN 25 AND 250),
   steps         INT CHECK (steps >= 0),
+  track_id      BIGINT,
+  sport_subtype SMALLINT,
+  exercise_duration_s INT,
+  total_duration_s INT,
+  aerobic_te    REAL,
+  anaerobic_te  REAL,
+  training_load BIGINT,
+  vo2max_raw    BIGINT,
   has_detail    BOOLEAN NOT NULL,
   observed_at   TIMESTAMPTZ NOT NULL,
   session_id    TEXT NOT NULL REFERENCES sync_sessions(session_id),
@@ -373,6 +440,24 @@ CREATE TABLE workout_recovery_hr (
   flag_key      TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
   PRIMARY KEY (track_id, flag_key)
 );
+
+
+CREATE TABLE workout_hr_samples (
+  track_id           BIGINT NOT NULL CHECK (track_id BETWEEN 0 AND 4294967295),
+  workout_started_at TIMESTAMPTZ,
+  sampled_at         TIMESTAMPTZ NOT NULL,
+  bpm                SMALLINT NOT NULL CHECK (bpm BETWEEN 0 AND 255),
+  session_id         TEXT NOT NULL REFERENCES sync_sessions(session_id),
+  observed_at        TIMESTAMPTZ NOT NULL,
+  out_of_range       BOOLEAN NOT NULL DEFAULT false,
+  day_key            DATE GENERATED ALWAYS AS ((sampled_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  flag_key           TEXT GENERATED ALWAYS AS (CASE WHEN out_of_range THEN session_id ELSE '' END) STORED,
+  PRIMARY KEY (track_id, sampled_at, flag_key),
+  CHECK (out_of_range OR bpm BETWEEN 30 AND 220)
+);
+CREATE INDEX workout_hr_samples_linked ON workout_hr_samples (workout_started_at, sampled_at)
+  WHERE workout_started_at IS NOT NULL AND NOT out_of_range;
+CREATE INDEX workout_hr_samples_track ON workout_hr_samples (track_id);
 
 
 CREATE TABLE pai_scores (
@@ -485,7 +570,15 @@ CREATE TABLE profile (
   on_beta_blockers BOOLEAN,
   pregnant         BOOLEAN,
   sleep_need_min   SMALLINT CHECK (sleep_need_min BETWEEN 300 AND 720),
-  max_hr           SMALLINT CHECK (max_hr BETWEEN 100 AND 250),
+  max_hr           SMALLINT CHECK (max_hr BETWEEN 120 AND 230),
+  zone_starts_pct  SMALLINT[] CHECK (zone_starts_pct IS NULL OR (
+                     cardinality(zone_starts_pct) = 5
+                     AND zone_starts_pct[1] >= 30 AND zone_starts_pct[5] < 100
+                     AND zone_starts_pct[1] < zone_starts_pct[2]
+                     AND zone_starts_pct[2] < zone_starts_pct[3]
+                     AND zone_starts_pct[3] < zone_starts_pct[4]
+                     AND zone_starts_pct[4] < zone_starts_pct[5])),
+  revision         BIGINT NOT NULL DEFAULT 0,
   updated_at       TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 
@@ -512,12 +605,81 @@ CREATE TABLE sleep_plan (
   updated_at         TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
 
+CREATE TABLE workout_plans (
+  id             TEXT PRIMARY KEY CHECK (id ~ '^wp_[0-9a-f]{16}$'),
+  name           TEXT NOT NULL CHECK (btrim(name) <> ''),
+  reps           INT NOT NULL CHECK (reps > 0),
+  rep_distance_m INT,
+  rep_sec        INT,
+  rest_sec       INT NOT NULL CHECK (rest_sec >= 0),
+  sport_id       TEXT NOT NULL,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  CHECK ((rep_distance_m IS NULL) <> (rep_sec IS NULL))
+);
+
 CREATE TABLE notes (
   day_key DATE NOT NULL,
   slot    TEXT NOT NULL,
   text    TEXT NOT NULL,
   PRIMARY KEY (day_key, slot)
 );
+
+CREATE TABLE phone_workouts (
+  client_id        TEXT PRIMARY KEY,
+  id               TEXT NOT NULL UNIQUE,
+  sport_id         TEXT NOT NULL,
+  sport_family     TEXT,
+  state            TEXT NOT NULL CHECK (state IN ('recording', 'paused', 'finished')),
+  started_at       TIMESTAMPTZ NOT NULL,
+  ended_at         TIMESTAMPTZ,
+  distance_m       INT,
+  pace_sec_per_km  INT,
+  elapsed_sec      INT,
+  steps            INT,
+  effort           INT,
+  plan             JSONB,
+  events           JSONB NOT NULL,
+  peak_hr_by_round JSONB NOT NULL,
+  laps             JSONB NOT NULL,
+  pauses           JSONB NOT NULL,
+  request_hash     BYTEA NOT NULL CHECK (octet_length(request_hash) = 32),
+  updated_at       TIMESTAMPTZ NOT NULL,
+  day_key          DATE GENERATED ALWAYS AS ((started_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  CHECK (plan IS NULL OR jsonb_typeof(plan) = 'object'),
+  CHECK (jsonb_typeof(events) = 'array'),
+  CHECK (jsonb_typeof(peak_hr_by_round) = 'array'),
+  CHECK (jsonb_typeof(laps) = 'array'),
+  CHECK (jsonb_typeof(pauses) = 'array'),
+  CHECK (state <> 'finished' OR (ended_at IS NOT NULL AND ended_at > started_at))
+);
+CREATE INDEX phone_workouts_day ON phone_workouts (day_key) WHERE state = 'finished';
+
+CREATE TABLE manual_workouts (
+  id         TEXT PRIMARY KEY CHECK (id ~ '^man_[0-9a-f]{16}$'),
+  sport_id   TEXT NOT NULL CHECK (sport_id <> ''),
+  started_at TIMESTAMPTZ NOT NULL,
+  ended_at   TIMESTAMPTZ NOT NULL,
+  day_key    DATE GENERATED ALWAYS AS ((started_at AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  CHECK (ended_at > started_at)
+);
+CREATE INDEX manual_workouts_day ON manual_workouts (day_key);
+
+CREATE TABLE phone_workout_samples (
+  client_id  TEXT NOT NULL REFERENCES phone_workouts(client_id) ON DELETE CASCADE,
+  seq        INT NOT NULL CHECK (seq >= 0),
+  ts         TIMESTAMPTZ NOT NULL,
+  lat        DOUBLE PRECISION,
+  lng        DOUBLE PRECISION,
+  acc_m      INT,
+  hr         INT,
+  distance_m INT,
+  day_key    DATE GENERATED ALWAYS AS ((ts AT TIME ZONE 'Asia/Kolkata')::date) STORED,
+  PRIMARY KEY (client_id, seq),
+  CHECK ((lat IS NULL) = (lng IS NULL)),
+  CHECK (lat IS NOT NULL OR hr IS NOT NULL)
+);
+CREATE INDEX phone_workout_samples_time ON phone_workout_samples (ts);
+CREATE INDEX phone_workout_samples_day ON phone_workout_samples (day_key);
 
 CREATE TABLE auth_nonces (
   kid         TEXT NOT NULL,
@@ -539,7 +701,18 @@ UNION SELECT day_key FROM resp_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM spo2_samples WHERE NOT out_of_range
 UNION SELECT day_key FROM sleep_sessions
 UNION SELECT day_key FROM activities
-UNION SELECT day_key FROM pai_scores;
+UNION SELECT day_key FROM manual_workouts
+UNION SELECT day_key FROM pai_scores
+UNION SELECT d::date FROM phone_workouts pw
+  CROSS JOIN LATERAL generate_series(
+    pw.day_key::timestamp,
+    ((pw.ended_at - interval '1 microsecond') AT TIME ZONE 'Asia/Kolkata')::timestamp,
+    interval '1 day'
+  ) AS d
+  WHERE pw.state = 'finished'
+UNION SELECT s.day_key FROM phone_workout_samples s
+  JOIN phone_workouts w ON w.client_id = s.client_id
+  WHERE w.state = 'finished';
 
 CREATE VIEW heart_rate_minute_mean AS
 SELECT date_trunc('minute', sampled_at) AS minute_at,
@@ -571,6 +744,20 @@ ALTER TABLE activity_minutes SET (
   timescaledb.compress_orderby = 'sampled_at DESC'
 );
 SELECT add_compression_policy('activity_minutes', INTERVAL '30 days');
+
+SELECT create_hypertable('workout_hr_samples', by_range('sampled_at', INTERVAL '90 days'));
+ALTER TABLE workout_hr_samples SET (
+  timescaledb.compress,
+  timescaledb.compress_orderby = 'sampled_at DESC'
+);
+SELECT add_compression_policy('workout_hr_samples', INTERVAL '30 days');
+
+SELECT create_hypertable('activity_detail_minutes', by_range('sampled_at', INTERVAL '90 days'));
+ALTER TABLE activity_detail_minutes SET (
+  timescaledb.compress,
+  timescaledb.compress_orderby = 'sampled_at DESC'
+);
+SELECT add_compression_policy('activity_detail_minutes', INTERVAL '30 days');
 
 SELECT create_hypertable('temperature_samples', by_range('sampled_at', INTERVAL '90 days'));
 ALTER TABLE temperature_samples SET (
@@ -635,12 +822,13 @@ BEGIN
   END IF;
 
   GRANT SELECT, INSERT, UPDATE ON
-    heart_rate_samples, step_samples, activity_minutes, temperature_samples, hrv_samples,
-    sdnn_samples, daily_resting_hr, daily_max_hr,
+    heart_rate_samples, step_samples, activity_minutes, activity_detail_minutes, temperature_samples, hrv_samples,
+    sdnn_samples, daily_resting_hr, daily_max_hr, workout_effects, workout_hr_samples,
     sleep_oxygen_nights, sleep_oxygen_events,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
     pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces,
-    goals, check_ins, notes, sleep_edits, sleep_plan, daily_energy
+    goals, check_ins, notes, sleep_edits, sleep_plan, workout_plans, daily_energy,
+    phone_workouts, manual_workouts, activity_edits
     TO heliolytics_app;
 
   GRANT SELECT, INSERT ON
@@ -649,8 +837,11 @@ BEGIN
     strap_auth_info, strap_connection_size
     TO heliolytics_app;
 
+  GRANT SELECT, INSERT ON phone_workout_samples TO heliolytics_app;
+
   GRANT DELETE ON
-    auth_nonces, sleep_sessions, activities, coverage, daily_metrics, sleep_edits, daily_energy
+    auth_nonces, sleep_sessions, activities, coverage, daily_metrics, sleep_edits, daily_energy,
+    phone_workout_samples, activity_edits
     TO heliolytics_app;
 
   GRANT SELECT ON canonical_day_keys, heart_rate_minute_mean TO heliolytics_app;

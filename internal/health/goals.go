@@ -1,5 +1,25 @@
 package health
 
+const (
+	// CloseFraction is the share of the goal a total needs to read close.
+	CloseFraction = 0.8
+	BandMet       = "met"
+	BandClose     = "close"
+	BandLow       = "low"
+)
+
+// GoalBand is met at or above goal, close from 80 per cent of it, low below.
+func GoalBand(total, goal float64) string {
+	switch {
+	case total >= goal:
+		return BandMet
+	case total >= goal*CloseFraction:
+		return BandClose
+	default:
+		return BandLow
+	}
+}
+
 type Goals[T any] struct {
 	Steps           T `json:"steps"`
 	SleepMin        T `json:"sleepMin"`

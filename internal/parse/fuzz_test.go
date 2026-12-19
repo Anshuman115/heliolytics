@@ -122,7 +122,7 @@ func FuzzParseWorkouts(f *testing.F) {
 	f.Add([]byte{0x00, 0x80, 0x0a, 0x03, 0x32, 0x2e})
 	f.Add(fixtureBytes(f, health.TypeWorkout))
 	f.Fuzz(func(t *testing.T, payload []byte) {
-		rows, result, err := parseWorkoutSummaries(payload, fuzzWindow())
+		rows, result, err := parseWorkoutSummaries(payload, fuzzWindow(), nil)
 		if err != nil {
 			return
 		}
@@ -142,16 +142,19 @@ func FuzzParseWorkouts(f *testing.F) {
 
 func FuzzParseWorkoutDetails(f *testing.F) {
 	f.Add([]byte{})
-	f.Add(workoutDetailHeader)
+	f.Add(detailBaseNode(1782094816280))
 	f.Add(fixtureBytes(f, health.TypeWorkoutDetail))
 	f.Fuzz(func(t *testing.T, payload []byte) {
-		blocks, err := workoutDetailPages(payload, nil)
+		rows, pages, result, err := parseWorkoutDetail(payload, detailCatalogAt([]int{0}, uint32Ptr(1)), fuzzWindow())
 		if err != nil {
 			return
 		}
-		for _, block := range blocks {
-			if block.off < 0 || block.off >= len(payload) {
-				t.Fatalf("block offset %d is outside the payload", block.off)
+		if result.Rows+result.Flagged > len(rows) {
+			t.Fatalf("result rows=%d flagged=%d exceed %d", result.Rows, result.Flagged, len(rows))
+		}
+		for _, page := range pages {
+			if page.Offset < 0 || page.Offset > len(payload) {
+				t.Fatalf("page offset %d is outside the payload", page.Offset)
 			}
 		}
 	})

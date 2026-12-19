@@ -92,6 +92,7 @@ type TypeResult struct {
 
 type ParsedBatch struct {
 	Observations        health.Observations
+	WorkoutDetailPages  []WorkoutDetailPage
 	BatteryReadings     []health.BatteryReading
 	BatteryModules      []health.BatteryModuleInfo
 	LiveActivity        []health.LiveActivitySnapshot
@@ -180,15 +181,26 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 			out.Types[health.TypeActivity] = result
 			return nil
 		}},
-		adapt(&out, health.TypeWorkout, func(raw []byte) ([]health.ActivityRow, TypeResult, error) {
-			return parseWorkoutSummaries(raw, window)
-		}, assign(&obs.Workouts)),
-		{health.TypeWorkoutDetail, func(raw []byte) error {
-			blocks, err := workoutDetailPages(raw, findEntry(catalog, health.TypeWorkoutDetail))
+		{health.TypeActivityDetail, func(raw []byte) error {
+			minutes, result, err := parseActivityDetail(raw, catalog)
 			if err != nil {
 				return err
 			}
-			out.Types[health.TypeWorkoutDetail] = attachWorkoutDetails(obs.Workouts, blocks)
+			obs.ActivityDetail = minutes
+			out.Types[health.TypeActivityDetail] = result
+			return nil
+		}},
+		adapt(&out, health.TypeWorkout, func(raw []byte) ([]health.ActivityRow, TypeResult, error) {
+			return parseWorkoutSummaries(raw, window, findEntry(catalog, health.TypeWorkout))
+		}, assign(&obs.Workouts)),
+		{health.TypeWorkoutDetail, func(raw []byte) error {
+			samples, pages, result, err := parseWorkoutDetail(raw, catalog, window)
+			if err != nil {
+				return err
+			}
+			obs.WorkoutHRSamples = samples
+			out.WorkoutDetailPages = pages
+			out.Types[health.TypeWorkoutDetail] = result
 			return nil
 		}},
 		adapt(&out, health.TypePAI, func(raw []byte) ([]health.PAIRecord, TypeResult, error) {
@@ -233,6 +245,9 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 		adapt(&out, health.TypeSDNN, func(raw []byte) ([]health.SDNNSample, TypeResult, error) {
 			return parseSDNN(raw, catalog, window)
 		}, assign(&obs.SDNN)),
+		adapt(&out, health.TypeWorkoutEffect, func(raw []byte) ([]health.WorkoutEffect, TypeResult, error) {
+			return parseWorkoutEffects(raw, catalog, window)
+		}, assign(&obs.WorkoutEffects)),
 		{health.TypeBreathing, func(raw []byte) error {
 			nights, events, result, err := parseBreathing(raw, catalog, window)
 			if err != nil {

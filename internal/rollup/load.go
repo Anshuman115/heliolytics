@@ -25,8 +25,8 @@ func loadCoefficients(sex string) (a, b float64, ok bool) {
 	return 0, 0, false
 }
 
-// trimp reads hr in time order and keeps the last sample of each minute.
-func trimp(day time.Time, hr []health.HeartRateSample, hrRest *float64,
+// TRIMP reads hr in time order and keeps the last sample of each minute.
+func TRIMP(day time.Time, hr []health.HeartRateSample, hrRest *float64,
 	birth *time.Time, sex string) *float64 {
 	if birth == nil || sex == "" || hrRest == nil || len(hr) < loadMinMinutes {
 		return nil
@@ -63,6 +63,12 @@ func trimp(day time.Time, hr []health.HeartRateSample, hrRest *float64,
 		return nil
 	}
 	return new(total)
+}
+
+// Load returns TRIMP for hr on day using the resting-HR baseline history.
+func Load(day time.Time, hr []health.HeartRateSample, birth *time.Time, sex string,
+	resting map[int]float64, current *float64, p readiness.Params) *float64 {
+	return TRIMP(day, hr, restingHRBaseline(resting, day, current, p), birth, sex)
 }
 
 func restingHRBaseline(history map[int]float64, day time.Time, current *float64,

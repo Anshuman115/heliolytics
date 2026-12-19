@@ -38,6 +38,9 @@ func (t *Tx) WriteUpload(ctx context.Context, u Upload) (Mutation, error) {
 	if err := t.writeObservations(ctx, meta.ID, meta.EndedAt, u.Observations, retry, b); err != nil {
 		return Mutation{}, err
 	}
+	if err := t.linkWorkoutDetails(ctx, u.Observations); err != nil {
+		return Mutation{}, err
+	}
 	if !retry {
 		if err := t.writeBattery(ctx, meta, u.BatteryReadings, u.BatteryModules); err != nil {
 			return Mutation{}, err
@@ -72,6 +75,9 @@ func (t *Tx) writeObservations(ctx context.Context, sessionID string, observedAt
 		func() error { return writeSamples(ctx, q, heartRateTable, o.HeartRate, sessionID, observedAt, b) },
 		func() error { return writeSamples(ctx, q, stepTable, o.Steps, sessionID, observedAt, b) },
 		writeWear,
+		func() error {
+			return writeActivityDetailMinutes(ctx, q, o.ActivityDetail, sessionID, observedAt)
+		},
 		func() error { return writeSamples(ctx, q, temperatureTable, o.Temperature, sessionID, observedAt, b) },
 		func() error { return writeSamples(ctx, q, hrvTable, o.HRV, sessionID, observedAt, b) },
 		func() error { return writeSamples(ctx, q, sdnnTable, o.SDNN, sessionID, observedAt, b) },
@@ -91,7 +97,13 @@ func (t *Tx) writeObservations(ctx context.Context, sessionID string, observedAt
 		func() error { return writePAIRecords(ctx, q, o.PAIRecords, sessionID, observedAt) },
 		func() error { return writeSamples(ctx, q, paiTable, o.PAI, sessionID, observedAt, b) },
 		func() error { return writeSamples(ctx, q, recoveryHRTable, o.RecoveryHR, sessionID, observedAt, b) },
+		func() error {
+			return writeSamples(ctx, q, workoutHRTable, o.WorkoutHRSamples, sessionID, observedAt, b)
+		},
 		func() error { return writeDailyHR(ctx, q, o, sessionID, observedAt, b) },
+		func() error {
+			return writeSamples(ctx, q, workoutEffectTable, o.WorkoutEffects, sessionID, observedAt, b)
+		},
 	}
 	for _, write := range writes {
 		if err := write(); err != nil {

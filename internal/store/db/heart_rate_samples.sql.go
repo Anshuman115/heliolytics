@@ -168,6 +168,45 @@ func (q *Queries) ListHeartRateMinuteMean(ctx context.Context, arg ListHeartRate
 	return items, nil
 }
 
+const listHeartRateMinuteSeries = `-- name: ListHeartRateMinuteSeries :many
+SELECT sampled_at, bpm
+FROM heart_rate_samples
+WHERE sampled_at >= $1 AND sampled_at <= $2
+  AND source = '0x01'
+  AND NOT out_of_range
+ORDER BY sampled_at ASC
+`
+
+type ListHeartRateMinuteSeriesParams struct {
+	FromAt pgtype.Timestamptz `json:"from_at"`
+	ToAt   pgtype.Timestamptz `json:"to_at"`
+}
+
+type ListHeartRateMinuteSeriesRow struct {
+	SampledAt pgtype.Timestamptz `json:"sampled_at"`
+	Bpm       int16              `json:"bpm"`
+}
+
+func (q *Queries) ListHeartRateMinuteSeries(ctx context.Context, arg ListHeartRateMinuteSeriesParams) ([]ListHeartRateMinuteSeriesRow, error) {
+	rows, err := q.db.Query(ctx, listHeartRateMinuteSeries, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListHeartRateMinuteSeriesRow{}
+	for rows.Next() {
+		var i ListHeartRateMinuteSeriesRow
+		if err := rows.Scan(&i.SampledAt, &i.Bpm); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listHeartRateSamples = `-- name: ListHeartRateSamples :many
 SELECT sampled_at, source, bpm, session_id, observed_at
 FROM heart_rate_samples

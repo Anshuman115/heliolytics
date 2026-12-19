@@ -20,9 +20,10 @@
     },
     "0x06": {
       "status": "accepted",
-      "rows": 0,
+      "rows": 5322,
       "dropped": 0,
-      "processedThrough": "2026-06-22T03:49:59Z",
+      "flagged": 0,
+      "processedThrough": "2026-06-22T03:50:00Z",
       "warnings": []
     },
     "0x0D": {
@@ -179,10 +180,10 @@
     "avg_hr": 122,
     "max_hr": 172,
     "min_hr": 65,
-    "has_detail": true,
-    "detail_blocks": 164,
-    "first_detail_at": "2026-06-22T02:20:16.280Z",
-    "last_detail_at": "2026-06-22T03:49:55.980Z",
+    "has_detail": false,
+    "detail_samples": 5322,
+    "first_detail_at": "2026-06-22T02:20:18Z",
+    "last_detail_at": "2026-06-22T03:50:00Z",
     "zepp_backed": true
   }
 }

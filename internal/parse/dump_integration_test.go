@@ -382,25 +382,51 @@ func checkRealWorkout(t *testing.T, batch ParsedBatch, expected expectedFixture)
 	if got.Steps != nil {
 		t.Errorf("workout steps = %d, want absent", *got.Steps)
 	}
+	if got.TrackID == nil || *got.TrackID != 1782094816 {
+		t.Errorf("workout track_id = %v, want 1782094816", got.TrackID)
+	}
+	if got.SportSubtype == nil || *got.SportSubtype != 6 {
+		t.Errorf("workout sport_subtype = %v, want 6", got.SportSubtype)
+	}
+	if got.ExerciseDurationS == nil || *got.ExerciseDurationS != 5383 {
+		t.Errorf("workout exercise_duration_s = %v, want 5383", got.ExerciseDurationS)
+	}
+	if got.TotalDurationS == nil || *got.TotalDurationS != 5383 {
+		t.Errorf("workout total_duration_s = %v, want 5383", got.TotalDurationS)
+	}
+	if got.AerobicTE == nil || *got.AerobicTE != float64(float32(3.4)) {
+		t.Errorf("workout aerobic_te = %v, want 3.4", got.AerobicTE)
+	}
+	if got.AnaerobicTE == nil || *got.AnaerobicTE != float64(float32(1.5)) {
+		t.Errorf("workout anaerobic_te = %v, want 1.5", got.AnaerobicTE)
+	}
+	if got.TrainingLoad == nil || *got.TrainingLoad != 63 {
+		t.Errorf("workout training_load = %v, want 63", got.TrainingLoad)
+	}
+	if got.VO2MaxRaw != nil {
+		t.Errorf("workout vo2max_raw = %d, want absent", *got.VO2MaxRaw)
+	}
 	if result := batch.Types[health.TypeWorkout]; result.Rows != 1 || result.Dropped != 0 {
 		t.Errorf("0x05 result = rows=%d dropped=%d, want 1/0", result.Rows, result.Dropped)
 	}
 
-	blocks, err := workoutDetailPages(fixtureBytes(t, health.TypeWorkoutDetail), nil)
-	if err != nil {
-		t.Fatalf("parse workout detail blocks: %v", err)
+	samples := batch.Observations.WorkoutHRSamples
+	if len(samples) != want.DetailSamples {
+		t.Errorf("detail samples = %d, want %d", len(samples), want.DetailSamples)
 	}
-	if len(blocks) != want.DetailBlocks {
-		t.Errorf("detail blocks = %d, want %d", len(blocks), want.DetailBlocks)
-	}
-	if len(blocks) == 0 {
-		return
-	}
-	if !blocks[0].at.Equal(mustParseFixtureTime(t, want.FirstDetailAt)) ||
-		!blocks[len(blocks)-1].at.Equal(mustParseFixtureTime(t, want.LastDetailAt)) {
-		t.Errorf("detail block span = %s..%s, want %s..%s",
-			formatFixtureTime(blocks[0].at), formatFixtureTime(blocks[len(blocks)-1].at),
-			want.FirstDetailAt, want.LastDetailAt)
+	if len(samples) != 0 {
+		if !samples[0].At.Equal(mustParseFixtureTime(t, want.FirstDetailAt)) ||
+			!samples[len(samples)-1].At.Equal(mustParseFixtureTime(t, want.LastDetailAt)) {
+			t.Errorf("detail sample span = %s..%s, want %s..%s",
+				formatFixtureTime(samples[0].At), formatFixtureTime(samples[len(samples)-1].At),
+				want.FirstDetailAt, want.LastDetailAt)
+		}
+		for _, sample := range samples {
+			if sample.TrackID != 1782094816 {
+				t.Errorf("detail sample track = %d, want 1782094816", sample.TrackID)
+				break
+			}
+		}
 	}
 	if got.HasDetail != want.HasDetail {
 		t.Errorf("workout hasDetail = %t, want %t", got.HasDetail, want.HasDetail)

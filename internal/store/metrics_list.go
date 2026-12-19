@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -59,6 +60,10 @@ type ActivityMetric struct {
 	DayKey      string
 	DurationSec int
 	Row         health.ActivityRow
+	ID          string
+	SportID     *string
+	DistanceM   *float64
+	Sets        *int
 }
 
 type CompactDay struct {
@@ -209,17 +214,60 @@ func (s *Store) ListActivities(ctx context.Context, from, to string) ([]Activity
 	if err != nil {
 		return nil, err
 	}
-	rows, err := listActivities(ctx, s.q, fromDay, toDay)
+	served, err := s.ListServedActivities(ctx, fromDay, nextDay(toDay))
 	if err != nil {
 		return nil, err
 	}
-	out := make([]ActivityMetric, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, ActivityMetric{
-			DayKey:      health.DayOf(row.StartedAt).Format(health.DateLayout),
-			DurationSec: int(row.EndedAt.Sub(row.StartedAt).Seconds()),
-			Row:         row,
-		})
+	out := make([]ActivityMetric, 0, len(served))
+	for _, activity := range served {
+		day := health.DayOf(activity.Row.StartedAt)
+		if day.Before(fromDay) || day.After(toDay) {
+			continue
+		}
+		metric := ActivityMetric{
+			DayKey:      day.Format(health.DateLayout),
+			DurationSec: int(activity.Row.EndedAt.Sub(activity.Row.StartedAt).Seconds()),
+			Row:         activity.Row,
+			ID:          activity.ID,
+			SportID:     activity.SportID,
+			Sets:        activity.Sets,
+		}
+		if activity.DistanceM != nil {
+			metric.DistanceM = new(float64(*activity.DistanceM))
+		}
+		out = append(out, metric)
 	}
 	return out, nil
+}
+
+func activityIDOf(kind string, startedAt time.Time) string {
+	prefix := "w"
+	if kind == health.KindAuto {
+		prefix = "u"
+	}
+	return prefix + strconv.FormatInt(startedAt.Unix(), 10)
+}
+
+func int4FloatPtr(v pgtype.Int4) *float64 {
+	value := int4Val(v)
+	if value == nil {
+		return nil
+	}
+	return new(float64(*value))
+}
+
+func setEventCount(events []byte) *int {
+	var entries []struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(events, &entries); err != nil {
+		return nil
+	}
+	count := 0
+	for _, entry := range entries {
+		if entry.Type == "set" {
+			count++
+		}
+	}
+	return &count
 }

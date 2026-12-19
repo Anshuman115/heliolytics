@@ -9,6 +9,7 @@ import (
 // that produced them as their source.
 const (
 	TypeActivity       = "0x01"
+	TypeActivityDetail = "0x58"
 	TypeWorkout        = "0x05"
 	TypeWorkoutDetail  = "0x06"
 	TypePAI            = "0x0D"
@@ -30,6 +31,7 @@ const (
 	TypeHRManual       = "0x02"
 	TypeHRFlatOlder    = "0x4C"
 	TypeHRFlat         = "0x55"
+	TypeWorkoutEffect  = "0x3B"
 	TypeProbe          = "probe"
 )
 
@@ -45,7 +47,7 @@ var (
 		TypeSpO2Sleep, TypeTemperature, TypeRespiration, TypeRecoveryHR, TypeSleep, TypeHRV,
 		TypeHRBlocks, TypeProbe, TypePAIChannel, TypeStressSpot,
 		TypeHRManual, TypeHRFlatOlder, TypeHRFlat,
-		TypeDailyRestingHR, TypeDailyMaxHR, TypeSDNN, TypeBreathing,
+		TypeDailyRestingHR, TypeDailyMaxHR, TypeSDNN, TypeBreathing, TypeActivityDetail, TypeWorkoutEffect,
 	}
 	MeasuredTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
@@ -56,7 +58,7 @@ var (
 	KnownRawKeys = []string{
 		"0x07", "0x08", "0x0B", "0x11", "0x1E", "0x2C", "0x30",
 		"0x39", "0x3F", "0x40", "0x42",
-		"0x3B", "0x27", "0x58",
+		"0x27",
 		"ch0049_08", "ch0049_0c", "ch0049_06",
 	}
 )
@@ -96,8 +98,8 @@ const (
 	MaxSteps           = 2147483647
 	MinSleepNeedMin    = 300
 	MaxSleepNeedMin    = 720
-	MinMaxHR           = 100
-	MaxMaxHR           = 250
+	MinMaxHR           = 120
+	MaxMaxHR           = 230
 )
 
 type HeartRateSample struct {
@@ -114,6 +116,23 @@ type ActivityMinute struct {
 	Blank      bool
 	OutOfRange bool
 	OffWrist   bool
+}
+
+type ActivityDetailMinute struct {
+	At           time.Time
+	Version      int
+	DistanceType int
+	Floors       int
+	Run          int
+	FatBurn      int
+	Stand        int
+	Walk         int
+	Sit          int
+	Steps        int
+	Calories     int
+	DistanceCm   int
+	Blank        bool
+	OutOfRange   bool
 }
 
 // WearMinute is one usable activity minute: not blank and not flagged.
@@ -215,17 +234,33 @@ type SleepRow struct {
 }
 
 type ActivityRow struct {
-	StartedAt time.Time
-	EndedAt   time.Time
-	Kind      string
-	SportType int
-	SportName string
-	Calories  *int
-	AvgHR     *int
-	MaxHR     *int
-	MinHR     *int
-	Steps     *int
-	HasDetail bool
+	StartedAt         time.Time
+	EndedAt           time.Time
+	Kind              string
+	SportType         int
+	SportName         string
+	Calories          *int
+	AvgHR             *int
+	MaxHR             *int
+	MinHR             *int
+	Steps             *int
+	TrackID           *int64
+	SportSubtype      *int
+	ExerciseDurationS *int
+	TotalDurationS    *int
+	AerobicTE         *float64
+	AnaerobicTE       *float64
+	TrainingLoad      *int64
+	VO2MaxRaw         *int64
+	HasDetail         bool
+}
+
+// WorkoutHRSample is one per-second 0x06 reading for a workout track id.
+type WorkoutHRSample struct {
+	TrackID    int64
+	At         time.Time
+	BPM        int
+	OutOfRange bool
 }
 
 // RecoveryHRBlock is one 0x46 block of bpm bytes after a workout, keyed by the
@@ -277,11 +312,32 @@ type DailyHRSample struct {
 	OutOfRange     bool
 }
 
+// WorkoutEffect is one 0x3B protobuf page. Named columns keep the first
+// occurrence of the expected wire type; Fields keeps every field as JSON.
+type WorkoutEffect struct {
+	EffectTime      time.Time
+	MaxHR           *int64
+	RecoveryMin     *int64
+	OptimalLoadMin  *int64
+	OptimalLoadMax  *int64
+	LastValidVO2Max *int64
+	EndTime         *int64
+	EPOC            *float64
+	VO2Max          *float64
+	AerobicTE       *float64
+	AnaerobicTE     *float64
+	WeeklyLoad      *float64
+	MonthlyLoad     *float64
+	Fields          []byte
+	OutOfRange      bool
+}
+
 // Observations are the canonical candidates decoded from one upload.
 type Observations struct {
 	HeartRate         []HeartRateSample
 	Steps             []StepSample
 	ActivityMinutes   []ActivityMinute
+	ActivityDetail    []ActivityDetailMinute
 	Temperature       []TemperatureSample
 	HRV               []HRVSample
 	SDNN              []SDNNSample
@@ -292,10 +348,12 @@ type Observations struct {
 	SpO2              []SpO2Sample
 	Sleep             []SleepRow
 	Workouts          []ActivityRow
+	WorkoutHRSamples  []WorkoutHRSample
 	PAI               []PAIScore
 	RecoveryHR        []RecoveryHRBlock
 	DailyRestingHR    []DailyHRSample
 	DailyMaxHR        []DailyHRSample
+	WorkoutEffects    []WorkoutEffect
 
 	PAIRecords []PAIRecord
 }

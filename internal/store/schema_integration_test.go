@@ -71,15 +71,17 @@ func scalarString(t *testing.T, st *Store, sql string, args ...any) string {
 
 var applicationTables = []string{
 	"sync_sessions", "ingest_results", "raw_blobs",
-	"heart_rate_samples", "step_samples", "activity_minutes", "temperature_samples", "hrv_samples", "sdnn_samples",
+	"heart_rate_samples", "step_samples", "activity_minutes", "activity_detail_minutes", "temperature_samples", "hrv_samples", "sdnn_samples",
 	"sleep_oxygen_nights", "sleep_oxygen_events",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
-	"pai_scores", "pai_records", "workout_recovery_hr", "daily_metrics", "daily_energy", "coverage", "transfer_cursors", "profile", "auth_nonces",
+	"pai_scores", "pai_records", "workout_recovery_hr", "workout_hr_samples", "daily_metrics", "daily_energy", "coverage", "transfer_cursors", "profile", "auth_nonces",
 	"goals", "sleep_edits", "sleep_plan",
+	"phone_workouts", "phone_workout_samples", "workout_plans",
+	"manual_workouts", "activity_edits",
 	"battery_readings", "battery_module_info", "live_activity_snapshots",
 	"strap_auth_info", "strap_connection_size",
-	"daily_resting_hr", "daily_max_hr",
+	"daily_resting_hr", "daily_max_hr", "workout_effects",
 }
 
 var absentTables = []string{
@@ -141,8 +143,8 @@ func TestFreshSchemaTimescaleShape(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatalf("rows: %v", err)
 	}
-	want := []string{"heart_rate_samples", "step_samples", "activity_minutes", "temperature_samples",
-		"hrv_samples", "sdnn_samples", "stress_samples", "resp_samples", "spo2_samples"}
+	want := []string{"heart_rate_samples", "step_samples", "activity_minutes", "activity_detail_minutes", "temperature_samples",
+		"hrv_samples", "sdnn_samples", "stress_samples", "resp_samples", "spo2_samples", "workout_hr_samples"}
 	if len(found) != len(want) {
 		t.Fatalf("hypertables = %v, want %v", found, want)
 	}
@@ -282,6 +284,9 @@ func TestSchemaConstraintsRejectInvalidRows(t *testing.T) {
 		`INSERT INTO profile (activity_level) VALUES ('extreme')`,
 		`INSERT INTO profile (sleep_need_min) VALUES (299)`,
 		`INSERT INTO profile (max_hr) VALUES (99)`,
+		`INSERT INTO profile (zone_starts_pct) VALUES ('{50,60,60,80,90}')`,
+		`INSERT INTO profile (zone_starts_pct) VALUES ('{29,50,60,70,90}')`,
+		`INSERT INTO profile (zone_starts_pct) VALUES ('{40,55,65,78,100}')`,
 	}
 	for _, sql := range invalid {
 		if _, err := st.pool.Exec(ctx, sql); err == nil {

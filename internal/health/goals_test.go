@@ -2,6 +2,26 @@ package health
 
 import "testing"
 
+func TestGoalBandThresholds(t *testing.T) {
+	cases := []struct {
+		total, goal float64
+		want        string
+	}{
+		{7, 10, BandLow},
+		{8, 10, BandClose},
+		{9, 10, BandClose},
+		{10, 10, BandMet},
+		{799, 1000, BandLow},
+		{800, 1000, BandClose},
+		{1000, 1000, BandMet},
+	}
+	for _, tc := range cases {
+		if got := GoalBand(tc.total, tc.goal); got != tc.want {
+			t.Fatalf("GoalBand(%v, %v) = %q, want %q", tc.total, tc.goal, got, tc.want)
+		}
+	}
+}
+
 func TestGoalLimitsAllowOnlyOnStepValuesInRange(t *testing.T) {
 	limits := GoalLimits()
 	for name, limit := range map[string]GoalLimit{
