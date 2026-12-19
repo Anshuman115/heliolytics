@@ -24,15 +24,6 @@ func hrvRecord(at time.Time, rmssd byte) []byte {
 	return append(binary.LittleEndian.AppendUint32(nil, uint32(at.Unix())), 22, rmssd)
 }
 
-// recoveryRecord frames one 0x46 block: u32 track id, u32 count, bpm bytes.
-func recoveryRecord(track time.Time, samples ...byte) []byte {
-	frame := make([]byte, 8+len(samples))
-	binary.LittleEndian.PutUint32(frame[0:], uint32(track.Unix()))
-	binary.LittleEndian.PutUint32(frame[4:], uint32(len(samples)))
-	copy(frame[8:], samples)
-	return frame
-}
-
 func cursorEntry(code, cursor string) map[string]any {
 	return map[string]any{"code": code, "status": "ok", "cursor": cursor}
 }
@@ -369,7 +360,7 @@ func TestSyncDeltaOldClientCatalogKeepsWorking(t *testing.T) {
 		catalog, map[string][]byte{
 			"0x05": workoutRecord(t, start, 600, 92),
 			"0x06": detailPayload(start, [2]int{0, 100}),
-			"0x46": recoveryRecord(start, 70, 68),
+			"0x46": recoveryHRBlock(start, []byte{70, 68}),
 			"0x3B": protoVarint(26, uint64(start.Unix())),
 			"0x01": activityMinute(70, 7),
 		})
