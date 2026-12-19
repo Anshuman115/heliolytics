@@ -131,8 +131,8 @@ func hoursLeft(readyAt, now time.Time) (int, bool) {
 }
 
 // HRDrop returns the HR one minute before endTime minus one minute after it,
-// each the nearest valid sample within 2 seconds (ties earlier), or nil
-// outside the sample span or when either target has no sample.
+// each the nearest valid sample within 2 seconds (ties earlier), or nil when
+// the before target is outside the sample span or a target has no sample.
 func HRDrop(samples []Sample, endTime time.Time) *int {
 	if len(samples) == 0 {
 		return nil
@@ -148,8 +148,7 @@ func HRDrop(samples []Sample, endTime time.Time) *int {
 	}
 	beforeTarget := endTime.Add(-time.Minute)
 	afterTarget := endTime.Add(time.Minute)
-	if beforeTarget.Before(first) || beforeTarget.After(last) ||
-		afterTarget.Before(first) || afterTarget.After(last) {
+	if beforeTarget.Before(first) || beforeTarget.After(last) {
 		return nil
 	}
 	before, ok := nearestBPM(samples, beforeTarget)

@@ -260,10 +260,18 @@ func TestRecoveryHRDropNearestTiesAndSpan(t *testing.T) {
 			},
 		},
 		{
-			name: "target after last sample outside span",
+			name: "after target within reach past span end",
 			samples: []Sample{
 				{At: before, BPM: 150},
 				{At: after.Add(-time.Second), BPM: 120},
+			},
+			want: new(30),
+		},
+		{
+			name: "target after last sample outside reach",
+			samples: []Sample{
+				{At: before, BPM: 150},
+				{At: after.Add(-3 * time.Second), BPM: 120},
 			},
 		},
 	}
