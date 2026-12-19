@@ -142,9 +142,29 @@ func TestRecoveryAssociationRules(t *testing.T) {
 			workouts: []Workout{workout("w1", end.Add(time.Second), end.Add(-time.Hour), end.Add(time.Minute), true)},
 		},
 		{
-			name:     "span ends before end",
+			name:     "span ends one second before end",
 			effects:  []Effect{effect},
 			workouts: []Workout{workout("w1", end.Add(-time.Hour), end.Add(-time.Hour), end.Add(-time.Second), true)},
+			wantID:   "w1", wantEndTime: end,
+		},
+		{
+			name:     "span ends two seconds before end",
+			effects:  []Effect{effect},
+			workouts: []Workout{workout("w1", end.Add(-time.Hour), end.Add(-time.Hour), end.Add(-2*time.Second), true)},
+			wantID:   "w1", wantEndTime: end,
+		},
+		{
+			name:     "span ends three seconds before end",
+			effects:  []Effect{effect},
+			workouts: []Workout{workout("w1", end.Add(-time.Hour), end.Add(-time.Hour), end.Add(-3*time.Second), true)},
+		},
+		{
+			name:    "slack keeps two workouts ambiguous",
+			effects: []Effect{effect},
+			workouts: []Workout{
+				workout("w1", end.Add(-2*time.Hour), end.Add(-2*time.Hour), end.Add(-time.Second), true),
+				workout("w2", end.Add(-time.Hour), end.Add(-time.Hour), end.Add(-2*time.Second), true),
+			},
 		},
 		{
 			name:     "no span",

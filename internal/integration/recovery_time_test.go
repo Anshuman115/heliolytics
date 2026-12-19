@@ -195,6 +195,33 @@ func TestRecoveryTimeAmbiguousWorkoutIsNull(t *testing.T) {
 	}
 }
 
+func TestRecoveryTimeEffectEndOneSecondAfterServedEnd(t *testing.T) {
+	s := newStack(t)
+	seedRecoverySession(t, s)
+	start := time.Date(2026, 12, 8, 4, 0, 0, 0, time.UTC)
+	id, track := seedRecoveryWorkout(t, s, start)
+	end := start.Add(time.Hour)
+	seedRecoverySamples(t, s, track, start,
+		recoverySampleSeed{at: start, bpm: 100},
+		recoverySampleSeed{at: end.Add(-time.Minute), bpm: 150},
+		recoverySampleSeed{at: end, bpm: 140},
+		recoverySampleSeed{at: end.Add(time.Second), bpm: 126},
+	)
+	minutes := 1700
+	seedRecoveryEffect(t, s, end.Add(time.Second), &minutes, false)
+
+	body := decodeRecoveryTime(t, s, "date=2026-12-08")
+	if body.WorkoutID == nil || *body.WorkoutID != id ||
+		body.WindowHours == nil || *body.WindowHours != 29 {
+		t.Fatalf("recovery-time = %+v, want workout %s windowHours 29", body, id)
+	}
+
+	detail, _ := decodeActivityDetail(t, s, id)
+	if detail.RecoveryHours == nil || *detail.RecoveryHours != 29 {
+		t.Fatalf("activity detail recoveryHours = %v, want 29", detail.RecoveryHours)
+	}
+}
+
 func TestRecoveryTimeHRDropNullWhenAfterSampleMissing(t *testing.T) {
 	s := newStack(t)
 	seedRecoverySession(t, s)

@@ -75,7 +75,7 @@ func (s *Store) WorkoutRecovery(ctx context.Context, startedAt time.Time) (Worko
 	if spanEnd.Before(spanStart) {
 		return WorkoutRecoveryFigures{}, nil
 	}
-	effects, err := s.recoveryEffectsBetween(ctx, served.Row.StartedAt, spanEnd)
+	effects, err := s.recoveryEffectsBetween(ctx, served.Row.StartedAt, spanEnd.Add(recovery.EndSlack))
 	if err != nil {
 		return WorkoutRecoveryFigures{}, err
 	}
@@ -128,7 +128,7 @@ func (s *Store) recoveryEffectsBetween(ctx context.Context, from, to time.Time) 
 
 func (s *Store) workoutSampleSpans(ctx context.Context, from, to time.Time) ([]recovery.Workout, error) {
 	served, err := s.ListServedActivities(ctx,
-		from.Add(-time.Microsecond), to.Add(time.Microsecond))
+		from.Add(-recovery.EndSlack-time.Microsecond), to.Add(time.Microsecond))
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +161,7 @@ func (s *Store) workoutSampleSpans(ctx context.Context, from, to time.Time) ([]r
 		}
 		spanStart := health.Later(r.SpanStart.Time.UTC(), activity.Row.StartedAt)
 		spanEnd := health.Earlier(r.SpanEnd.Time.UTC(), activity.Row.EndedAt)
-		if spanEnd.Before(spanStart) || spanEnd.Before(from) {
+		if spanEnd.Before(spanStart) || spanEnd.Add(recovery.EndSlack).Before(from) {
 			continue
 		}
 		out = append(out, recovery.Workout{
