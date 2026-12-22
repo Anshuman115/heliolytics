@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ var configEnvs = []string{
 	"MAX_CONCURRENT_BODY_READS",
 	"TRUST_PROXY",
 	"TRUSTED_PROXY_CIDRS",
+	"DASHBOARD_ORIGINS",
 }
 
 func clearEnv(t *testing.T) {
@@ -70,6 +72,66 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if cfg.Commit != "" || cfg.BuiltAt != "" {
 		t.Fatalf("build metadata defaulted: %q %q", cfg.Commit, cfg.BuiltAt)
+	}
+	builtin := []string{"https://dashboard-heliolytics.anshuman115.in"}
+	if !slices.Equal(cfg.DashboardOrigins, builtin) || !slices.Equal(Defaults().DashboardOrigins, builtin) {
+		t.Fatalf("DashboardOrigins = %v, Defaults = %v", cfg.DashboardOrigins, Defaults().DashboardOrigins)
+	}
+}
+
+func TestLoadAddsDashboardOrigins(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("DATABASE_URL", "postgres://app@127.0.0.1:5432/heliolytics")
+	t.Setenv("DASHBOARD_ORIGINS", " https://dash.example.com , https://dash.example.com:8443,http://localhost:5173,http://127.0.0.1,http://[::1]:3000")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := []string{
+		"https://dashboard-heliolytics.anshuman115.in",
+		"https://dash.example.com",
+		"https://dash.example.com:8443",
+		"http://localhost:5173",
+		"http://127.0.0.1",
+		"http://[::1]:3000",
+	}
+	if !slices.Equal(cfg.DashboardOrigins, want) {
+		t.Fatalf("DashboardOrigins = %v, want %v", cfg.DashboardOrigins, want)
+	}
+}
+
+func TestLoadRejectsBadDashboardOrigins(t *testing.T) {
+	cases := map[string]string{
+		"empty value":         "",
+		"empty entry":         "https://dash.example.com,",
+		"trailing slash":      "https://dash.example.com/",
+		"path":                "https://dash.example.com/app",
+		"query":               "https://dash.example.com?a=1",
+		"empty query":         "https://dash.example.com?",
+		"fragment":            "https://dash.example.com#a",
+		"public http":         "http://dash.example.com",
+		"uppercase host":      "https://Dash.example.com",
+		"wildcard":            "*",
+		"wildcard host":       "https://*.example.com",
+		"null":                "null",
+		"credentials":         "https://user:secret@dash.example.com",
+		"no scheme":           "dash.example.com",
+		"other scheme":        "ftp://dash.example.com",
+		"no host":             "https://",
+		"one bad among good":  "https://dash.example.com,https://other.example.com/",
+		"space inside origin": "https://dash example.com",
+	}
+	for name, value := range cases {
+		t.Run(name, func(t *testing.T) {
+			err := loadWith(t, map[string]string{"DASHBOARD_ORIGINS": value})
+			if err == nil || !strings.Contains(err.Error(), "DASHBOARD_ORIGINS") {
+				t.Fatalf("Load error = %v", err)
+			}
+			if value != "" && strings.Contains(err.Error(), value) {
+				t.Fatalf("error shows the value: %v", err)
+			}
+		})
 	}
 }
 

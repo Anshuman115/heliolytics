@@ -376,6 +376,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	var handler http.Handler = newRouter(routes)
 	handler = middleware.Recover(nil)(handler)
 	handler = middleware.Timeout(cfg.RequestTimeout, handler)
+	handler = middleware.CORS(cfg.DashboardOrigins, handler)
 	return middleware.RequestLog(nil)(secureHeaders(handler))
 }
 

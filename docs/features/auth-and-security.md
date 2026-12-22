@@ -33,6 +33,12 @@ Authorization: Bearer hlt_...
 
 A missing, malformed or unknown token gets 401 `unauthorized`. A dashboard write gets 403 `forbidden`. A token has no expiry. It ends on sign-out, on `./heliolytics revoke ID`, or when the password changes.
 
+## Browser access
+
+A dashboard that runs in a browser calls the API from another website, so the browser asks the server first which websites may read its answers. The server allows `https://dashboard-heliolytics.anshuman115.in` and the origins in `DASHBOARD_ORIGINS`. It matches the whole origin exactly and never allows `*` or cookies.
+
+An allowed origin may send `GET` and `POST` with the `Authorization` and `Content-Type` headers, and can read `Retry-After`. Other origins get no access headers. The phone app sends no origin and is not affected. This controls browsers only: every route still needs its token.
+
 ## What the server stores
 
 - The password as an Argon2id hash (19 MiB, two passes), in `server_settings`. It needs at least 12 characters.
@@ -77,6 +83,7 @@ The API speaks plain HTTP. A tunnel or proxy in front of it provides https, and 
 | `MAX_CONCURRENT_BODY_READS` | `2` | Bodies held in memory at once |
 | `TRUST_PROXY` | `false` | `true` only behind a proxy that you control |
 | `TRUSTED_PROXY_CIDRS` | none | Required with `TRUST_PROXY=true` |
+| `DASHBOARD_ORIGINS` | none | More dashboard origins, comma separated. Added to the built-in one. Each is `https://host` or `https://host:port`, in lowercase with no path or trailing slash. `http` works only for `localhost`, `127.0.0.1` and `[::1]` |
 
 The same program has four admin commands: `migrate`, `set-password` (reads the password from standard input), `devices` and `revoke ID`. They need a `DATABASE_URL` with the owner role. `migrate` also needs `APP_DB_PASSWORD`.
 
@@ -87,6 +94,7 @@ The same program has four admin commands: `migrate`, `set-password` (reads the p
 | `internal/auth` | Password hash, tokens, client kinds |
 | `internal/api/login.go` | Sign-in and sign-out |
 | `internal/middleware/guard.go` | Ordered checks |
+| `internal/middleware/cors.go` | Browser access |
 | `internal/middleware/ratelimit.go` | Client address, limits, body slots |
 | `internal/store/auth.go` | Password, server ID and devices |
 | `cmd/server/admin.go` | Admin commands |
