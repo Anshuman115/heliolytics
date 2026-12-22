@@ -150,8 +150,9 @@ start_server() {
 
 save_backup() { # prints the file
   local file
-  file="backups/heliolytics-$(date -u +%Y%m%d-%H%M%S).dump"
   mkdir -p backups
+  # Names count seconds. Never write over a backup from the same second.
+  while file="backups/heliolytics-$(date -u +%Y%m%d-%H%M%S).dump" && [ -e "$file" ]; do sleep 1; done
   # pg_dump always warns about TimescaleDB's own tables, so its messages wait in a file.
   if ! docker compose exec -T db pg_dump -U heliolytics -Fc heliolytics >"$file.partial" 2>"$file.messages"; then
     cat "$file.messages" >&2

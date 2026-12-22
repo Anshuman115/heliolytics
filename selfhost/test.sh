@@ -130,6 +130,7 @@ done
 
 step 'backup and restore'
 file=$(cli backup | grep -o 'backups/.*')
+[ "$(cli backup | grep -o 'backups/.*')" != "$file" ] || fail 'a second backup replaced the first'
 set_name second
 cli restore "$file"
 expect_name first
