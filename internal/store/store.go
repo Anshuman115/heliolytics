@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Anshuman115/heliolytics/internal/store/db"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -13,7 +14,14 @@ type Store struct {
 }
 
 func New(ctx context.Context, dbURL string) (*Store, error) {
-	pool, err := pgxpool.New(ctx, dbURL)
+	cfg, err := pgxpool.ParseConfig(dbURL)
+	if err != nil {
+		return nil, err
+	}
+	// Named statements keep their first plan. One made while a table was empty
+	// scans all of it on every later batch of a first upload.
+	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeCacheDescribe
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
