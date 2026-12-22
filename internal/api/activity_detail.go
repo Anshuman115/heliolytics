@@ -313,6 +313,14 @@ func (h *metricsHandler) serveStrapDetail(w http.ResponseWriter, r *http.Request
 		recoveryHours = figures.RecoveryHours
 		hrDropBpm = figures.HRDropBpm
 	}
+	steps, err := h.st.WorkoutSteps(ctx, served)
+	if err != nil {
+		writeStoreFailure(w, "activity_detail", err, "")
+		return
+	}
+	if total, ok := steps[served.ID]; ok {
+		row.Steps = &total
+	}
 	sportName := row.SportName
 	if row.Kind == health.KindWorkout {
 		sportName = health.SportName(row.SportType)

@@ -111,6 +111,49 @@ func (q *Queries) MaxStepSampleAt(ctx context.Context, sessionID pgtype.Text) (p
 	return sampled_at, err
 }
 
+const sumStepsInWindows = `-- name: SumStepsInWindows :many
+SELECT w.id::text AS id, sum(s.steps)::bigint AS steps
+FROM ROWS FROM (
+  unnest($1::text[]),
+  unnest($2::timestamptz[]),
+  unnest($3::timestamptz[])
+) AS w(id, from_at, to_at)
+JOIN step_samples s
+  ON s.sampled_at >= w.from_at AND s.sampled_at < w.to_at AND NOT s.out_of_range
+GROUP BY w.id
+`
+
+type SumStepsInWindowsParams struct {
+	Ids    []string             `json:"ids"`
+	FromAt []pgtype.Timestamptz `json:"from_at"`
+	ToAt   []pgtype.Timestamptz `json:"to_at"`
+}
+
+type SumStepsInWindowsRow struct {
+	ID    string `json:"id"`
+	Steps int64  `json:"steps"`
+}
+
+func (q *Queries) SumStepsInWindows(ctx context.Context, arg SumStepsInWindowsParams) ([]SumStepsInWindowsRow, error) {
+	rows, err := q.db.Query(ctx, sumStepsInWindows, arg.Ids, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SumStepsInWindowsRow{}
+	for rows.Next() {
+		var i SumStepsInWindowsRow
+		if err := rows.Scan(&i.ID, &i.Steps); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertStepSamples = `-- name: UpsertStepSamples :exec
 INSERT INTO step_samples (sampled_at, steps, session_id, observed_at, out_of_range)
 SELECT v.sampled_at, v.steps, $1::text, $2::timestamptz, v.out_of_range
