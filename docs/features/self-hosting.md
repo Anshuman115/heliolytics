@@ -52,7 +52,7 @@ Run these inside the `heliolytics` folder:
 
 The database lives in the Docker volume `heliolytics_pgdata`. Copy `backups/` to another machine now and then: a backup on a broken disk helps nobody.
 
-**Move to another machine:** install there, copy a backup over, then run `./heliolytics restore FILE`. If the address changes, type the new one in the app under Settings.
+**Move to another machine:** install there, copy a backup over, then run `./heliolytics restore FILE`. If the address changes, type the new one in the app under You › Server.
 
 ## What runs
 
