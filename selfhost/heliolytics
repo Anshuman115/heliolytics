@@ -84,12 +84,12 @@ ask_password() {
     return
   fi
   while :; do
-    read_line password 'New password: ' -s
+    read_line password 'New password (hidden while you type): ' -s
     if [ "${#password}" -lt 12 ]; then
       bad 'Use at least 12 characters. A few random words work well.'
       continue
     fi
-    read_line again 'Type it again: ' -s
+    read_line again 'Type it again (hidden): ' -s
     if [ "$password" = "$again" ]; then return; fi
     bad 'The two passwords are different. Try again.'
   done
@@ -134,6 +134,7 @@ is_heliolytics() { curl -fsS --max-time 10 "$1/version" 2>/dev/null | grep -q '"
 
 start_server() {
   local tries=0
+  say 'Starting the server. This can take a minute.'
   if ! quietly docker compose up -d --remove-orphans; then
     docker compose logs --tail 30 db migrate api >&2 || true
     return 1
@@ -153,6 +154,7 @@ save_backup() { # prints the file
   mkdir -p backups
   # Names count seconds. Never write over a backup from the same second.
   while file="backups/heliolytics-$(date -u +%Y%m%d-%H%M%S).dump" && [ -e "$file" ]; do sleep 1; done
+  say 'Saving a backup…' >&2
   # pg_dump always warns about TimescaleDB's own tables, so its messages wait in a file.
   if ! docker compose exec -T db pg_dump -U heliolytics -Fc heliolytics >"$file.partial" 2>"$file.messages"; then
     cat "$file.messages" >&2
@@ -174,6 +176,7 @@ owner_sql() { # owner_sql DATABASE STATEMENT...
 
 # load_backup fills a second database first, so a broken file never costs data.
 load_backup() {
+  say 'Loading the backup…'
   docker compose stop api backup >/dev/null 2>&1 || true
   quietly docker compose up -d --wait db || return 1
   owner_sql postgres 'DROP DATABASE IF EXISTS heliolytics_restore WITH (FORCE)' 'CREATE DATABASE heliolytics_restore' || return 1
@@ -239,7 +242,7 @@ ask_cloudflare() {
   say
   ask_host 'The public hostname you added'
   while :; do
-    read_line answer "The token, or the whole command${tunnel_token:+ [keep the saved one]}: " -s
+    read_line answer "The token, or the whole command (hidden when you paste)${tunnel_token:+ [keep the saved one]}: " -s
     answer=${answer:-$tunnel_token}
     answer=$(printf '%s' "$answer" | tr -d '\r' | awk '{print $NF}')
     if printf '%s' "$answer" | grep -Eq '^eyJ[A-Za-z0-9+/_=-]{40,}$'; then
@@ -376,6 +379,7 @@ serve_tailscale() {
 check_public() {
   local tries
   title 'Checking the public address'
+  note 'This can take a minute.'
   while :; do
     tries=0
     until is_heliolytics "$url"; do
@@ -455,7 +459,7 @@ cmd_setup() {
     docker compose --profile cloudflare --profile domain rm -sf tunnel caddy >/dev/null 2>&1 || true
   fi
   say 'Downloading the server. The first time takes a few minutes.'
-  docker compose pull --quiet || die 'The download failed. Check the connection, then run: ./heliolytics setup'
+  docker compose pull || die 'The download failed. Check the connection, then run: ./heliolytics setup'
   if ! start_server; then
     die 'The server did not start. Fix the problem above, then run: ./heliolytics setup'
   fi
@@ -503,7 +507,7 @@ cmd_status() {
 
 latest_version() {
   local target
-  target=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$RELEASES/latest") || return 1
+  target=$(curl -fsSLI --connect-timeout 5 -o /dev/null -w '%{url_effective}' "$RELEASES/latest") || return 1
   printf '%s' "${target##*/v}"
 }
 
@@ -524,10 +528,10 @@ cmd_update() {
   mkdir .update
   say 'Downloading…'
   for file in compose.yaml heliolytics; do
-    curl -fsSL --retry 3 -o ".update/$file" "$RELEASES/download/v$latest/$file" || die 'The download failed. Nothing changed.'
+    curl -fsSL --connect-timeout 5 --retry 3 -o ".update/$file" "$RELEASES/download/v$latest/$file" || die 'The download failed. Nothing changed.'
   done
   chmod +x .update/heliolytics
-  quietly docker compose --project-directory . -f .update/compose.yaml pull --quiet || die 'The download failed. Nothing changed.'
+  docker compose --project-directory . -f .update/compose.yaml pull || die 'The download failed. Nothing changed.'
   backup=$(save_backup) || die 'The backup failed. Nothing changed.'
   good "Saved $backup"
 
