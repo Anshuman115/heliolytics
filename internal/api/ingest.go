@@ -2,12 +2,16 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log"
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -27,6 +31,9 @@ const (
 	largePartName  = "0x07_raw.bin"
 	largeShapeSize = 3
 )
+
+// maxIngestTime bounds one save, which may outlive its request.
+const maxIngestTime = 15 * time.Minute
 
 type ingestHandler struct {
 	run IngestFunc
@@ -173,13 +180,45 @@ func (h *ingestHandler) serve(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	result, err := h.run(r.Context(), meta, payload.catalog, payload.blobs)
+	result, err := h.save(r.Context(), meta, payload)
 	if err != nil {
 		writeIngestError(w, err)
 		return
 	}
 	normalizeIngestResult(&result)
 	writeJSON(w, http.StatusOK, result)
+}
+
+// save runs the upload to its end even when the request ends first. A first
+// upload can outlast one request on a slow server; the phone resends the same
+// upload and then gets the stored result.
+func (h *ingestHandler) save(reqCtx context.Context, meta store.SessionMeta, payload *ingestPayload) (ingest.Result, error) {
+	type outcome struct {
+		result ingest.Result
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(reqCtx), maxIngestTime)
+		defer cancel()
+		var out outcome
+		defer func() {
+			if value := recover(); value != nil {
+				out.err = fmt.Errorf("panic: %v\n%s", value, debug.Stack())
+			}
+			if reqCtx.Err() != nil {
+				log.Printf("upload finished after its request ended: err=%v", out.err)
+			}
+			done <- out
+		}()
+		out.result, out.err = h.run(ctx, meta, payload.catalog, payload.blobs)
+	}()
+	select {
+	case out := <-done:
+		return out.result, out.err
+	case <-reqCtx.Done():
+		return ingest.Result{}, reqCtx.Err()
+	}
 }
 
 func (f sessionFields) meta() (store.SessionMeta, *middleware.Error) {

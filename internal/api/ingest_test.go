@@ -632,6 +632,37 @@ func TestIngestServiceErrorMapping(t *testing.T) {
 	}
 }
 
+func TestIngestFinishesAfterItsRequestTimedOut(t *testing.T) {
+	release := make(chan struct{})
+	saved := make(chan error, 1)
+	run := func(ctx context.Context, _ store.SessionMeta, _ []byte, _ map[string][]byte) (ingest.Result, error) {
+		<-release
+		saved <- ctx.Err()
+		return ingest.Result{}, nil
+	}
+	cfg := testConfig()
+	cfg.RequestTimeout = 50 * time.Millisecond
+	mux := newMux(offlineStore(t), cfg, run, (&stubProfile{}).update, fakeDevices{})
+
+	body, contentType := validUpload(t)
+	recorder := postIngest(t, mux, body, contentType)
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
+	}
+	if code := errorCode(t, recorder); code != "request_timeout" {
+		t.Fatalf("code = %q", code)
+	}
+	close(release)
+	select {
+	case err := <-saved:
+		if err != nil {
+			t.Fatalf("the save lost its context with the request: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the save did not finish")
+	}
+}
+
 func TestIngestOversizeIs413(t *testing.T) {
 	ingest := &stubIngest{}
 	handler := ingestMux(t, ingest)
