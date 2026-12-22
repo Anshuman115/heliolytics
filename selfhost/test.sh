@@ -48,7 +48,8 @@ expect_name() {
   [ "$(read_body name)" = "$1" ] || fail "profile name is $(read_body name), want $1"
 }
 expect_version() {
-  [ "$(api GET /version)" = 200 ] && [ "$(read_body version)" = "$1" ] || fail "version: $(cat "$work/body"), want $1"
+  [ "$(api GET /version)" = 200 ] || fail "version read: $(cat "$work/body")"
+  [ "$(read_body version)" = "$1" ] || fail "version is $(read_body version), want $1"
 }
 
 step 'build two releases and a broken one'
