@@ -47,11 +47,11 @@ The server owns the parsing and the sync watermarks. The phone does not decode s
 
 ## Stack
 
-The module path is `github.com/Anshuman115/heliolytics`. `go.mod` sets Go 1.26.9 and requires pgx/v5 v5.9.2, plus indirect dependencies such as `golang.org/x/text` v0.41.0. HTTP uses the standard library. PostgreSQL 16 with TimescaleDB 2.30 stores the data. sqlc generates most of the query layer. Docker Compose runs the database, the API, the web app and the optional Adminer. The Cloudflare tunnel connector runs as a separate Compose project.
+The module path is `github.com/Anshuman115/heliolytics`. `go.mod` sets Go 1.26.12 and requires pgx/v5 v5.9.2, plus indirect dependencies such as `golang.org/x/text` v0.41.0. HTTP uses the standard library. PostgreSQL 16 with TimescaleDB 2.30 stores the data. sqlc generates most of the query layer. Docker Compose runs the database, the API, the web app and the optional Adminer. The Cloudflare tunnel connector runs as a separate Compose project.
 
 ## Run and verify
 
-These commands need Go 1.26.9. The server also needs a database and the configuration in [Authentication](docs/features/auth-and-security.md).
+These commands need Go 1.26.12. The server also needs a database and the configuration in [Authentication](docs/features/auth-and-security.md).
 
 ```sh
 go run ./cmd/server
