@@ -4,6 +4,8 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func TestNumericRoundTripKeepsExactDecimals(t *testing.T) {
@@ -32,14 +34,14 @@ func TestNumericNullablePointers(t *testing.T) {
 	if err != nil || n.Valid {
 		t.Fatalf("numericPtr(nil) = %+v, %v", n, err)
 	}
-	in, err := numericIntPtr(nil)
-	if err != nil || in.Valid {
-		t.Fatalf("numericIntPtr(nil) = %+v, %v", in, err)
+	in := numericIntPtr(nil)
+	if in.Valid {
+		t.Fatalf("numericIntPtr(nil) = %+v", in)
 	}
 	value := 42
-	got, err := numericIntPtr(&value)
-	if err != nil || !got.Valid {
-		t.Fatalf("numericIntPtr(42) = %+v, %v", got, err)
+	got := numericIntPtr(&value)
+	if !got.Valid {
+		t.Fatalf("numericIntPtr(42) = %+v", got)
 	}
 	if numericVal(got) == nil || *numericVal(got) != 42 {
 		t.Fatal("numericIntPtr did not round trip 42")
@@ -64,12 +66,18 @@ func TestCanonicalJSONIgnoresPropertyOrder(t *testing.T) {
 }
 
 func TestValidateTypeCodeShape(t *testing.T) {
-	for _, good := range []string{"0x01", "0x0D", "0x2E", "0x49"} {
+	for _, good := range []string{
+		"0x01", "0x0D", "0x2E", "0x49", "0x5A",
+		"ch0049_08", "ch0049_0c", "ch0022_0c", "probe",
+	} {
 		if err := validateTypeCode(good); err != nil {
 			t.Fatalf("validateTypeCode(%q): %v", good, err)
 		}
 	}
-	for _, bad := range []string{"", "0x1", "0x001", "0X01", "0x0d", "0xGG"} {
+	for _, bad := range []string{
+		"", "0x1", "0x001", "0X01", "0x0d", "0x5a", "0xGG",
+		"ch0049_8", "ch0049_08_raw", "probe_raw.bin",
+	} {
 		if err := validateTypeCode(bad); err == nil {
 			t.Fatalf("validateTypeCode(%q) accepted an invalid code", bad)
 		}
@@ -77,8 +85,8 @@ func TestValidateTypeCodeShape(t *testing.T) {
 }
 
 func TestMergeIntervalsMergesOverlapAndTouch(t *testing.T) {
-	base := Day(2026, 10, 1)
-	spans := []InstantInterval{
+	base := health.Day(2026, 10, 1)
+	spans := []health.InstantInterval{
 		{From: base.Add(3 * time.Hour), To: base.Add(4 * time.Hour)},
 		{From: base.Add(1 * time.Hour), To: base.Add(2 * time.Hour)},
 		{From: base.Add(2 * time.Hour), To: base.Add(3 * time.Hour)},

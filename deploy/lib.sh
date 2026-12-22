@@ -51,9 +51,13 @@ compose() {
   docker compose --project-name "$project" --env-file "$env_file" --file "$compose_file" "$@"
 }
 
+require_checkout() {
+  [[ -d "$1/.git" ]] || die "$2 checkout not found at $1"
+}
+
 require_clean_main() {
   local dir="$1" label="$2"
-  [[ -d "$dir/.git" ]] || die "$label checkout not found at $dir"
+  require_checkout "$dir" "$label"
   [[ "$(git -C "$dir" rev-parse --abbrev-ref HEAD)" == main ]] || die "$label checkout is not on main"
   [[ -z "$(git -C "$dir" status --porcelain)" ]] || die "$label checkout has uncommitted changes"
 }

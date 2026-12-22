@@ -17,9 +17,9 @@ func (h *metricsHandler) series(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	days, err := h.st.ListHealthSamplesCompact(r.Context(), from, to)
+	days, err := h.st.ListHealthSamplesCompact(r.Context(), formatDay(from), formatDay(to))
 	if err != nil {
-		writeStoreFailure(w, "series", err)
+		writeStoreFailure(w, "series", err, "")
 		return
 	}
 	for i := range days {

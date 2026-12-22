@@ -1,82 +1,233 @@
 package parse
 
-import "math"
+import (
+	"encoding/binary"
+	"math"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
+)
 
 type workoutSummary struct {
-	startedAt   int64
-	durationSec int64
-	sportType   int
-	calories    *int
-	avgHR       *int
-	maxHR       *int
-	minHR       *int
+	startedAt         *int64
+	trackID           *int64
+	durationSec       int64
+	sportType         int
+	sportSubtype      *int
+	exerciseDurationS *int
+	totalDurationS    *int
+	calories          *int
+	avgHR             *int
+	maxHR             *int
+	minHR             *int
+	steps             *int
+	aerobicTE         *float64
+	anaerobicTE       *float64
+	trainingLoad      *int64
+	vo2MaxRaw         *int64
 }
 
 func decodeWorkoutSummary(blob []byte, offset int) (*workoutSummary, int, error) {
-	budget := &protoBudget{}
-	top, err := readMessage(blob, 0, budget)
+	fields, err := readFields(blob)
 	if err != nil {
-		return nil, 0, newError(ErrCodeMalformedProtobuf, typeWorkout, offset, "%v", err)
+		return nil, 0, newError(ErrCodeMalformedProtobuf, health.TypeWorkout, offset, "%v", err)
 	}
-	meta, err := subMessage(top, 2, 0, budget)
-	if err != nil {
-		return nil, 0, newError(ErrCodeMalformedProtobuf, typeWorkout, offset, "%v", err)
+	var start uint64
+	var startPresent bool
+	if err := scanNestedFields(fields, 2, func(sub []protoField) {
+		for _, field := range sub {
+			if field.number == 1 && field.wire == protoWireVarint {
+				start, startPresent = field.varint, true
+			}
+		}
+	}); err != nil {
+		return nil, 0, newError(ErrCodeMalformedProtobuf, health.TypeWorkout, offset, "%v", err)
 	}
-	start, ok := varintField(meta, 1)
-	if !ok || start > math.MaxInt64 {
+
+	var totalDuration, exerciseDuration uint64
+	var totalPresent, exercisePresent bool
+	if err := scanNestedFields(fields, 7, func(sub []protoField) {
+		for _, field := range sub {
+			if field.wire != protoWireVarint {
+				continue
+			}
+			switch field.number {
+			case 1:
+				totalDuration, totalPresent = field.varint, true
+			case 2:
+				exerciseDuration, exercisePresent = field.varint, true
+			}
+		}
+	}); err != nil {
+		return nil, 0, newError(ErrCodeMalformedProtobuf, health.TypeWorkout, offset, "%v", err)
+	}
+	if startPresent && start > math.MaxInt64 {
 		return nil, 0, nil
 	}
-	durationMessage, err := subMessage(top, 7, 0, budget)
-	if err != nil {
-		return nil, 0, newError(ErrCodeMalformedProtobuf, typeWorkout, offset, "%v", err)
-	}
-	duration, ok := varintField(durationMessage, 1)
-	if !ok || duration > math.MaxInt64 {
+	if !exercisePresent && !totalPresent {
 		return nil, 0, nil
 	}
-	sport, err := workoutSport(top, budget)
-	if err != nil {
-		return nil, 0, newError(ErrCodeInvalidFraming, typeWorkout, offset, "%v", err)
+	if (exercisePresent && exerciseDuration > math.MaxInt32) ||
+		(totalPresent && totalDuration > math.MaxInt32) {
+		return nil, 0, nil
 	}
-	caloriesMessage, err := subMessage(top, 16, 0, budget)
-	if err != nil {
-		return nil, 0, newError(ErrCodeMalformedProtobuf, typeWorkout, offset, "%v", err)
+	durationSec := int64(totalDuration)
+	if exercisePresent {
+		durationSec = int64(exerciseDuration)
 	}
-	hrMessage, err := subMessage(top, 19, 0, budget)
+
+	sport, subtype, err := workoutSport(fields)
 	if err != nil {
-		return nil, 0, newError(ErrCodeMalformedProtobuf, typeWorkout, offset, "%v", err)
+		return nil, 0, newError(ErrCodeInvalidFraming, health.TypeWorkout, offset, "%v", err)
+	}
+
+	var caloriesValue, stepsValue uint64
+	var caloriesPresent, stepsPresent bool
+	if err := scanNestedFields(fields, 16, func(sub []protoField) {
+		for _, field := range sub {
+			if field.number == 1 && field.wire == protoWireVarint {
+				caloriesValue, caloriesPresent = field.varint, true
+			}
+		}
+	}); err != nil {
+		return nil, 0, newError(ErrCodeMalformedProtobuf, health.TypeWorkout, offset, "%v", err)
+	}
+	if err := scanNestedFields(fields, 11, func(sub []protoField) {
+		for _, field := range sub {
+			if field.number == 4 && field.wire == protoWireVarint {
+				stepsValue, stepsPresent = field.varint, true
+			}
+		}
+	}); err != nil {
+		return nil, 0, newError(ErrCodeMalformedProtobuf, health.TypeWorkout, offset, "%v", err)
+	}
+
+	var avgValue, maxValue, minValue uint64
+	var avgPresent, maxPresent, minPresent bool
+	if err := scanNestedFields(fields, 19, func(sub []protoField) {
+		for _, field := range sub {
+			if field.wire != protoWireVarint {
+				continue
+			}
+			switch field.number {
+			case 1:
+				avgValue, avgPresent = field.varint, true
+			case 2:
+				maxValue, maxPresent = field.varint, true
+			case 3:
+				minValue, minPresent = field.varint, true
+			}
+		}
+	}); err != nil {
+		return nil, 0, newError(ErrCodeMalformedProtobuf, health.TypeWorkout, offset, "%v", err)
+	}
+
+	var aerobicBits, anaerobicBits uint32
+	var aerobicPresent, anaerobicPresent bool
+	var loadValue, vo2Value uint64
+	var loadPresent, vo2Present bool
+	if err := scanNestedFields(fields, 21, func(sub []protoField) {
+		for _, field := range sub {
+			switch field.number {
+			case 4:
+				if field.wire == protoWireFixed32 && len(field.fixed) == 4 {
+					aerobicBits, aerobicPresent = binary.LittleEndian.Uint32(field.fixed), true
+				}
+			case 5:
+				if field.wire == protoWireFixed32 && len(field.fixed) == 4 {
+					anaerobicBits, anaerobicPresent = binary.LittleEndian.Uint32(field.fixed), true
+				}
+			case 6:
+				if field.wire == protoWireVarint {
+					loadValue, loadPresent = field.varint, true
+				}
+			case 7:
+				if field.wire == protoWireVarint {
+					vo2Value, vo2Present = field.varint, true
+				}
+			}
+		}
+	}); err != nil {
+		return nil, 0, newError(ErrCodeMalformedProtobuf, health.TypeWorkout, offset, "%v", err)
 	}
 
 	dropped := 0
-	caloriesValue, caloriesPresent := varintField(caloriesMessage, 1)
-	calories, caloriesOut := statValue(caloriesValue, caloriesPresent, 0, 10000)
+	calories, caloriesOut := statValue(caloriesValue, caloriesPresent, 0, health.MaxWorkoutCalories)
 	if caloriesOut {
 		dropped++
 	}
-	avgValue, avgPresent := varintField(hrMessage, 1)
-	avgHR, avgOut := statValue(avgValue, avgPresent, hrMinBPM, hrMaxBPM)
+	avgHR, avgOut := statValue(avgValue, avgPresent, health.MinBPM, health.MaxBPM)
 	if avgOut {
 		dropped++
 	}
-	maxValue, maxPresent := varintField(hrMessage, 2)
-	maxHR, maxOut := statValue(maxValue, maxPresent, hrMinBPM, hrMaxBPM)
+	maxHR, maxOut := statValue(maxValue, maxPresent, health.MinBPM, health.MaxBPM)
 	if maxOut {
 		dropped++
 	}
-	minValue, minPresent := varintField(hrMessage, 3)
-	minHR, minOut := statValue(minValue, minPresent, hrMinBPM, hrMaxBPM)
+	minHR, minOut := statValue(minValue, minPresent, health.MinBPM, health.MaxBPM)
 	if minOut {
 		dropped++
 	}
-	return &workoutSummary{
-		startedAt:   int64(start),
-		durationSec: int64(duration),
-		sportType:   sport,
-		calories:    calories,
-		avgHR:       avgHR,
-		maxHR:       maxHR,
-		minHR:       minHR,
-	}, dropped, nil
+	steps, stepsOut := statValue(stepsValue, stepsPresent, 0, health.MaxSteps)
+	if stepsOut {
+		dropped++
+	}
+
+	summary := &workoutSummary{
+		durationSec:  durationSec,
+		sportType:    sport,
+		sportSubtype: subtype,
+		calories:     calories,
+		avgHR:        avgHR,
+		maxHR:        maxHR,
+		minHR:        minHR,
+		steps:        steps,
+	}
+	if startPresent {
+		value := int64(start)
+		summary.startedAt = &value
+		trackID := value
+		summary.trackID = &trackID
+	}
+	if exercisePresent {
+		value := int(exerciseDuration)
+		summary.exerciseDurationS = &value
+	}
+	if totalPresent {
+		value := int(totalDuration)
+		summary.totalDurationS = &value
+	}
+	if aerobicPresent {
+		value := float64(math.Float32frombits(aerobicBits))
+		summary.aerobicTE = &value
+	}
+	if anaerobicPresent {
+		value := float64(math.Float32frombits(anaerobicBits))
+		summary.anaerobicTE = &value
+	}
+	if loadPresent && loadValue <= math.MaxInt64 {
+		value := int64(loadValue)
+		summary.trainingLoad = &value
+	}
+	if vo2Present {
+		if value := int64(vo2Value); value > 0 {
+			summary.vo2MaxRaw = &value
+		}
+	}
+	return summary, dropped, nil
+}
+
+func scanNestedFields(fields []protoField, number int, visit func([]protoField)) error {
+	for _, field := range fields {
+		if field.number != number || field.wire != protoWireBytes {
+			continue
+		}
+		sub, err := readFields(field.bytes)
+		if err != nil {
+			return err
+		}
+		visit(sub)
+	}
+	return nil
 }
 
 func statValue(value uint64, present bool, minimum, maximum int) (*int, bool) {

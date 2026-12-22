@@ -44,7 +44,7 @@ type blockingProfile struct {
 	release chan struct{}
 }
 
-func (b *blockingProfile) update(ctx context.Context, profile *store.Profile) error {
+func (b *blockingProfile) update(ctx context.Context, patch store.ProfilePatch) error {
 	close(b.entered)
 	<-b.release
 	return nil

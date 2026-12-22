@@ -27,17 +27,19 @@ FROM ROWS FROM (
 ON CONFLICT (session_id, started_at) DO NOTHING;
 
 -- name: ListSleepObservationsBySession :many
-SELECT session_id, started_at, ended_at, day_key, is_nap, score, total_mins,
-       deep_mins, rem_mins, light_mins, wake_mins, stages, stages_truncated,
-       observed_at
+SELECT sqlc.embed(sleep_observations)
 FROM sleep_observations
 WHERE session_id = sqlc.arg(session_id)
 ORDER BY started_at ASC;
 
+-- name: ListSleepObservationsByDay :many
+SELECT sqlc.embed(sleep_observations)
+FROM sleep_observations
+WHERE day_key = sqlc.arg(day_key)
+ORDER BY observed_at DESC, session_id DESC, started_at ASC;
+
 -- name: ListSleepObservationsOverlapping :many
-SELECT session_id, started_at, ended_at, day_key, is_nap, score, total_mins,
-       deep_mins, rem_mins, light_mins, wake_mins, stages, stages_truncated,
-       observed_at
+SELECT sqlc.embed(sleep_observations)
 FROM sleep_observations
 WHERE started_at < sqlc.arg(to_at) AND ended_at > sqlc.arg(from_at)
 ORDER BY started_at ASC;

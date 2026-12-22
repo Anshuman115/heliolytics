@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func TestStressSamplesRoundTrip(t *testing.T) {
@@ -14,7 +14,7 @@ func TestStressSamplesRoundTrip(t *testing.T) {
 	at := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
 	seedSession(t, st, "stress-round-trip", at.Add(-time.Hour), at)
 
-	if _, err := writeStressTx(t, st, []StressSample{{At: at, Stress: 38}}, "stress-round-trip", at); err != nil {
+	if _, err := writeStressTx(t, st, []health.StressSample{{At: at, Source: health.TypeStress, Stress: 38}}, "stress-round-trip", at); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 	rows, err := listStress(context.Background(), st.q, at.Add(-time.Hour), at.Add(time.Hour))
@@ -31,7 +31,7 @@ func TestStressSamplesPreserveObservedZero(t *testing.T) {
 	at := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
 	seedSession(t, st, "stress-zero", at.Add(-time.Hour), at)
 
-	if _, err := writeStressTx(t, st, []StressSample{{At: at, Stress: 0}}, "stress-zero", at); err != nil {
+	if _, err := writeStressTx(t, st, []health.StressSample{{At: at, Source: health.TypeStress, Stress: 0}}, "stress-zero", at); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 	if got := scalarString(t, st,
@@ -47,18 +47,18 @@ func TestStressSamplesRejectOutOfRange(t *testing.T) {
 
 	for _, value := range []int{-1, 101} {
 		var invalid *InvalidRowError
-		if _, err := writeStressTx(t, st, []StressSample{{At: at, Stress: value}}, "stress-range", at); !errors.As(err, &invalid) {
+		if _, err := writeStressTx(t, st, []health.StressSample{{At: at, Source: health.TypeStress, Stress: value}}, "stress-range", at); !errors.As(err, &invalid) {
 			t.Fatalf("stress=%d err = %v, want an invalid row error", value, err)
 		}
 	}
 }
 
-func writeStressTx(t *testing.T, st *Store, rows []StressSample, sessionID string, observedAt time.Time) (Mutation, error) {
+func writeStressTx(t *testing.T, st *Store, rows []health.StressSample, sessionID string, observedAt time.Time) (Mutation, error) {
 	t.Helper()
 	var out Mutation
-	err := st.WithTx(context.Background(), func(tx pgx.Tx) error {
+	err := st.WithTx(context.Background(), func(tx *Tx) error {
 		var err error
-		out, err = st.WriteStress(context.Background(), tx, rows, sessionID, observedAt)
+		out, err = tx.writeStress(context.Background(), rows, sessionID, observedAt)
 		return err
 	})
 	return out, err

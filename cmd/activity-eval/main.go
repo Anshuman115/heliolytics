@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/activity"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 const (
@@ -30,11 +31,19 @@ const (
 )
 
 var (
-	gridCadences   = []int{60, 70, 80, 90, 100, 110}
-	gridGaps       = []int{1, 2, 3}
-	gridDurations  = []int{10, 15}
-	gridRunCadence = 130
+	production    = activity.DefaultParams()
+	gridCadences  = gridRange(production.CadenceMin, 10, 6)
+	gridGaps      = []int{1, 2, 3}
+	gridDurations = []int{production.DurationMin, production.DurationMin + 5}
 )
+
+func gridRange(start, step, count int) []int {
+	values := make([]int, count)
+	for i := range values {
+		values[i] = start + i*step
+	}
+	return values
+}
 
 const selectionRule = "greatest F1, then greatest min(precision, recall), then precision, then ascending (cadenceMin, gapMax, durationMin)"
 
@@ -73,106 +82,113 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-func runSelect(args []string, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("select", flag.ContinueOnError)
+func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
+	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	return flags
+}
+
+// addSourceFlags registers the four source flags and returns a reader for them.
+func addSourceFlags(flags *flag.FlagSet) func() Sources {
 	steps := flags.String("steps", "", "ACTIVITY_MINUTE CSV path")
 	stages := flags.String("stages", "", "ACTIVITY_STAGE CSV path")
 	workouts := flags.String("workouts", "", "SPORT CSV path")
 	heartRate := flags.String("hr", "", "HEARTRATE_AUTO CSV path")
+	return func() Sources {
+		return Sources{Steps: *steps, Stages: *stages, Workouts: *workouts, HeartRate: *heartRate}
+	}
+}
+
+// parseFlags reports done with the exit code when the command must stop.
+func parseFlags(flags *flag.FlagSet, args []string) (code int, done bool) {
+	err := flags.Parse(args)
+	switch {
+	case err == nil:
+		return 0, false
+	case errors.Is(err, flag.ErrHelp):
+		return exitOK, true
+	}
+	return exitInvalid, true
+}
+
+func fail(stderr io.Writer, err error) int {
+	fmt.Fprintf(stderr, "activity-eval: %v\n", err)
+	return exitInvalid
+}
+
+func runSelect(args []string, stdout, stderr io.Writer) int {
+	flags := newFlagSet("select", stderr)
+	sourcesOf := addSourceFlags(flags)
 	developmentFrom := flags.String("development-from", "2026-01-01", "development start date (IST)")
 	developmentTo := flags.String("development-to", "2026-05-01", "development end date (IST), exclusive")
 	out := flags.String("out", "", "selection artifact path")
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return exitOK
-		}
-		return exitInvalid
+	if code, done := parseFlags(flags, args); done {
+		return code
 	}
 	if *out == "" {
-		fmt.Fprintln(stderr, "activity-eval: select requires --out")
-		return exitInvalid
+		return fail(stderr, errors.New("select requires --out"))
 	}
-	sources := Sources{Steps: *steps, Stages: *stages, Workouts: *workouts, HeartRate: *heartRate}
+	sources := sourcesOf()
 	export, err := LoadExport(sources)
 	if err != nil {
-		fmt.Fprintf(stderr, "activity-eval: %v\n", err)
-		return exitInvalid
+		return fail(stderr, err)
 	}
 	development, err := parsePartition(*developmentFrom, *developmentTo)
 	if err != nil {
-		fmt.Fprintf(stderr, "activity-eval: %v\n", err)
-		return exitInvalid
+		return fail(stderr, err)
 	}
 	artifact, developmentScore := selectParameters(export, sources, development)
 	if err := writeJSON(*out, artifact); err != nil {
-		fmt.Fprintf(stderr, "activity-eval: %v\n", err)
-		return exitInvalid
+		return fail(stderr, err)
 	}
 	fmt.Fprintf(stdout, "select: frozen %s; development %s; wrote %s\n",
-		describeParams(artifact.Frozen), describeScore(developmentScore), *out)
+		artifact.Frozen.format(" "), describeScore(developmentScore), *out)
 	return exitOK
 }
 
 func runEvaluate(args []string, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("evaluate", flag.ContinueOnError)
-	flags.SetOutput(stderr)
+	flags := newFlagSet("evaluate", stderr)
 	selectionPath := flags.String("selection", "", "selection artifact path")
-	steps := flags.String("steps", "", "ACTIVITY_MINUTE CSV path")
-	stages := flags.String("stages", "", "ACTIVITY_STAGE CSV path")
-	workouts := flags.String("workouts", "", "SPORT CSV path")
-	heartRate := flags.String("hr", "", "HEARTRATE_AUTO CSV path")
+	sourcesOf := addSourceFlags(flags)
 	holdoutFrom := flags.String("holdout-from", "", "holdout start date (IST)")
 	holdoutTo := flags.String("holdout-to", "", "holdout end date (IST), exclusive")
 	out := flags.String("out", "", "evaluation report path")
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return exitOK
-		}
-		return exitInvalid
+	if code, done := parseFlags(flags, args); done {
+		return code
 	}
 	if *out == "" {
-		fmt.Fprintln(stderr, "activity-eval: evaluate requires --out")
-		return exitInvalid
+		return fail(stderr, errors.New("evaluate requires --out"))
 	}
 	if *selectionPath == "" {
-		fmt.Fprintln(stderr, "activity-eval: evaluate requires --selection")
-		return exitInvalid
+		return fail(stderr, errors.New("evaluate requires --selection"))
 	}
 	selection, selectionHash, err := loadSelection(*selectionPath)
 	if err != nil {
-		fmt.Fprintf(stderr, "activity-eval: %v\n", err)
-		return exitInvalid
+		return fail(stderr, err)
 	}
-	sources := Sources{Steps: *steps, Stages: *stages, Workouts: *workouts, HeartRate: *heartRate}
+	sources := sourcesOf()
 	export, err := LoadExport(sources)
 	if err != nil {
-		fmt.Fprintf(stderr, "activity-eval: %v\n", err)
-		return exitInvalid
+		return fail(stderr, err)
 	}
 	if err := compareSources(selection.Sources, export.Hashes); err != nil {
-		fmt.Fprintf(stderr, "activity-eval: %v\n", err)
-		return exitInvalid
+		return fail(stderr, err)
 	}
 	development, err := parsePartition(selection.Development.From, selection.Development.To)
 	if err != nil {
-		fmt.Fprintf(stderr, "activity-eval: selection development bounds: %v\n", err)
-		return exitInvalid
+		return fail(stderr, fmt.Errorf("selection development bounds: %w", err))
 	}
 	holdout, err := parsePartition(*holdoutFrom, *holdoutTo)
 	if err != nil {
-		fmt.Fprintf(stderr, "activity-eval: %v\n", err)
-		return exitInvalid
+		return fail(stderr, err)
 	}
 	if development.to.After(holdout.from) {
-		fmt.Fprintf(stderr, "activity-eval: development and holdout bounds overlap: %s > %s\n",
-			formatDay(development.to), formatDay(holdout.from))
-		return exitInvalid
+		return fail(stderr, fmt.Errorf("development and holdout bounds overlap: %s > %s",
+			formatDay(development.to), formatDay(holdout.from)))
 	}
 	report, gate, holdoutScore := evaluateSelection(export, sources, selection, *selectionPath, selectionHash, development, holdout)
 	if err := writeJSON(*out, report); err != nil {
-		fmt.Fprintf(stderr, "activity-eval: %v\n", err)
-		return exitInvalid
+		return fail(stderr, err)
 	}
 	fmt.Fprintf(stdout, "evaluate: holdout %s; %s; wrote %s\n", describeScore(holdoutScore), gate.Reason, *out)
 	if !gate.Passed {
@@ -182,7 +198,7 @@ func runEvaluate(args []string, stdout, stderr io.Writer) int {
 }
 
 func selectParameters(export Export, sources Sources, development partition) (selectionArtifact, Score) {
-	minutes := export.Minutes()
+	minutes := activity.MinutesOf(export.Steps, export.HeartRate)
 	workouts := export.WorkoutIntervals()
 	// Development stages only: selection must not see holdout stage counts.
 	developmentStages, _ := stagesInPartition(export.Stages, development, referenceMinDuration)
@@ -190,7 +206,6 @@ func selectParameters(export Export, sources Sources, development partition) (se
 
 	size := len(gridCadences) * len(gridGaps) * len(gridDurations)
 	candidates := make([]candidateRecord, 0, size)
-	scored := make([]scoredCandidate, 0, size)
 	for _, cadence := range gridCadences {
 		for _, gap := range gridGaps {
 			for _, duration := range gridDurations {
@@ -198,27 +213,25 @@ func selectParameters(export Export, sources Sources, development partition) (se
 					CadenceMin:  cadence,
 					GapMax:      gap,
 					DurationMin: duration,
-					RunCadence:  gridRunCadence,
+					RunCadence:  production.RunCadence,
 				}
-				kept, _ := filterPartition(sessionIntervals(activity.DetectWithParams(minutes, workouts, params)), development)
+				kept, _ := filterPartition(sessionIntervals(activity.DetectWithParams(minutes, workouts, params)), development, identityInterval)
 				score := ScoreIntervals(kept, developmentReferences)
-				record := candidateRecordOf(params, score)
-				candidates = append(candidates, record)
-				scored = append(scored, scoredCandidate{record: record, params: params})
+				candidates = append(candidates, candidateRecordOf(params, score))
 			}
 		}
 	}
-	best := scored[0]
-	for _, candidate := range scored[1:] {
+	best := candidates[0]
+	for _, candidate := range candidates[1:] {
 		if betterCandidate(candidate, best) {
 			best = candidate
 		}
 	}
 
-	frozenPredictions := sessionIntervals(activity.DetectWithParams(minutes, workouts, best.params))
-	developmentRecord, developmentScore := scorePartition(development, export, frozenPredictions, workouts)
+	frozen := best.paramsRecord
+	frozenPredictions := sessionIntervals(activity.DetectWithParams(minutes, workouts, activity.Params(frozen)))
+	developmentRecord, developmentScore := scorePartition(development, export, minutes, frozenPredictions, workouts)
 
-	frozen := recordOfParams(best.params)
 	artifact := selectionArtifact{
 		Kind:           "activity-selection",
 		Timezone:       timezoneNote,
@@ -228,7 +241,7 @@ func selectParameters(export Export, sources Sources, development partition) (se
 			CadenceMin:  append([]int(nil), gridCadences...),
 			GapMax:      append([]int(nil), gridGaps...),
 			DurationMin: append([]int(nil), gridDurations...),
-			RunCadence:  gridRunCadence,
+			RunCadence:  production.RunCadence,
 		},
 		Sources:           sourceRecords(sources, export.Hashes),
 		Development:       dateRangeRecord{From: formatDay(development.from), To: formatDay(development.to)},
@@ -243,12 +256,7 @@ func selectParameters(export Export, sources Sources, development partition) (se
 }
 
 func targetOf(score Score) targetRecord {
-	target := targetRecord{
-		PrecisionTarget: precisionTarget,
-		RecallTarget:    recallTarget,
-		Precision:       score.Precision,
-		Recall:          score.Recall,
-	}
+	target := targetRecord{targetFields: targetFieldsOf(score)}
 	if score.Precision != nil && score.Recall != nil {
 		target.Met = *score.Precision >= precisionTarget && *score.Recall >= recallTarget
 	}
@@ -257,12 +265,12 @@ func targetOf(score Score) targetRecord {
 
 func evaluateSelection(export Export, sources Sources, selection selectionArtifact, selectionPath, selectionHash string,
 	development, holdout partition) (evaluationArtifact, gateRecord, Score) {
-	minutes := export.Minutes()
+	minutes := activity.MinutesOf(export.Steps, export.HeartRate)
 	workouts := export.WorkoutIntervals()
-	predictions := sessionIntervals(activity.DetectWithParams(minutes, workouts, selection.Frozen.toParams()))
+	predictions := sessionIntervals(activity.DetectWithParams(minutes, workouts, activity.Params(selection.Frozen)))
 
-	developmentRecord, _ := scorePartition(development, export, predictions, workouts)
-	holdoutRecord, holdoutScore := scorePartition(holdout, export, predictions, workouts)
+	developmentRecord, _ := scorePartition(development, export, minutes, predictions, workouts)
+	holdoutRecord, holdoutScore := scorePartition(holdout, export, minutes, predictions, workouts)
 	gate := gateOf(holdoutScore)
 
 	report := evaluationArtifact{
@@ -286,11 +294,11 @@ func evaluateSelection(export Export, sources Sources, selection selectionArtifa
 	return report, gate, holdoutScore
 }
 
-func scorePartition(p partition, export Export, predictions, workouts []activity.Interval) (partitionRecord, Score) {
+func scorePartition(p partition, export Export, minutes []activity.Minute, predictions, workouts []activity.Interval) (partitionRecord, Score) {
 	stages, crossedReferences := stagesInPartition(export.Stages, p, referenceMinDuration)
 	references, referenceStats := References(stages, workouts, referenceMinDuration)
 	untouched, _ := References(stages, nil, referenceMinDuration)
-	keptPredictions, crossedPredictions := filterPartition(predictions, p)
+	keptPredictions, crossedPredictions := filterPartition(predictions, p, identityInterval)
 	score := ScoreIntervals(keptPredictions, references)
 	untouchedScore := ScoreIntervals(keptPredictions, untouched)
 	return partitionRecord{
@@ -300,52 +308,33 @@ func scorePartition(p partition, export Export, predictions, workouts []activity
 		ReferenceCount:       score.References,
 		CrossedPredictions:   crossedPredictions,
 		CrossedReferences:    crossedReferences,
-		TP:                   score.TP,
-		FP:                   score.FP,
-		FN:                   score.FN,
-		Precision:            score.Precision,
-		Recall:               score.Recall,
-		F1:                   score.F1,
+		scoreRecord:          scoreRecordOf(score),
 		Matches:              matchRecordsOf(score.Matches, keptPredictions, references),
 		UnmatchedPredictions: unmatchedRecords(score.UnmatchedPredictions, keptPredictions),
 		UnmatchedReferences:  unmatchedRecords(score.UnmatchedReferences, references),
-		Coverage:             coverageRecordOf(export, p),
+		Coverage:             coverageRecordOf(export, minutes, p),
 		References:           referenceRecordOf(referenceStats),
 		UntouchedStages: untouchedRecord{
 			PredictionCount:    untouchedScore.Predictions,
 			ReferenceCount:     untouchedScore.References,
 			CrossedPredictions: crossedPredictions,
 			CrossedReferences:  crossedReferences,
-			TP:                 untouchedScore.TP,
-			FP:                 untouchedScore.FP,
-			FN:                 untouchedScore.FN,
-			Precision:          untouchedScore.Precision,
-			Recall:             untouchedScore.Recall,
-			F1:                 untouchedScore.F1,
+			scoreRecord:        scoreRecordOf(untouchedScore),
 		},
 	}, score
 }
 
 func stagesInPartition(stages []StageRow, p partition, minDuration time.Duration) ([]StageRow, int) {
-	kept := make([]StageRow, 0, len(stages))
-	crossed := 0
+	long := make([]StageRow, 0, len(stages))
 	for _, stage := range stages {
-		if stage.End.Sub(stage.Start) < minDuration {
-			continue
-		}
-		interval := activity.Interval{Start: stage.Start, End: stage.End}
-		if p.contains(interval) {
-			kept = append(kept, stage)
-			continue
-		}
-		if stage.Start.Before(p.to) && stage.End.After(p.from) {
-			crossed++
+		if stage.End.Sub(stage.Start) >= minDuration {
+			long = append(long, stage)
 		}
 	}
-	return kept, crossed
+	return filterPartition(long, p, stageInterval)
 }
 
-func betterCandidate(a, b scoredCandidate) bool {
+func betterCandidate(a, b candidateRecord) bool {
 	aF1, aFloor, aPrecision := rankOf(a)
 	bF1, bFloor, bPrecision := rankOf(b)
 	switch {
@@ -355,40 +344,35 @@ func betterCandidate(a, b scoredCandidate) bool {
 		return aFloor > bFloor
 	case aPrecision != bPrecision:
 		return aPrecision > bPrecision
-	case a.record.CadenceMin != b.record.CadenceMin:
-		return a.record.CadenceMin < b.record.CadenceMin
-	case a.record.GapMax != b.record.GapMax:
-		return a.record.GapMax < b.record.GapMax
-	case a.record.DurationMin != b.record.DurationMin:
-		return a.record.DurationMin < b.record.DurationMin
+	case a.CadenceMin != b.CadenceMin:
+		return a.CadenceMin < b.CadenceMin
+	case a.GapMax != b.GapMax:
+		return a.GapMax < b.GapMax
+	case a.DurationMin != b.DurationMin:
+		return a.DurationMin < b.DurationMin
 	}
 	return false
 }
 
-func rankOf(candidate scoredCandidate) (float64, float64, float64) {
+func rankOf(candidate candidateRecord) (float64, float64, float64) {
 	f1, floor, precision := -1.0, -1.0, -1.0
-	if candidate.record.F1 != nil {
-		f1 = *candidate.record.F1
+	if candidate.F1 != nil {
+		f1 = *candidate.F1
 	}
-	if candidate.record.Precision != nil && candidate.record.Recall != nil {
-		floor = *candidate.record.Precision
-		if *candidate.record.Recall < floor {
-			floor = *candidate.record.Recall
+	if candidate.Precision != nil && candidate.Recall != nil {
+		floor = *candidate.Precision
+		if *candidate.Recall < floor {
+			floor = *candidate.Recall
 		}
 	}
-	if candidate.record.Precision != nil {
-		precision = *candidate.record.Precision
+	if candidate.Precision != nil {
+		precision = *candidate.Precision
 	}
 	return f1, floor, precision
 }
 
 func gateOf(score Score) gateRecord {
-	gate := gateRecord{
-		PrecisionTarget: precisionTarget,
-		RecallTarget:    recallTarget,
-		Precision:       score.Precision,
-		Recall:          score.Recall,
-	}
+	gate := gateRecord{targetFields: targetFieldsOf(score), Passed: targetOf(score).Met}
 	switch {
 	case score.Predictions == 0 && score.References == 0:
 		gate.Reason = "insufficient evidence: no holdout predictions and no holdout references"
@@ -401,8 +385,7 @@ func gateOf(score Score) gateRecord {
 	default:
 		precision, recall := *score.Precision, *score.Recall
 		switch {
-		case precision >= precisionTarget && recall >= recallTarget:
-			gate.Passed = true
+		case gate.Passed:
 			gate.Reason = "holdout precision and recall meet the target"
 		case precision < precisionTarget && recall < recallTarget:
 			gate.Reason = fmt.Sprintf("holdout precision %.4f and recall %.4f are below target", precision, recall)
@@ -456,9 +439,7 @@ func compareSources(recorded []sourceRecord, loaded map[string]string) error {
 }
 
 func frozenDigest(params paramsRecord) string {
-	payload := fmt.Sprintf("cadenceMin=%d|gapMax=%d|durationMin=%d|runCadence=%d",
-		params.CadenceMin, params.GapMax, params.DurationMin, params.RunCadence)
-	sum := sha256.Sum256([]byte(payload))
+	sum := sha256.Sum256([]byte(params.format("|")))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -483,12 +464,14 @@ func (p partition) contains(interval activity.Interval) bool {
 	return !interval.Start.Before(p.from) && !interval.End.After(p.to)
 }
 
-func filterPartition(intervals []activity.Interval, p partition) ([]activity.Interval, int) {
-	kept := make([]activity.Interval, 0, len(intervals))
+// filterPartition keeps items contained in p and counts those crossing a bound.
+func filterPartition[T any](items []T, p partition, span func(T) activity.Interval) ([]T, int) {
+	kept := make([]T, 0, len(items))
 	crossed := 0
-	for _, interval := range intervals {
+	for _, item := range items {
+		interval := span(item)
 		if p.contains(interval) {
-			kept = append(kept, interval)
+			kept = append(kept, item)
 			continue
 		}
 		if interval.Start.Before(p.to) && interval.End.After(p.from) {
@@ -496,6 +479,12 @@ func filterPartition(intervals []activity.Interval, p partition) ([]activity.Int
 		}
 	}
 	return kept, crossed
+}
+
+func identityInterval(interval activity.Interval) activity.Interval { return interval }
+
+func stageInterval(stage StageRow) activity.Interval {
+	return activity.Interval{Start: stage.Start, End: stage.End}
 }
 
 func parsePartition(from, to string) (partition, error) {
@@ -517,7 +506,7 @@ func parsePartition(from, to string) (partition, error) {
 }
 
 func formatDay(value time.Time) string {
-	return value.In(ist).Format("2006-01-02")
+	return value.In(health.IST).Format(health.DateLayout)
 }
 
 func sessionIntervals(sessions []activity.Session) []activity.Interval {
@@ -549,27 +538,20 @@ func sourceRecords(sources Sources, hashes map[string]string) []sourceRecord {
 	return out
 }
 
-func recordOfParams(params activity.Params) paramsRecord {
-	return paramsRecord{
-		CadenceMin:  params.CadenceMin,
-		GapMax:      params.GapMax,
-		DurationMin: params.DurationMin,
-		RunCadence:  params.RunCadence,
-	}
+func candidateRecordOf(params activity.Params, score Score) candidateRecord {
+	return candidateRecord{paramsRecord: paramsRecord(params), scoreRecord: scoreRecordOf(score)}
 }
 
-func candidateRecordOf(params activity.Params, score Score) candidateRecord {
-	return candidateRecord{
-		CadenceMin:  params.CadenceMin,
-		GapMax:      params.GapMax,
-		DurationMin: params.DurationMin,
-		RunCadence:  params.RunCadence,
-		TP:          score.TP,
-		FP:          score.FP,
-		FN:          score.FN,
-		Precision:   score.Precision,
-		Recall:      score.Recall,
-		F1:          score.F1,
+func scoreRecordOf(score Score) scoreRecord {
+	return scoreRecord{TP: score.TP, FP: score.FP, FN: score.FN, Precision: score.Precision, Recall: score.Recall, F1: score.F1}
+}
+
+func targetFieldsOf(score Score) targetFields {
+	return targetFields{
+		PrecisionTarget: precisionTarget,
+		RecallTarget:    recallTarget,
+		Precision:       score.Precision,
+		Recall:          score.Recall,
 	}
 }
 
@@ -584,13 +566,13 @@ func referenceRecordOf(stats RefStats) referenceRecord {
 	}
 }
 
-func coverageRecordOf(export Export, p partition) coverageRecord {
+func coverageRecordOf(export Export, minutes []activity.Minute, p partition) coverageRecord {
 	coverage := export.CoverageOf(p.from, p.to)
 	record := coverageRecord{
 		ExpectedMinutes:        coverage.ExpectedMinutes,
 		ObservedMinutes:        coverage.ObservedMinutes,
 		MissingMinutes:         coverage.ExpectedMinutes - coverage.ObservedMinutes,
-		HeartRateJoinedMinutes: joinedHeartRateMinutes(export, p),
+		HeartRateJoinedMinutes: joinedHeartRateMinutes(minutes, p),
 		HeartRateIgnored:       export.HeartRateIgnored,
 	}
 	if coverage.ExpectedMinutes > 0 {
@@ -605,17 +587,10 @@ func coverageRecordOf(export Export, p partition) coverageRecord {
 	return record
 }
 
-func joinedHeartRateMinutes(export Export, p partition) int {
-	observed := make(map[int64]bool, len(export.HeartRate))
-	for _, row := range export.HeartRate {
-		observed[row.At.Unix()] = true
-	}
+func joinedHeartRateMinutes(minutes []activity.Minute, p partition) int {
 	count := 0
-	for _, row := range export.Steps {
-		if row.At.Before(p.from) || !row.At.Before(p.to) {
-			continue
-		}
-		if observed[row.At.Unix()] {
+	for _, minute := range minutes {
+		if minute.HR != nil && !minute.At.Before(p.from) && minute.At.Before(p.to) {
 			count++
 		}
 	}
@@ -656,8 +631,8 @@ func limitations() []string {
 		"Zepp ACTIVITY_STAGE intervals are another product's detections, not clinical or human-annotated ground truth.",
 		"ACTIVITY_MINUTE rows are sparse; an omitted CSV minute is a missing barrier, so unrecorded steps bias recall downward.",
 		"Input steps are Zepp-derived, not captured strap bytes; short raw and Zepp agreement does not prove six-month equivalence.",
-		"Walk and Run are heuristic cadence labels; these CSVs cannot validate the 130 steps/minute Run threshold.",
-		"Matching is temporal IoU >= 0.5 with a one-to-one maximum-cardinality assignment; it does not validate sport labels, calories or distance.",
+		fmt.Sprintf("Walk and Run are heuristic cadence labels; these CSVs cannot validate the %d steps/minute Run threshold.", production.RunCadence),
+		fmt.Sprintf("Matching is temporal IoU >= %v with a one-to-one maximum-cardinality assignment; it does not validate sport labels, calories or distance.", iouThreshold),
 		"Selection uses development data only; the holdout is scored once with the frozen parameters and never searched.",
 	}
 }
@@ -669,13 +644,9 @@ type paramsRecord struct {
 	RunCadence  int `json:"runCadence"`
 }
 
-func (r paramsRecord) toParams() activity.Params {
-	return activity.Params{
-		CadenceMin:  r.CadenceMin,
-		GapMax:      r.GapMax,
-		DurationMin: r.DurationMin,
-		RunCadence:  r.RunCadence,
-	}
+func (r paramsRecord) format(separator string) string {
+	return fmt.Sprintf("cadenceMin=%d%sgapMax=%d%sdurationMin=%d%srunCadence=%d",
+		r.CadenceMin, separator, r.GapMax, separator, r.DurationMin, separator, r.RunCadence)
 }
 
 func (r paramsRecord) validate() error {
@@ -727,32 +698,38 @@ type coverageRecord struct {
 	HeartRateIgnored       int     `json:"heartRateIgnoredOutOfRange"`
 }
 
+type scoreRecord struct {
+	TP        int      `json:"tp"`
+	FP        int      `json:"fp"`
+	FN        int      `json:"fn"`
+	Precision *float64 `json:"precision"`
+	Recall    *float64 `json:"recall"`
+	F1        *float64 `json:"f1"`
+}
+
+type targetFields struct {
+	PrecisionTarget float64  `json:"precisionTarget"`
+	RecallTarget    float64  `json:"recallTarget"`
+	Precision       *float64 `json:"precision"`
+	Recall          *float64 `json:"recall"`
+}
+
 type untouchedRecord struct {
-	PredictionCount    int      `json:"predictionCount"`
-	ReferenceCount     int      `json:"referenceCount"`
-	CrossedPredictions int      `json:"crossedPredictions"`
-	CrossedReferences  int      `json:"crossedReferences"`
-	TP                 int      `json:"tp"`
-	FP                 int      `json:"fp"`
-	FN                 int      `json:"fn"`
-	Precision          *float64 `json:"precision"`
-	Recall             *float64 `json:"recall"`
-	F1                 *float64 `json:"f1"`
+	PredictionCount    int `json:"predictionCount"`
+	ReferenceCount     int `json:"referenceCount"`
+	CrossedPredictions int `json:"crossedPredictions"`
+	CrossedReferences  int `json:"crossedReferences"`
+	scoreRecord
 }
 
 type partitionRecord struct {
-	From                 string           `json:"from"`
-	To                   string           `json:"to"`
-	PredictionCount      int              `json:"predictionCount"`
-	ReferenceCount       int              `json:"referenceCount"`
-	CrossedPredictions   int              `json:"crossedPredictions"`
-	CrossedReferences    int              `json:"crossedReferences"`
-	TP                   int              `json:"tp"`
-	FP                   int              `json:"fp"`
-	FN                   int              `json:"fn"`
-	Precision            *float64         `json:"precision"`
-	Recall               *float64         `json:"recall"`
-	F1                   *float64         `json:"f1"`
+	From               string `json:"from"`
+	To                 string `json:"to"`
+	PredictionCount    int    `json:"predictionCount"`
+	ReferenceCount     int    `json:"referenceCount"`
+	CrossedPredictions int    `json:"crossedPredictions"`
+	CrossedReferences  int    `json:"crossedReferences"`
+	scoreRecord
 	Matches              []matchRecord    `json:"matches"`
 	UnmatchedPredictions []intervalRecord `json:"unmatchedPredictions"`
 	UnmatchedReferences  []intervalRecord `json:"unmatchedReferences"`
@@ -771,16 +748,8 @@ type referenceRecord struct {
 }
 
 type candidateRecord struct {
-	CadenceMin  int      `json:"cadenceMin"`
-	GapMax      int      `json:"gapMax"`
-	DurationMin int      `json:"durationMin"`
-	RunCadence  int      `json:"runCadence"`
-	TP          int      `json:"tp"`
-	FP          int      `json:"fp"`
-	FN          int      `json:"fn"`
-	Precision   *float64 `json:"precision"`
-	Recall      *float64 `json:"recall"`
-	F1          *float64 `json:"f1"`
+	paramsRecord
+	scoreRecord
 }
 
 type gridRecord struct {
@@ -817,20 +786,14 @@ type namedPartition struct {
 }
 
 type gateRecord struct {
-	PrecisionTarget float64  `json:"precisionTarget"`
-	RecallTarget    float64  `json:"recallTarget"`
-	Precision       *float64 `json:"precision"`
-	Recall          *float64 `json:"recall"`
-	Passed          bool     `json:"passed"`
-	Reason          string   `json:"reason"`
+	targetFields
+	Passed bool   `json:"passed"`
+	Reason string `json:"reason"`
 }
 
 type targetRecord struct {
-	PrecisionTarget float64  `json:"precisionTarget"`
-	RecallTarget    float64  `json:"recallTarget"`
-	Precision       *float64 `json:"precision"`
-	Recall          *float64 `json:"recall"`
-	Met             bool     `json:"met"`
+	targetFields
+	Met bool `json:"met"`
 }
 
 type evaluationArtifact struct {
@@ -844,16 +807,6 @@ type evaluationArtifact struct {
 	Partitions     []namedPartition `json:"partitions"`
 	Gate           gateRecord       `json:"gate"`
 	Limitations    []string         `json:"limitations"`
-}
-
-type scoredCandidate struct {
-	record candidateRecord
-	params activity.Params
-}
-
-func describeParams(params paramsRecord) string {
-	return fmt.Sprintf("cadenceMin=%d gapMax=%d durationMin=%d runCadence=%d",
-		params.CadenceMin, params.GapMax, params.DurationMin, params.RunCadence)
 }
 
 func describeScore(score Score) string {

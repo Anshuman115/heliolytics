@@ -26,7 +26,7 @@ type NonceStore interface {
 // handler.
 type PrepareFunc func(r *http.Request, body []byte) (any, error)
 
-type GuardConfig struct {
+type Guard struct {
 	Keys     auth.KeySet
 	Policy   IPPolicy
 	IPLimit  *Limiter
@@ -37,39 +37,18 @@ type GuardConfig struct {
 	Logger   *log.Logger
 }
 
-type Guard struct {
-	keys     auth.KeySet
-	policy   IPPolicy
-	ipLimit  *Limiter
-	keyLimit *Limiter
-	slots    *Semaphore
-	nonces   NonceStore
-	clock    func() time.Time
-	logger   *log.Logger
-}
-
-func NewGuard(cfg GuardConfig) *Guard {
-	if cfg.Nonces == nil {
+// NewGuard fills the optional Clock and Logger. It panics on a nil nonce store.
+func NewGuard(g Guard) *Guard {
+	if g.Nonces == nil {
 		panic("middleware.NewGuard: nil nonce store")
 	}
-	clock := cfg.Clock
-	if clock == nil {
-		clock = time.Now
+	if g.Clock == nil {
+		g.Clock = time.Now
 	}
-	logger := cfg.Logger
-	if logger == nil {
-		logger = log.Default()
+	if g.Logger == nil {
+		g.Logger = log.Default()
 	}
-	return &Guard{
-		keys:     cfg.Keys,
-		policy:   cfg.Policy,
-		ipLimit:  cfg.IPLimit,
-		keyLimit: cfg.KeyLimit,
-		slots:    cfg.Slots,
-		nonces:   cfg.Nonces,
-		clock:    clock,
-		logger:   logger,
-	}
+	return &g
 }
 
 func (g *Guard) Protect(maxBody int64, prepare PrepareFunc, next http.Handler) http.Handler {
@@ -78,76 +57,67 @@ func (g *Guard) Protect(maxBody int64, prepare PrepareFunc, next http.Handler) h
 
 		header, declaredHash, contentType, reason, failure := cheapHeaders(r)
 		if failure != nil {
-			outcome.SetReason(reason)
-			WriteError(w, failure)
+			outcome.reject(w, reason, failure)
 			return
 		}
 
-		client, err := g.policy.ClientKey(r)
+		client, err := g.Policy.ClientKey(r)
 		if err != nil {
-			outcome.SetReason("proxy_header")
-			WriteCode(w, http.StatusBadRequest, CodeInvalidProxyHeader)
+			outcome.reject(w, ReasonProxyHeader, Fail(http.StatusBadRequest, CodeInvalidProxyHeader))
 			return
 		}
 		outcome.SetClient(client)
-		if allowed, retry := g.ipLimit.Allow(client); !allowed {
-			outcome.SetReason("rate_limited_ip")
+		if allowed, retry := g.IPLimit.Allow(client); !allowed {
+			outcome.SetReason(ReasonRateLimitedIP)
 			WriteRetryAfter(w, retry)
 			return
 		}
 
-		key, err := g.keys.Lookup(header.Kid)
+		key, err := g.Keys.Lookup(header.Kid)
 		if err != nil {
-			outcome.SetReason("auth_unknown_key")
-			WriteCode(w, http.StatusUnauthorized, CodeUnauthorized)
+			outcome.deny(w, ReasonAuthUnknownKey)
 			return
 		}
-		if !auth.WindowOK(g.clock(), header.Timestamp) {
-			outcome.SetReason("auth_time")
-			WriteCode(w, http.StatusUnauthorized, CodeUnauthorized)
+		if !auth.WindowOK(g.Clock(), header.Timestamp) {
+			outcome.deny(w, ReasonAuthTime)
 			return
 		}
 		if err := key.Verify(header, r.Method, r.URL.EscapedPath(), r.URL.RawQuery, declaredHash, contentType); err != nil {
-			outcome.SetReason("auth_signature")
-			WriteCode(w, http.StatusUnauthorized, CodeUnauthorized)
+			outcome.deny(w, ReasonAuthSignature)
 			return
 		}
 		outcome.SetKid(header.Kid)
 
 		if !key.CanWrite() && r.Method != http.MethodGet {
-			outcome.SetReason("forbidden_write")
-			WriteCode(w, http.StatusForbidden, CodeForbidden)
+			outcome.reject(w, ReasonForbiddenWrite, Fail(http.StatusForbidden, CodeForbidden))
 			return
 		}
-		if allowed, retry := g.keyLimit.Allow(header.Kid); !allowed {
-			outcome.SetReason("rate_limited_key")
+		if allowed, retry := g.KeyLimit.Allow(header.Kid); !allowed {
+			outcome.SetReason(ReasonRateLimitedKey)
 			WriteRetryAfter(w, retry)
 			return
 		}
 
 		if maxBody > 0 {
-			if !g.slots.Acquire() {
-				outcome.SetReason("body_busy")
+			if !g.Slots.Acquire() {
 				w.Header().Set("Retry-After", "1")
-				WriteCode(w, http.StatusServiceUnavailable, CodeServerBusy)
+				outcome.reject(w, ReasonBodyBusy, Fail(http.StatusServiceUnavailable, CodeServerBusy))
 				return
 			}
-			defer g.slots.Release()
+			defer g.Slots.Release()
 		}
 
 		body, failure := readBody(w, r, maxBody)
 		if failure != nil {
+			reason = ReasonBodyInvalid
 			if failure.Status == http.StatusServiceUnavailable {
-				outcome.SetReason("request_timeout")
-			} else {
-				outcome.SetReason("body_invalid")
+				reason = ReasonRequestTimeout
 			}
-			WriteError(w, failure)
+			outcome.reject(w, reason, failure)
 			return
 		}
 		if !bodyDigestMatches(body, declaredHash) {
-			outcome.SetReason("body_hash")
-			WriteCode(w, http.StatusUnauthorized, CodeUnauthorized)
+			outcome.deny(w, ReasonBodyHash)
 			return
 		}
 
@@ -157,63 +127,67 @@ func (g *Guard) Protect(maxBody int64, prepare PrepareFunc, next http.Handler) h
 			if err != nil {
 				var controlled *Error
 				if errors.As(err, &controlled) {
-					outcome.SetReason("body_invalid")
-					WriteError(w, controlled)
+					outcome.reject(w, ReasonBodyInvalid, controlled)
 					return
 				}
-				g.logger.Printf("route preparation failed method=%s route=%s: %v", r.Method, r.URL.Path, err)
-				outcome.SetReason("internal")
-				WriteCode(w, http.StatusInternalServerError, CodeInternal)
+				g.Logger.Printf("route preparation failed method=%s route=%s: %v", r.Method, r.URL.Path, err)
+				outcome.reject(w, ReasonInternal, Fail(http.StatusInternalServerError, CodeInternal))
 				return
 			}
 			value = parsed
 		}
 
-		if !auth.WindowOK(g.clock(), header.Timestamp) {
-			outcome.SetReason("auth_time")
-			WriteCode(w, http.StatusUnauthorized, CodeUnauthorized)
+		if !auth.WindowOK(g.Clock(), header.Timestamp) {
+			outcome.deny(w, ReasonAuthTime)
 			return
 		}
 
 		expiresAt := time.Unix(header.Timestamp, 0).Add(auth.NonceValidity)
-		consumed, err := g.nonces.ConsumeNonce(r.Context(), header.Kid, header.Nonce, expiresAt)
+		consumed, err := g.Nonces.ConsumeNonce(r.Context(), header.Kid, header.Nonce, expiresAt)
 		if err != nil {
-			g.logger.Printf("nonce store failed kid=%s: %v", header.Kid, err)
-			outcome.SetReason("nonce_error")
-			WriteCode(w, http.StatusInternalServerError, CodeInternal)
+			g.Logger.Printf("nonce store failed kid=%s: %v", header.Kid, err)
+			outcome.reject(w, ReasonNonceError, Fail(http.StatusInternalServerError, CodeInternal))
 			return
 		}
 		if !consumed {
-			outcome.SetReason("auth_replay")
-			WriteCode(w, http.StatusUnauthorized, CodeUnauthorized)
+			outcome.deny(w, ReasonAuthReplay)
 			return
 		}
 
-		r = WithKid(r, header.Kid)
-		ctx := context.WithValue(r.Context(), bodyKey{}, body)
 		if prepare != nil {
-			ctx = context.WithValue(ctx, payloadKey{}, value)
+			r = r.WithContext(context.WithValue(r.Context(), payloadKey{}, value))
 		}
-		next.ServeHTTP(w, r.WithContext(ctx))
+		next.ServeHTTP(w, r)
 	})
+}
+
+// reject records why a request was refused and writes the error.
+func (o *Outcome) reject(w http.ResponseWriter, reason string, e *Error) {
+	o.SetReason(reason)
+	WriteError(w, e)
+}
+
+// deny is the uniform 401.
+func (o *Outcome) deny(w http.ResponseWriter, reason string) {
+	o.reject(w, reason, Fail(http.StatusUnauthorized, CodeUnauthorized))
 }
 
 func cheapHeaders(r *http.Request) (auth.Header, string, string, string, *Error) {
 	values := r.Header.Values(auth.HeaderAuth)
 	if len(values) != 1 {
-		return auth.Header{}, "", "", "auth_missing", Fail(http.StatusUnauthorized, CodeUnauthorized)
+		return auth.Header{}, "", "", ReasonAuthMissing, Fail(http.StatusUnauthorized, CodeUnauthorized)
 	}
 	header, err := auth.ParseHeader(values[0])
 	if err != nil {
-		return auth.Header{}, "", "", "auth_malformed", Fail(http.StatusUnauthorized, CodeUnauthorized)
+		return auth.Header{}, "", "", ReasonAuthMalformed, Fail(http.StatusUnauthorized, CodeUnauthorized)
 	}
 	hashes := r.Header.Values(auth.HeaderBodySHA256)
-	if len(hashes) != 1 || !auth.IsBodyHash(hashes[0]) {
-		return auth.Header{}, "", "", "auth_malformed", Fail(http.StatusUnauthorized, CodeUnauthorized)
+	if len(hashes) != 1 || !auth.IsSHA256Hex(hashes[0]) {
+		return auth.Header{}, "", "", ReasonAuthMalformed, Fail(http.StatusUnauthorized, CodeUnauthorized)
 	}
 	contentType, failure := requestContentType(r)
 	if failure != nil {
-		return auth.Header{}, "", "", "body_invalid", failure
+		return auth.Header{}, "", "", ReasonBodyInvalid, failure
 	}
 	return header, hashes[0], contentType, "", nil
 }
@@ -236,17 +210,23 @@ func requestContentType(r *http.Request) (string, *Error) {
 		}
 	}
 	switch r.Method {
-	case http.MethodGet:
+	case http.MethodGet, http.MethodDelete:
 		if value != "" || r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
 			return "", Fail(http.StatusBadRequest, CodeInvalidBody)
 		}
 		return "", nil
-	case http.MethodPut:
+	case http.MethodPut, http.MethodPatch:
 		if value != "application/json" {
 			return "", Fail(http.StatusBadRequest, CodeInvalidBody)
 		}
 		return value, nil
 	case http.MethodPost:
+		if value == "" && r.ContentLength == 0 && len(r.TransferEncoding) == 0 {
+			return "", nil
+		}
+		if value == "application/json" {
+			return value, nil
+		}
 		mediaType, params, err := mime.ParseMediaType(value)
 		if err != nil || mediaType != "multipart/form-data" {
 			return "", Fail(http.StatusBadRequest, CodeInvalidBody)
@@ -275,7 +255,12 @@ func readBody(w http.ResponseWriter, r *http.Request, maxBody int64) ([]byte, *E
 		_ = controller.SetReadDeadline(deadline)
 		defer func() { _ = controller.SetReadDeadline(time.Time{}) }()
 	}
-	data, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+	var buf bytes.Buffer
+	if r.ContentLength > 0 {
+		buf.Grow(int(r.ContentLength) + bytes.MinRead)
+	}
+	_, err := buf.ReadFrom(io.LimitReader(r.Body, maxBody+1))
+	data := buf.Bytes()
 	if err != nil {
 		if r.Context().Err() != nil {
 			return nil, Fail(http.StatusServiceUnavailable, CodeRequestTimeout)
@@ -285,7 +270,6 @@ func readBody(w http.ResponseWriter, r *http.Request, maxBody int64) ([]byte, *E
 	if int64(len(data)) > maxBody {
 		return nil, Fail(http.StatusRequestEntityTooLarge, CodePayloadTooLarge)
 	}
-	r.Body = io.NopCloser(bytes.NewReader(data))
 	return data, nil
 }
 
@@ -294,22 +278,6 @@ func bodyDigestMatches(body []byte, declaredHash string) bool {
 	return subtle.ConstantTimeCompare([]byte(hex.EncodeToString(sum[:])), []byte(declaredHash)) == 1
 }
 
-type kidKey struct{}
-type bodyKey struct{}
 type payloadKey struct{}
-
-func WithKid(r *http.Request, kid string) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), kidKey{}, kid))
-}
-
-func Kid(r *http.Request) string {
-	kid, _ := r.Context().Value(kidKey{}).(string)
-	return kid
-}
-
-func RequestBody(r *http.Request) []byte {
-	body, _ := r.Context().Value(bodyKey{}).([]byte)
-	return body
-}
 
 func Payload(r *http.Request) any { return r.Context().Value(payloadKey{}) }

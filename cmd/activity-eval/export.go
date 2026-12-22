@@ -13,9 +13,8 @@ import (
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/activity"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
-
-var ist = time.FixedZone("IST", 5*60*60+30*60)
 
 const (
 	sourceSteps    = "steps"
@@ -24,21 +23,11 @@ const (
 	sourceHR       = "hr"
 )
 
-const (
-	minHeartRate = 25
-	maxHeartRate = 250
-)
-
 type Sources struct {
 	Steps     string
 	Stages    string
 	Workouts  string
 	HeartRate string
-}
-
-type StepRow struct {
-	At    time.Time
-	Steps int
 }
 
 // StageRow is one ACTIVITY_STAGE interval in UTC; End is exclusive.
@@ -54,16 +43,11 @@ type WorkoutRow struct {
 	SportType int
 }
 
-type HeartRateRow struct {
-	At  time.Time
-	BPM int
-}
-
 type Export struct {
-	Steps            []StepRow
+	Steps            []health.StepSample
 	Stages           []StageRow
 	Workouts         []WorkoutRow
-	HeartRate        []HeartRateRow
+	HeartRate        []health.HeartRateSample
 	HeartRateIgnored int
 	Hashes           map[string]string
 }
@@ -113,23 +97,6 @@ func LoadExport(sources Sources) (Export, error) {
 	return export, nil
 }
 
-func (e Export) Minutes() []activity.Minute {
-	heartRate := make(map[int64]int, len(e.HeartRate))
-	for _, row := range e.HeartRate {
-		heartRate[row.At.Unix()] = row.BPM
-	}
-	minutes := make([]activity.Minute, 0, len(e.Steps))
-	for _, row := range e.Steps {
-		minute := activity.Minute{At: row.At, Steps: row.Steps}
-		if bpm, ok := heartRate[row.At.Unix()]; ok {
-			value := bpm
-			minute.HR = &value
-		}
-		minutes = append(minutes, minute)
-	}
-	return minutes
-}
-
 func (e Export) WorkoutIntervals() []activity.Interval {
 	out := make([]activity.Interval, 0, len(e.Workouts))
 	for _, row := range e.Workouts {
@@ -138,7 +105,7 @@ func (e Export) WorkoutIntervals() []activity.Interval {
 	return out
 }
 
-func LoadSteps(path string) ([]StepRow, string, error) {
+func LoadSteps(path string) ([]health.StepSample, string, error) {
 	records, hash, err := readCSV(path)
 	if err != nil {
 		return nil, "", err
@@ -148,13 +115,13 @@ func LoadSteps(path string) ([]StepRow, string, error) {
 		return nil, "", err
 	}
 	seen := make(map[int64]int, len(records))
-	rows := make([]StepRow, 0, len(records)-1)
+	rows := make([]health.StepSample, 0, len(records)-1)
 	for i, record := range records[1:] {
 		at, err := istMinute(cell(record, columns["date"]), cell(record, columns["time"]))
 		if err != nil {
 			return nil, "", rowError(path, i+2, err)
 		}
-		steps, err := strconv.Atoi(strings.TrimSpace(cell(record, columns["steps"])))
+		steps, err := intCell(record, columns["steps"])
 		if err != nil || steps < 0 {
 			return nil, "", rowError(path, i+2, fmt.Errorf("invalid steps value"))
 		}
@@ -163,7 +130,7 @@ func LoadSteps(path string) ([]StepRow, string, error) {
 				at.Format(time.RFC3339), previous, steps))
 		}
 		seen[at.Unix()] = steps
-		rows = append(rows, StepRow{At: at, Steps: steps})
+		rows = append(rows, health.StepSample{At: at, Steps: steps})
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].At.Before(rows[j].At) })
 	return rows, hash, nil
@@ -191,7 +158,7 @@ func LoadStages(path string) ([]StageRow, string, error) {
 		}
 		row := StageRow{Start: start, End: end}
 		if hasSteps {
-			steps, err := strconv.Atoi(strings.TrimSpace(cell(record, stepColumn)))
+			steps, err := intCell(record, stepColumn)
 			if err != nil || steps < 0 {
 				return nil, "", rowError(path, i+2, fmt.Errorf("invalid steps value"))
 			}
@@ -214,7 +181,7 @@ func LoadWorkouts(path string) ([]WorkoutRow, string, error) {
 	}
 	rows := make([]WorkoutRow, 0, len(records)-1)
 	for i, record := range records[1:] {
-		sportType, err := strconv.Atoi(strings.TrimSpace(cell(record, columns["type"])))
+		sportType, err := intCell(record, columns["type"])
 		if err != nil {
 			return nil, "", rowError(path, i+2, fmt.Errorf("invalid sport type"))
 		}
@@ -222,7 +189,7 @@ func LoadWorkouts(path string) ([]WorkoutRow, string, error) {
 		if err != nil {
 			return nil, "", rowError(path, i+2, fmt.Errorf("invalid startTime: %w", err))
 		}
-		seconds, err := strconv.Atoi(strings.TrimSpace(cell(record, columns["sportTime(s)"])))
+		seconds, err := intCell(record, columns["sportTime(s)"])
 		if err != nil || seconds <= 0 {
 			return nil, "", rowError(path, i+2, fmt.Errorf("invalid sportTime(s)"))
 		}
@@ -237,7 +204,7 @@ func LoadWorkouts(path string) ([]WorkoutRow, string, error) {
 	return rows, hash, nil
 }
 
-func LoadHeartRate(path string) ([]HeartRateRow, int, string, error) {
+func LoadHeartRate(path string) ([]health.HeartRateSample, int, string, error) {
 	records, hash, err := readCSV(path)
 	if err != nil {
 		return nil, 0, "", err
@@ -247,14 +214,14 @@ func LoadHeartRate(path string) ([]HeartRateRow, int, string, error) {
 		return nil, 0, "", err
 	}
 	seen := make(map[int64]int, len(records))
-	rows := make([]HeartRateRow, 0, len(records)-1)
+	rows := make([]health.HeartRateSample, 0, len(records)-1)
 	ignored := 0
 	for i, record := range records[1:] {
 		at, err := istMinute(cell(record, columns["date"]), cell(record, columns["time"]))
 		if err != nil {
 			return nil, 0, "", rowError(path, i+2, err)
 		}
-		bpm, err := strconv.Atoi(strings.TrimSpace(cell(record, columns["heartRate"])))
+		bpm, err := intCell(record, columns["heartRate"])
 		if err != nil {
 			return nil, 0, "", rowError(path, i+2, fmt.Errorf("invalid heartRate value"))
 		}
@@ -263,11 +230,11 @@ func LoadHeartRate(path string) ([]HeartRateRow, int, string, error) {
 				at.Format(time.RFC3339), previous, bpm))
 		}
 		seen[at.Unix()] = bpm
-		if bpm < minHeartRate || bpm > maxHeartRate {
+		if bpm < health.MinBPM || bpm > health.MaxBPM {
 			ignored++
 			continue
 		}
-		rows = append(rows, HeartRateRow{At: at, BPM: bpm})
+		rows = append(rows, health.HeartRateSample{At: at, Source: health.TypeActivity, BPM: bpm})
 	}
 	return rows, ignored, hash, nil
 }
@@ -344,8 +311,6 @@ func subtractIntervals(base activity.Interval, cuts []activity.Interval) []activ
 }
 
 type Coverage struct {
-	From             time.Time
-	To               time.Time
 	ExpectedMinutes  int
 	ObservedMinutes  int
 	FirstObservation *time.Time
@@ -353,7 +318,7 @@ type Coverage struct {
 }
 
 func (e Export) CoverageOf(from, to time.Time) Coverage {
-	coverage := Coverage{From: from, To: to, ExpectedMinutes: int(to.Sub(from) / time.Minute)}
+	coverage := Coverage{ExpectedMinutes: int(to.Sub(from) / time.Minute)}
 	for _, row := range e.Steps {
 		if row.At.Before(from) || !row.At.Before(to) {
 			continue
@@ -371,11 +336,7 @@ func (e Export) CoverageOf(from, to time.Time) Coverage {
 }
 
 func ParseDay(value string) (time.Time, error) {
-	day, err := time.ParseInLocation("2006-01-02", strings.TrimSpace(value), ist)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("invalid date %q: %w", value, err)
-	}
-	return day, nil
+	return health.ParseDay(strings.TrimSpace(value))
 }
 
 func readCSV(path string) ([][]string, string, error) {
@@ -419,6 +380,10 @@ func cell(record []string, column int) string {
 	return record[column]
 }
 
+func intCell(record []string, column int) (int, error) {
+	return strconv.Atoi(strings.TrimSpace(cell(record, column)))
+}
+
 func rowError(path string, row int, err error) error {
 	return fmt.Errorf("%s: row %d: %w", path, row, err)
 }
@@ -428,15 +393,15 @@ func istMinute(date, clock string) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
-	hourMinute, err := time.ParseInLocation("15:04", strings.TrimSpace(clock), ist)
+	offset, err := stageClock(clock)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("invalid time %q: %w", clock, err)
+		return time.Time{}, err
 	}
-	return time.Date(day.Year(), day.Month(), day.Day(), hourMinute.Hour(), hourMinute.Minute(), 0, 0, ist).UTC(), nil
+	return day.Add(offset).UTC(), nil
 }
 
 func stageClock(value string) (time.Duration, error) {
-	parsed, err := time.ParseInLocation("15:04", strings.TrimSpace(value), ist)
+	parsed, err := time.ParseInLocation("15:04", strings.TrimSpace(value), health.IST)
 	if err != nil {
 		return 0, fmt.Errorf("invalid time %q: %w", value, err)
 	}
@@ -459,7 +424,7 @@ func stageBounds(date, startClock, stopClock string) (time.Time, time.Time, erro
 	if stopOffset == startOffset {
 		return time.Time{}, time.Time{}, fmt.Errorf("stage start and stop are equal")
 	}
-	midnight := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, ist)
+	midnight := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, health.IST)
 	start, stop := midnight.Add(startOffset), midnight.Add(stopOffset)
 	if !stop.After(start) {
 		stop = stop.Add(24 * time.Hour)

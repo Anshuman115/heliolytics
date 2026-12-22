@@ -15,9 +15,10 @@ type ReplayCursor struct {
 }
 
 type SessionReplay struct {
-	Meta    SessionMeta
-	Catalog []byte
-	Blobs   []RawBlob
+	Meta     SessionMeta
+	Catalog  []byte
+	Blobs    []RawBlob
+	Response []byte
 }
 
 type DatabaseIdentity struct {
@@ -27,12 +28,19 @@ type DatabaseIdentity struct {
 }
 
 var schemaRelations = []string{
-	"sync_sessions", "raw_blobs",
-	"heart_rate_samples", "step_samples", "temperature_samples", "hrv_samples",
+	"sync_sessions", "ingest_results", "raw_blobs",
+	"heart_rate_samples", "step_samples", "activity_minutes", "activity_detail_minutes", "temperature_samples", "hrv_samples", "sdnn_samples",
+	"sleep_oxygen_nights", "sleep_oxygen_events",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
-	"pai_scores", "daily_metrics", "coverage", "profile", "auth_nonces",
-	"canonical_day_keys",
+	"pai_scores", "pai_records", "workout_recovery_hr", "workout_hr_samples", "daily_metrics", "daily_energy", "coverage", "transfer_cursors", "profile", "auth_nonces",
+	"daily_resting_hr", "daily_max_hr", "workout_effects",
+	"canonical_day_keys", "heart_rate_minute_mean",
+	"goals", "check_ins", "notes", "sleep_edits", "sleep_plan",
+	"phone_workouts", "phone_workout_samples", "workout_plans",
+	"manual_workouts", "activity_edits",
+	"strap_auth_info", "strap_connection_size",
+	"battery_readings", "battery_module_info", "live_activity_snapshots",
 }
 
 const databaseIdentitySQL = `SELECT system_identifier, database_oid, database_name
@@ -61,7 +69,7 @@ func (s *Store) Identity(ctx context.Context) (DatabaseIdentity, error) {
 	}, nil
 }
 
-func (v *TxView) ReadReplaySessions(ctx context.Context, after *ReplayCursor, limit int) ([]SessionReplay, error) {
+func (t *Tx) ReadReplaySessions(ctx context.Context, after *ReplayCursor, limit int) ([]SessionReplay, error) {
 	if limit <= 0 {
 		return nil, invalidRow("sync_sessions", "replay page limit must be positive")
 	}
@@ -70,7 +78,7 @@ func (v *TxView) ReadReplaySessions(ctx context.Context, after *ReplayCursor, li
 		params.AfterEndedAt = tsAt(after.EndedAt)
 		params.AfterSessionID = textValue(after.SessionID)
 	}
-	page, err := v.q.ReadReplaySessionIDs(ctx, params)
+	page, err := t.q.ReadReplaySessionIDs(ctx, params)
 	if err != nil {
 		return nil, err
 	}
@@ -82,11 +90,11 @@ func (v *TxView) ReadReplaySessions(ctx context.Context, after *ReplayCursor, li
 	for _, r := range page {
 		ids = append(ids, r.SessionID)
 	}
-	sessions, err := v.q.ListSessionsByIDs(ctx, ids)
+	sessions, err := t.q.ListSessionsByIDs(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	blobs, err := v.q.ListRawBlobsForSessions(ctx, ids)
+	blobs, err := t.q.ListRawBlobsForSessions(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -118,23 +126,25 @@ func (v *TxView) ReadReplaySessions(ctx context.Context, after *ReplayCursor, li
 				StartedAt:  session.StartedAt.Time,
 				EndedAt:    session.EndedAt.Time,
 				BatteryPct: int2Val(session.BatteryPct),
+				ReceivedAt: session.ReceivedAt.Time,
 			},
-			Catalog: session.Catalog,
-			Blobs:   blobsBySession[r.SessionID],
+			Catalog:  session.Catalog,
+			Blobs:    blobsBySession[r.SessionID],
+			Response: session.Response,
 		})
 	}
 	return out, nil
 }
 
-func (v *TxView) IsFreshTarget(ctx context.Context) (bool, error) {
-	relations, err := v.q.CountRequiredRelations(ctx, schemaRelations)
+func (t *Tx) IsFreshTarget(ctx context.Context) (bool, error) {
+	relations, err := t.q.CountRequiredRelations(ctx, schemaRelations)
 	if err != nil {
 		return false, err
 	}
 	if relations != int64(len(schemaRelations)) {
 		return false, nil
 	}
-	rows, err := v.q.AnyApplicationRows(ctx)
+	rows, err := t.q.AnyApplicationRows(ctx)
 	if err != nil {
 		return false, err
 	}

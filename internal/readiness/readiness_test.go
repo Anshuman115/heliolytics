@@ -12,6 +12,14 @@ var day = time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
 
 func ptr(v float64) *float64 { return &v }
 
+func keyed(nights map[time.Time]readiness.Night) map[int]readiness.Night {
+	out := make(map[int]readiness.Night, len(nights))
+	for k, v := range nights {
+		out[readiness.DateKey(k)] = v
+	}
+	return out
+}
+
 func shrink(personal float64, n int, prior, floor float64) float64 {
 	variance := (float64(n)*personal*personal + 7*prior*prior) / (float64(n) + 7)
 	return math.Max(floor, math.Sqrt(variance))
@@ -58,7 +66,7 @@ func TestNeutralDayScoresFifty(t *testing.T) {
 	target := night(ptr(50), ptr(60), ptr(14), ptr(33))
 	history[day] = target
 
-	res := readiness.Compute(day, history, readiness.DefaultParams())
+	res := readiness.Compute(day, keyed(history), readiness.DefaultParams())
 	if res.Status != readiness.StatusScored {
 		t.Fatalf("status = %q, want scored", res.Status)
 	}
@@ -93,7 +101,7 @@ func TestNeutralDayScoresFifty(t *testing.T) {
 func TestShrinkageSpreadAtIdenticalValues(t *testing.T) {
 	history := filled(14, 50, 60, 14, 33)
 	history[day] = night(ptr(50), ptr(60), ptr(14), ptr(33))
-	res := readiness.Compute(day, history, readiness.DefaultParams())
+	res := readiness.Compute(day, keyed(history), readiness.DefaultParams())
 
 	hrv := component(t, res, readiness.NameHRV)
 	want := shrink(0, 14, 0.10, 0.05)
@@ -112,7 +120,7 @@ func TestMissingHRVIsNoData(t *testing.T) {
 	history := filled(14, 50, 60, 14, 33)
 	history[day] = night(nil, ptr(60), ptr(14), ptr(33))
 
-	res := readiness.Compute(day, history, readiness.DefaultParams())
+	res := readiness.Compute(day, keyed(history), readiness.DefaultParams())
 	if res.Status != readiness.StatusNoData {
 		t.Fatalf("status = %q, want no_data", res.Status)
 	}
@@ -140,7 +148,7 @@ func TestBaselineNeedsThreePriorNights(t *testing.T) {
 		day.AddDate(0, 0, -2): {HRV: ptr(50)},
 		day:                   {HRV: ptr(50)},
 	}
-	res := readiness.Compute(day, two, readiness.DefaultParams())
+	res := readiness.Compute(day, keyed(two), readiness.DefaultParams())
 	if res.Status != readiness.StatusNoBaseline {
 		t.Fatalf("two nights status = %q, want no_baseline", res.Status)
 	}
@@ -150,7 +158,7 @@ func TestBaselineNeedsThreePriorNights(t *testing.T) {
 
 	three := filled(3, 50, 60, 14, 33)
 	three[day] = night(ptr(50), ptr(60), ptr(14), ptr(33))
-	res = readiness.Compute(day, three, readiness.DefaultParams())
+	res = readiness.Compute(day, keyed(three), readiness.DefaultParams())
 	if res.Status != readiness.StatusCalibrating {
 		t.Fatalf("three nights status = %q, want calibrating", res.Status)
 	}
@@ -162,14 +170,14 @@ func TestBaselineNeedsThreePriorNights(t *testing.T) {
 func TestScoredAtFourteenPriorNights(t *testing.T) {
 	thirteen := filled(13, 50, 60, 14, 33)
 	thirteen[day] = night(ptr(50), ptr(60), ptr(14), ptr(33))
-	res13 := readiness.Compute(day, thirteen, readiness.DefaultParams())
+	res13 := readiness.Compute(day, keyed(thirteen), readiness.DefaultParams())
 	if res13.Status != readiness.StatusCalibrating {
 		t.Fatalf("13 nights status = %q, want calibrating", res13.Status)
 	}
 
 	fourteen := filled(14, 50, 60, 14, 33)
 	fourteen[day] = night(ptr(50), ptr(60), ptr(14), ptr(33))
-	res14 := readiness.Compute(day, fourteen, readiness.DefaultParams())
+	res14 := readiness.Compute(day, keyed(fourteen), readiness.DefaultParams())
 	if res14.Status != readiness.StatusScored {
 		t.Fatalf("14 nights status = %q, want scored", res14.Status)
 	}
@@ -194,7 +202,7 @@ func TestBaselineExcludesSixtyFirstDay(t *testing.T) {
 		day.AddDate(0, 0, -59): {HRV: ptr(52)},
 		day:                    {HRV: ptr(50)},
 	}
-	res := readiness.Compute(day, history, readiness.DefaultParams())
+	res := readiness.Compute(day, keyed(history), readiness.DefaultParams())
 	if res.Status != readiness.StatusNoBaseline {
 		t.Fatalf("status = %q, want no_baseline", res.Status)
 	}
@@ -213,13 +221,13 @@ func TestBaselineRequiresRecentNights(t *testing.T) {
 	history[day.AddDate(0, 0, -1)] = readiness.Night{HRV: ptr(50)}
 	history[day] = readiness.Night{HRV: ptr(50)}
 
-	res := readiness.Compute(day, history, readiness.DefaultParams())
+	res := readiness.Compute(day, keyed(history), readiness.DefaultParams())
 	if res.Status != readiness.StatusNoBaseline {
 		t.Fatalf("two recent nights status = %q, want no_baseline", res.Status)
 	}
 
 	history[day.AddDate(0, 0, -3)] = readiness.Night{HRV: ptr(50)}
-	res = readiness.Compute(day, history, readiness.DefaultParams())
+	res = readiness.Compute(day, keyed(history), readiness.DefaultParams())
 	if res.Status != readiness.StatusScored {
 		t.Fatalf("three recent nights status = %q, want scored", res.Status)
 	}
@@ -239,7 +247,7 @@ func TestEvenMedianAndMAD(t *testing.T) {
 	}
 	history[day] = readiness.Night{SleepingHR: ptr(13)}
 
-	res := readiness.Compute(day, history, readiness.DefaultParams())
+	res := readiness.Compute(day, keyed(history), readiness.DefaultParams())
 	comp := component(t, res, readiness.NameSleepingHR)
 	if comp.Center == nil || math.Abs(*comp.Center-13) > 1e-9 {
 		t.Fatalf("even median = %v, want 13", comp.Center)
@@ -262,7 +270,7 @@ func TestHigherHRVNeverPenalized(t *testing.T) {
 			history[k] = v
 		}
 		history[day] = night(ptr(value), ptr(60), ptr(14), ptr(33))
-		res := readiness.Compute(day, history, readiness.DefaultParams())
+		res := readiness.Compute(day, keyed(history), readiness.DefaultParams())
 		if res.Status != readiness.StatusScored || res.Score == nil {
 			t.Fatalf("hrv %v: status %q", value, res.Status)
 		}
@@ -285,7 +293,7 @@ func TestBalanceWindowSpansSevenCalendarDays(t *testing.T) {
 	history[day.AddDate(0, 0, -7)] = readiness.Night{HRV: ptr(200)}
 	history[day] = night(ptr(50), ptr(60), ptr(14), ptr(33))
 
-	res := readiness.Compute(day, history, readiness.DefaultParams())
+	res := readiness.Compute(day, keyed(history), readiness.DefaultParams())
 	balance := component(t, res, readiness.NameHRVBalance)
 	if balance.Nights == nil || *balance.Nights != 7 {
 		t.Fatalf("balance nights = %v, want 7", balance.Nights)
@@ -316,7 +324,7 @@ func TestTemperatureDeadBand(t *testing.T) {
 			hist[k] = v
 		}
 		hist[day] = night(ptr(50), ptr(60), ptr(14), ptr(tc.value))
-		res := readiness.Compute(day, hist, params)
+		res := readiness.Compute(day, keyed(hist), params)
 		comp := component(t, res, readiness.NameSkinTemp)
 
 		z := (tc.value - 33) / sd
@@ -351,7 +359,7 @@ func TestLoadComponentEligibility(t *testing.T) {
 	thirteen[day.AddDate(0, 0, -14)] = n
 	thirteen[day] = night(ptr(50), ptr(60), ptr(14), ptr(33))
 
-	res := readiness.Compute(day, thirteen, readiness.DefaultParams())
+	res := readiness.Compute(day, keyed(thirteen), readiness.DefaultParams())
 	load := component(t, res, readiness.NameLoad)
 	if load.Sub != nil {
 		t.Fatalf("load sub = %v, want unavailable", *load.Sub)
@@ -362,7 +370,7 @@ func TestLoadComponentEligibility(t *testing.T) {
 
 	fourteen := filled(14, 50, 60, 14, 33)
 	fourteen[day] = night(ptr(50), ptr(60), ptr(14), ptr(33))
-	res = readiness.Compute(day, fourteen, readiness.DefaultParams())
+	res = readiness.Compute(day, keyed(fourteen), readiness.DefaultParams())
 	load = component(t, res, readiness.NameLoad)
 	if load.Sub == nil || math.Abs(*load.Sub-50) > 1e-9 {
 		t.Fatalf("load sub = %v, want 50", load.Sub)
@@ -379,7 +387,7 @@ func TestZeroLoadDayIsCapped(t *testing.T) {
 	history[day.AddDate(0, 0, -1)] = yesterday
 	history[day] = night(ptr(50), ptr(60), ptr(14), ptr(33))
 
-	res := readiness.Compute(day, history, readiness.DefaultParams())
+	res := readiness.Compute(day, keyed(history), readiness.DefaultParams())
 	load := component(t, res, readiness.NameLoad)
 	if load.Sub == nil || math.Abs(*load.Sub-75) > 1e-9 {
 		t.Fatalf("zero-load sub = %v, want the 75 cap", load.Sub)
@@ -398,7 +406,7 @@ func TestLoadSpikeNeedsSevenAcuteDays(t *testing.T) {
 	}
 	history[day] = night(ptr(50), ptr(60), ptr(14), ptr(33))
 
-	res := readiness.Compute(day, history, readiness.DefaultParams())
+	res := readiness.Compute(day, keyed(history), readiness.DefaultParams())
 	if !hasFlag(res, "load_spike") {
 		t.Fatalf("flags = %v, want load_spike", res.Flags)
 	}
@@ -410,7 +418,7 @@ func TestLoadSpikeNeedsSevenAcuteDays(t *testing.T) {
 	missing := gapped[day.AddDate(0, 0, -4)]
 	missing.TRIMP = nil
 	gapped[day.AddDate(0, 0, -4)] = missing
-	res = readiness.Compute(day, gapped, readiness.DefaultParams())
+	res = readiness.Compute(day, keyed(gapped), readiness.DefaultParams())
 	if hasFlag(res, "load_spike") {
 		t.Fatalf("flags = %v, want no spike with a missing acute day", res.Flags)
 	}
@@ -423,7 +431,7 @@ func TestLowCoverageUsesBaseWeights(t *testing.T) {
 	history[day.AddDate(0, 0, -1)] = yesterday
 	history[day] = readiness.Night{HRV: ptr(50), SleepingHR: ptr(60)}
 
-	res := readiness.Compute(day, history, readiness.DefaultParams())
+	res := readiness.Compute(day, keyed(history), readiness.DefaultParams())
 	if !hasFlag(res, "low_coverage") {
 		t.Fatalf("flags = %v, want low_coverage at 0.65 base weight", res.Flags)
 	}
@@ -433,7 +441,7 @@ func TestLowCoverageUsesBaseWeights(t *testing.T) {
 		withResp[k] = v
 	}
 	withResp[day] = readiness.Night{HRV: ptr(50), SleepingHR: ptr(60), RespRate: ptr(14)}
-	res = readiness.Compute(day, withResp, readiness.DefaultParams())
+	res = readiness.Compute(day, keyed(withResp), readiness.DefaultParams())
 	if hasFlag(res, "low_coverage") {
 		t.Fatalf("flags = %v, want no low_coverage at 0.70 base weight", res.Flags)
 	}
@@ -442,7 +450,7 @@ func TestLowCoverageUsesBaseWeights(t *testing.T) {
 func TestDeterministicComponentOrder(t *testing.T) {
 	history := filled(14, 50, 60, 14, 33)
 	history[day] = night(ptr(50), ptr(60), ptr(14), ptr(33))
-	first, err := readiness.Compute(day, history, readiness.DefaultParams()).JSON()
+	first, err := readiness.Compute(day, keyed(history), readiness.DefaultParams()).JSON()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -455,7 +463,7 @@ func TestDeterministicComponentOrder(t *testing.T) {
 	for i := len(keys) - 1; i >= 0; i-- {
 		reordered[keys[i]] = history[keys[i]]
 	}
-	second, err := readiness.Compute(day, reordered, readiness.DefaultParams()).JSON()
+	second, err := readiness.Compute(day, keyed(reordered), readiness.DefaultParams()).JSON()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -468,7 +476,7 @@ func TestMissingOptionalComponentsAreOmittedFromScoring(t *testing.T) {
 	history := filled(14, 50, 60, 14, 33)
 	history[day] = readiness.Night{HRV: ptr(50), SleepingHR: ptr(60), TRIMP: ptr(20)}
 
-	res := readiness.Compute(day, history, readiness.DefaultParams())
+	res := readiness.Compute(day, keyed(history), readiness.DefaultParams())
 	if res.Status != readiness.StatusScored {
 		t.Fatalf("status = %q, want scored", res.Status)
 	}
@@ -495,7 +503,7 @@ func TestFlagOrderIsStable(t *testing.T) {
 	}
 	history[day] = readiness.Night{HRV: ptr(50), SleepingHR: ptr(60), TRIMP: ptr(20)}
 
-	res := readiness.Compute(day, history, readiness.DefaultParams())
+	res := readiness.Compute(day, keyed(history), readiness.DefaultParams())
 	want := []string{
 		"missing:sleep", "missing:skin_temp", "missing:resp_rate",
 		"baseline_stale:sleeping_hr", "low_coverage",

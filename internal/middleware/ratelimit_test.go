@@ -11,7 +11,7 @@ import (
 func TestLimiterBurstRefillAndCap(t *testing.T) {
 	now := time.Unix(1760000000, 0)
 	clock := func() time.Time { return now }
-	limiter := NewLimiterWithClock(60, 10, clock)
+	limiter := NewLimiter(60, 10, clock)
 
 	for i := range 60 {
 		if allowed, _ := limiter.Allow("a"); !allowed {
@@ -48,7 +48,7 @@ func TestLimiterBurstRefillAndCap(t *testing.T) {
 }
 
 func TestLimiterKeepsKeysIndependent(t *testing.T) {
-	limiter := NewLimiterWithClock(1, 10, func() time.Time { return time.Unix(0, 0) })
+	limiter := NewLimiter(1, 10, func() time.Time { return time.Unix(0, 0) })
 	if allowed, _ := limiter.Allow("a"); !allowed {
 		t.Fatal("first key denied")
 	}
@@ -58,7 +58,7 @@ func TestLimiterKeepsKeysIndependent(t *testing.T) {
 }
 
 func TestLimiterEvictsOldestKey(t *testing.T) {
-	limiter := NewLimiterWithClock(1, 2, func() time.Time { return time.Unix(0, 0) })
+	limiter := NewLimiter(1, 2, func() time.Time { return time.Unix(0, 0) })
 	for _, key := range []string{"a", "b"} {
 		if allowed, _ := limiter.Allow(key); !allowed {
 			t.Fatalf("%s denied", key)
@@ -158,8 +158,10 @@ func TestIPPolicyRejectsDuplicateProxyHeader(t *testing.T) {
 
 func TestSemaphoreBoundsSlots(t *testing.T) {
 	semaphore := NewSemaphore(2)
-	if !semaphore.Acquire() || !semaphore.Acquire() {
-		t.Fatal("two permits rejected")
+	for range 2 {
+		if !semaphore.Acquire() {
+			t.Fatal("two permits rejected")
+		}
 	}
 	if semaphore.Acquire() {
 		t.Fatal("third permit granted")
@@ -170,8 +172,10 @@ func TestSemaphoreBoundsSlots(t *testing.T) {
 	}
 	semaphore.Release()
 	semaphore.Release()
-	if !semaphore.Acquire() || !semaphore.Acquire() {
-		t.Fatal("extra release reduced the capacity")
+	for range 2 {
+		if !semaphore.Acquire() {
+			t.Fatal("extra release reduced the capacity")
+		}
 	}
 	if semaphore.Acquire() {
 		t.Fatal("capacity exceeded after an extra release")

@@ -12,9 +12,10 @@ import (
 )
 
 const listSpo2Samples = `-- name: ListSpo2Samples :many
-SELECT sampled_at, source, pct, mode, session_id, observed_at
+SELECT sampled_at, source, pct, mode
 FROM spo2_samples
 WHERE sampled_at >= $1 AND sampled_at < $2
+  AND NOT out_of_range
 ORDER BY sampled_at ASC
 `
 
@@ -24,12 +25,10 @@ type ListSpo2SamplesParams struct {
 }
 
 type ListSpo2SamplesRow struct {
-	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
-	Source     string             `json:"source"`
-	Pct        int16              `json:"pct"`
-	Mode       string             `json:"mode"`
-	SessionID  string             `json:"session_id"`
-	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	SampledAt pgtype.Timestamptz `json:"sampled_at"`
+	Source    string             `json:"source"`
+	Pct       int16              `json:"pct"`
+	Mode      string             `json:"mode"`
 }
 
 func (q *Queries) ListSpo2Samples(ctx context.Context, arg ListSpo2SamplesParams) ([]ListSpo2SamplesRow, error) {
@@ -46,8 +45,6 @@ func (q *Queries) ListSpo2Samples(ctx context.Context, arg ListSpo2SamplesParams
 			&i.Source,
 			&i.Pct,
 			&i.Mode,
-			&i.SessionID,
-			&i.ObservedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -60,16 +57,18 @@ func (q *Queries) ListSpo2Samples(ctx context.Context, arg ListSpo2SamplesParams
 }
 
 const listSpo2SamplesByKeys = `-- name: ListSpo2SamplesByKeys :many
-SELECT sampled_at, source, pct, mode, session_id, observed_at
+SELECT sampled_at, source, pct, mode, session_id, observed_at, out_of_range
 FROM spo2_samples
 WHERE sampled_at = ANY($1::timestamptz[])
   AND source = ANY($2::text[])
+  AND (NOT out_of_range OR session_id = $3::text)
 ORDER BY sampled_at ASC, source COLLATE "C" ASC
 `
 
 type ListSpo2SamplesByKeysParams struct {
-	Keys    []pgtype.Timestamptz `json:"keys"`
-	Sources []string             `json:"sources"`
+	Keys      []pgtype.Timestamptz `json:"keys"`
+	Sources   []string             `json:"sources"`
+	SessionID string               `json:"session_id"`
 }
 
 type ListSpo2SamplesByKeysRow struct {
@@ -79,10 +78,11 @@ type ListSpo2SamplesByKeysRow struct {
 	Mode       string             `json:"mode"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
 }
 
 func (q *Queries) ListSpo2SamplesByKeys(ctx context.Context, arg ListSpo2SamplesByKeysParams) ([]ListSpo2SamplesByKeysRow, error) {
-	rows, err := q.db.Query(ctx, listSpo2SamplesByKeys, arg.Keys, arg.Sources)
+	rows, err := q.db.Query(ctx, listSpo2SamplesByKeys, arg.Keys, arg.Sources, arg.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -97,6 +97,7 @@ func (q *Queries) ListSpo2SamplesByKeys(ctx context.Context, arg ListSpo2Samples
 			&i.Mode,
 			&i.SessionID,
 			&i.ObservedAt,
+			&i.OutOfRange,
 		); err != nil {
 			return nil, err
 		}
@@ -110,7 +111,8 @@ func (q *Queries) ListSpo2SamplesByKeys(ctx context.Context, arg ListSpo2Samples
 
 const maxSpo2SampleAt = `-- name: MaxSpo2SampleAt :one
 SELECT sampled_at FROM spo2_samples
-WHERE ($1::text IS NULL OR session_id = $1::text)
+WHERE NOT out_of_range
+  AND ($1::text IS NULL OR session_id = $1::text)
 ORDER BY sampled_at DESC
 LIMIT 1
 `
@@ -122,69 +124,45 @@ func (q *Queries) MaxSpo2SampleAt(ctx context.Context, sessionID pgtype.Text) (p
 	return sampled_at, err
 }
 
-const spo2DayBounds = `-- name: Spo2DayBounds :many
-(SELECT day_key FROM spo2_samples ORDER BY sampled_at ASC LIMIT 1)
-UNION ALL
-(SELECT day_key FROM spo2_samples ORDER BY sampled_at DESC LIMIT 1)
-`
-
-func (q *Queries) Spo2DayBounds(ctx context.Context) ([]pgtype.Date, error) {
-	rows, err := q.db.Query(ctx, spo2DayBounds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []pgtype.Date{}
-	for rows.Next() {
-		var day_key pgtype.Date
-		if err := rows.Scan(&day_key); err != nil {
-			return nil, err
-		}
-		items = append(items, day_key)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const upsertSpo2Samples = `-- name: UpsertSpo2Samples :exec
-INSERT INTO spo2_samples (sampled_at, source, pct, mode, session_id, observed_at)
-SELECT v.sampled_at, v.source, v.pct, v.mode, v.session_id, v.observed_at
+INSERT INTO spo2_samples (sampled_at, source, pct, mode, session_id, observed_at, out_of_range)
+SELECT v.sampled_at, v.source, v.pct, v.mode, $1::text, $2::timestamptz, v.out_of_range
 FROM ROWS FROM (
-  unnest($1::timestamptz[]),
-  unnest($2::text[]),
-  unnest($3::smallint[]),
+  unnest($3::timestamptz[]),
   unnest($4::text[]),
-  unnest($5::text[]),
-  unnest($6::timestamptz[])
-) AS v(sampled_at, source, pct, mode, session_id, observed_at)
-ON CONFLICT (sampled_at, source) DO UPDATE SET
+  unnest($5::smallint[]),
+  unnest($6::text[]),
+  unnest($7::boolean[])
+) AS v(sampled_at, source, pct, mode, out_of_range)
+ON CONFLICT (sampled_at, source, flag_key) DO UPDATE SET
   pct = EXCLUDED.pct,
   mode = EXCLUDED.mode,
   session_id = EXCLUDED.session_id,
   observed_at = EXCLUDED.observed_at
-WHERE (EXCLUDED.observed_at, EXCLUDED.session_id COLLATE "C")
+WHERE NOT spo2_samples.out_of_range
+  AND (EXCLUDED.observed_at, EXCLUDED.session_id COLLATE "C")
       >= (spo2_samples.observed_at, spo2_samples.session_id COLLATE "C")
 `
 
 type UpsertSpo2SamplesParams struct {
+	SessionID  string               `json:"session_id"`
+	ObservedAt pgtype.Timestamptz   `json:"observed_at"`
 	SampledAt  []pgtype.Timestamptz `json:"sampled_at"`
 	Source     []string             `json:"source"`
 	Pct        []int16              `json:"pct"`
 	Mode       []string             `json:"mode"`
-	SessionID  []string             `json:"session_id"`
-	ObservedAt []pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange []bool               `json:"out_of_range"`
 }
 
 func (q *Queries) UpsertSpo2Samples(ctx context.Context, arg UpsertSpo2SamplesParams) error {
 	_, err := q.db.Exec(ctx, upsertSpo2Samples,
+		arg.SessionID,
+		arg.ObservedAt,
 		arg.SampledAt,
 		arg.Source,
 		arg.Pct,
 		arg.Mode,
-		arg.SessionID,
-		arg.ObservedAt,
+		arg.OutOfRange,
 	)
 	return err
 }

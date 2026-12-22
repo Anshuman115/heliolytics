@@ -2,10 +2,17 @@ package store
 
 import (
 	"encoding/json"
+	"regexp"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
-func validateSessionMeta(m SessionMeta) error {
+var macPattern = regexp.MustCompile(`^[0-9A-F]{2}(:[0-9A-F]{2}){5}$`)
+
+// Validate applies the session envelope domain rules shared by the API
+// boundary and persistence.
+func (m SessionMeta) Validate() error {
 	if len(m.ID) == 0 || len(m.ID) > 64 {
 		return invalidRow("sync_sessions", "session_id must be 1 to 64 characters")
 	}
@@ -14,8 +21,8 @@ func validateSessionMeta(m SessionMeta) error {
 			return invalidRow("sync_sessions", "session_id must be printable ASCII")
 		}
 	}
-	if m.DeviceMAC == "" {
-		return invalidRow("sync_sessions", "device_mac required")
+	if !macPattern.MatchString(m.DeviceMAC) {
+		return invalidRow("sync_sessions", "device_mac invalid")
 	}
 	if m.StartedAt.IsZero() {
 		return invalidRow("sync_sessions", "started_at required")
@@ -33,14 +40,7 @@ func validateSessionMeta(m SessionMeta) error {
 }
 
 func validateTypeCode(code string) error {
-	if len(code) != 4 || code[0] != '0' || code[1] != 'x' {
-		return invalidRow("raw_blobs", "type_code %q invalid", code)
-	}
-	for i := 2; i < 4; i++ {
-		c := code[i]
-		if (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') {
-			continue
-		}
+	if !health.PartKeyPattern.MatchString(code) {
 		return invalidRow("raw_blobs", "type_code %q invalid", code)
 	}
 	return nil
@@ -60,9 +60,23 @@ func validateObservedAt(observedAt time.Time, table string) error {
 	return nil
 }
 
-func validateInstant(at time.Time, table string) error {
+func validateInstant(at time.Time, table, field string) error {
 	if at.IsZero() {
-		return invalidRow(table, "sampled_at required")
+		return invalidRow(table, "%s required", field)
+	}
+	return nil
+}
+
+// validateInterval requires two set instants with end after start.
+func validateInterval(start, end time.Time, table string) error {
+	if err := validateInstant(start, table, "started_at"); err != nil {
+		return err
+	}
+	if err := validateInstant(end, table, "ended_at"); err != nil {
+		return err
+	}
+	if !end.After(start) {
+		return invalidRow(table, "ended_at must be after started_at")
 	}
 	return nil
 }

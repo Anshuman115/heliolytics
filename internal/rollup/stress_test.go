@@ -3,11 +3,11 @@ package rollup
 import (
 	"testing"
 
-	"github.com/Anshuman115/heliolytics/internal/store"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func TestMeanStressIncludesRealZero(t *testing.T) {
-	rows := []store.StressSample{
+	rows := []health.StressSample{
 		{At: at(9, 0), Stress: 10},
 		{At: at(10, 0), Stress: 20},
 		{At: at(11, 0), Stress: 60},
@@ -19,7 +19,7 @@ func TestMeanStressIncludesRealZero(t *testing.T) {
 	if meanStress(nil) != nil {
 		t.Fatal("no rows must stay NULL")
 	}
-	zero := meanStress([]store.StressSample{{At: at(9, 0), Stress: 0}})
+	zero := meanStress([]health.StressSample{{At: at(9, 0), Stress: 0}})
 	if zero == nil || *zero != 0 {
 		t.Fatalf("a single zero = %v, want 0", zero)
 	}

@@ -9,9 +9,6 @@ import (
 )
 
 func Timeout(d time.Duration, next http.Handler) http.Handler {
-	if d <= 0 {
-		d = 90 * time.Second
-	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), d)
 		defer cancel()

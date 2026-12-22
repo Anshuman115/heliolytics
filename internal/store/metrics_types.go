@@ -2,7 +2,10 @@ package store
 
 import (
 	"sort"
+	"strings"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 const (
@@ -16,6 +19,9 @@ type SessionMeta struct {
 	StartedAt  time.Time
 	EndedAt    time.Time
 	BatteryPct *int
+	// ReceivedAt is the server clock the upload was parsed with. Zero lets the
+	// database stamp the insert time; replay passes the stored value back.
+	ReceivedAt time.Time
 }
 
 // Normalized returns envelope instants at the precision used for observation
@@ -23,6 +29,7 @@ type SessionMeta struct {
 func (m SessionMeta) Normalized() SessionMeta {
 	m.StartedAt = normInstant(m.StartedAt)
 	m.EndedAt = normInstant(m.EndedAt)
+	m.ReceivedAt = normInstant(m.ReceivedAt)
 	return m
 }
 
@@ -32,122 +39,30 @@ type RawBlob struct {
 	Payload  []byte
 }
 
-type TypeResult struct {
-	Status        string     `json:"status"`
-	Rows          int        `json:"rows"`
-	Dropped       int        `json:"dropped"`
-	TrailingBytes int        `json:"trailingBytes"`
-	Warnings      []string   `json:"warnings"`
-	DataThrough   *time.Time `json:"dataThrough"`
-}
-
-type IngestResult struct {
-	SessionID string                `json:"sessionId"`
-	Complete  bool                  `json:"complete"`
-	Types     map[string]TypeResult `json:"types"`
-	Warnings  []string              `json:"warnings"`
-}
-
-type HeartRateSample struct {
-	At     time.Time
-	Source string
-	BPM    int
-}
-
-type StepSample struct {
-	At    time.Time
-	Steps int
-}
-
-type TemperatureSample struct {
-	At     time.Time
-	CentiC int
-}
-
 type TemperatureReadRow struct {
 	At      time.Time
 	CentiC  int
 	OnWrist bool
 }
 
-type HRVSample struct {
-	At      time.Time
-	RMSSDMS float64
-}
-
-type StressSample struct {
-	At     time.Time
-	Stress int
-}
-
-type RespSample struct {
-	At    time.Time
-	BRMin float64
-}
-
-type SpO2Sample struct {
-	At     time.Time
-	Source string
-	Mode   string
-	Pct    int
-}
-
-type SleepRow struct {
-	StartedAt       time.Time
-	EndedAt         time.Time
-	DayKey          time.Time
-	IsNap           bool
-	Score           *int
-	TotalMins       int
-	DeepMins        int
-	RemMins         int
-	LightMins       int
-	WakeMins        int
-	Stages          []SleepStagePoint
-	StagesTruncated bool
-}
-
-type ActivityRow struct {
-	StartedAt time.Time
-	EndedAt   time.Time
-	Kind      string
-	SportType int
-	SportName string
-	Calories  *int
-	AvgHR     *int
-	MaxHR     *int
-	MinHR     *int
-	Steps     *int
-	HasDetail bool
-}
-
-type PAIScore struct {
-	DayKey    time.Time
-	SampledAt time.Time
-	Score     int
-}
-
-type InstantInterval struct {
-	From time.Time
-	To   time.Time
-}
-
 type Mutation struct {
 	Days      []time.Time
-	Intervals []InstantInterval
+	Intervals []health.InstantInterval
 	Changed   bool
 }
 
 type DataCoverage struct {
-	HasData      bool                  `json:"hasData"`
-	LastIngestAt *time.Time            `json:"lastIngestAt"`
-	DataThrough  *time.Time            `json:"dataThrough"`
-	Types        map[string]*time.Time `json:"types"`
+	HasData      bool
+	LastIngestAt *time.Time
+	DataThrough  *time.Time
+	Types        map[string]*time.Time
+	// Cursors are confirmed transfer marks, independent of Types.
+	Cursors map[string]time.Time
 }
 
 type mutationBuilder struct {
 	days  map[time.Time]struct{}
-	spans []InstantInterval
+	spans []health.InstantInterval
 }
 
 func newMutation() *mutationBuilder {
@@ -155,14 +70,14 @@ func newMutation() *mutationBuilder {
 }
 
 func (m *mutationBuilder) addDay(d time.Time) {
-	m.days[dayOf(d)] = struct{}{}
+	m.days[health.DayOf(d)] = struct{}{}
 }
 
 func (m *mutationBuilder) addSpan(from, to time.Time) {
 	if !to.After(from) {
 		return
 	}
-	m.spans = append(m.spans, InstantInterval{From: from, To: to})
+	m.spans = append(m.spans, health.InstantInterval{From: from, To: to})
 }
 
 func (m *mutationBuilder) addPoint(at time.Time) {
@@ -181,11 +96,11 @@ func (m *mutationBuilder) result() Mutation {
 	return out
 }
 
-func mergeIntervals(spans []InstantInterval) []InstantInterval {
+func mergeIntervals(spans []health.InstantInterval) []health.InstantInterval {
 	if len(spans) == 0 {
 		return nil
 	}
-	sorted := make([]InstantInterval, len(spans))
+	sorted := make([]health.InstantInterval, len(spans))
 	copy(sorted, spans)
 	sort.Slice(sorted, func(i, j int) bool {
 		if sorted[i].From.Equal(sorted[j].From) {
@@ -193,7 +108,7 @@ func mergeIntervals(spans []InstantInterval) []InstantInterval {
 		}
 		return sorted[i].From.Before(sorted[j].From)
 	})
-	out := make([]InstantInterval, 0, len(sorted))
+	out := make([]health.InstantInterval, 0, len(sorted))
 	out = append(out, sorted[0])
 	for _, s := range sorted[1:] {
 		last := &out[len(out)-1]
@@ -211,49 +126,25 @@ func mergeIntervals(spans []InstantInterval) []InstantInterval {
 func normInstant(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
 
 type sampleKey struct {
-	at     int64
-	source string
+	at      int64
+	source  string
+	flagged bool
 }
 
 func keyOf(at time.Time, source string) sampleKey {
 	return sampleKey{at: at.UTC().UnixNano(), source: source}
 }
 
-// tupleGE compares observation tuples; equal tuples stay writable so an exact
-// retry is idempotent and deterministic.
-func tupleGE(observedAt time.Time, sessionID string, storedAt time.Time, storedSessionID string) bool {
-	if observedAt.After(storedAt) {
-		return true
-	}
-	if observedAt.Before(storedAt) {
-		return false
-	}
-	return sessionID >= storedSessionID
+// keyOfFlag separates a flagged row from the eligible row for the same
+// instant; the two are stored side by side.
+func keyOfFlag(at time.Time, source string, flagged bool) sampleKey {
+	return sampleKey{at: at.UTC().UnixNano(), source: source, flagged: flagged}
 }
 
-func tupleAfter(observedAt time.Time, sessionID string, storedAt time.Time, storedSessionID string) bool {
-	if observedAt.After(storedAt) {
-		return true
+// cmpTuple orders observation tuples by time, then session ID.
+func cmpTuple(aAt time.Time, aSession string, bAt time.Time, bSession string) int {
+	if c := aAt.Compare(bAt); c != 0 {
+		return c
 	}
-	if observedAt.Before(storedAt) {
-		return false
-	}
-	return sessionID > storedSessionID
-}
-
-func dedupeSamples[T any](table string, rows []T, key func(T) sampleKey, value func(T) any) ([]T, error) {
-	seen := make(map[sampleKey]int, len(rows))
-	out := make([]T, 0, len(rows))
-	for _, r := range rows {
-		k := key(r)
-		if i, ok := seen[k]; ok {
-			if value(out[i]) != value(r) {
-				return nil, invalidRow(table, "conflicting duplicate row for one key")
-			}
-			continue
-		}
-		seen[k] = len(out)
-		out = append(out, r)
-	}
-	return out, nil
+	return strings.Compare(aSession, bSession)
 }

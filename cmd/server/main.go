@@ -24,20 +24,17 @@ import (
 var commit, builtAt string
 
 const (
-	healthEndpoint = "http://127.0.0.1:8080/health"
-
 	healthcheckTimeout = 2 * time.Second
 	noncePurgeInterval = 10 * time.Minute
+	noncePurgeTimeout  = 10 * time.Minute
 	shutdownTimeout    = 30 * time.Second
 
 	readHeaderTimeout = 5 * time.Second
-	readTimeout       = 95 * time.Second
-	writeTimeout      = 95 * time.Second
+	readTimeout       = config.MaxRequestTimeout + 5*time.Second
+	writeTimeout      = config.MaxRequestTimeout + 5*time.Second
 	idleTimeout       = 60 * time.Second
 	maxHeaderBytes    = 16 << 10
 )
-
-var probeTarget = healthEndpoint
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stderr))
@@ -138,11 +135,11 @@ func serve(ctx context.Context, cfg config.Config, logger *log.Logger) int {
 func newHandler(st *store.Store, cfg config.Config) http.Handler {
 	return api.NewMux(st, cfg,
 		func(ctx context.Context, meta store.SessionMeta, catalog []byte,
-			blobs map[string][]byte) (store.IngestResult, error) {
+			blobs map[string][]byte) (ingest.Result, error) {
 			return ingest.Run(ctx, st, meta, catalog, blobs)
 		},
-		func(ctx context.Context, profile *store.Profile) error {
-			return ingest.UpdateProfile(ctx, st, profile)
+		func(ctx context.Context, patch store.ProfilePatch) error {
+			return ingest.UpdateProfile(ctx, st, patch)
 		},
 	)
 }
@@ -156,7 +153,7 @@ func purgeNonces(ctx context.Context, st *store.Store, logger *log.Logger) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			purgeCtx, cancel := context.WithTimeout(ctx, noncePurgeInterval)
+			purgeCtx, cancel := context.WithTimeout(ctx, noncePurgeTimeout)
 			removed, err := st.PurgeNonces(purgeCtx, time.Now())
 			cancel()
 			if err != nil {
@@ -175,7 +172,11 @@ func purgeNonces(ctx context.Context, st *store.Store, logger *log.Logger) {
 func healthcheckExit(logger *log.Logger) int {
 	ctx, cancel := context.WithTimeout(context.Background(), healthcheckTimeout)
 	defer cancel()
-	if err := checkHealth(ctx, probeTarget); err != nil {
+	target, err := config.HealthURL()
+	if err == nil {
+		err = checkHealth(ctx, target)
+	}
+	if err != nil {
 		logger.Printf("healthcheck: %v", err)
 		return 1
 	}
@@ -201,7 +202,7 @@ func checkHealth(ctx context.Context, target string) error {
 		return fmt.Errorf("status %d", response.StatusCode)
 	}
 	if text := string(body); text != "ok" && text != "ok\n" {
-		return fmt.Errorf("body is not ok")
+		return errors.New("body is not ok")
 	}
 	return nil
 }

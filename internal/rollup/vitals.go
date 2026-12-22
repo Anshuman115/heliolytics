@@ -1,19 +1,25 @@
 package rollup
 
-import "github.com/Anshuman115/heliolytics/internal/store"
+import "github.com/Anshuman115/heliolytics/internal/health"
 
 const (
-	hrvSamplesPerNight  = 60
-	respSamplesPerNight = 60
+	// nightSamplesMinimum is the fewest HRV, respiration or temperature
+	// samples a night needs to report a mean.
+	nightSamplesMinimum = 60
 	spo2SamplesMinimum  = 3
+	// nightCoverageRatio is the share of the sleep window the samples must
+	// cover. An HRV sample covers hrvSampleSeconds.
+	nightCoverageRatio = 0.5
+	hrvSampleSeconds   = 64
+	secondsPerMinute   = 60
 )
 
-func meanNightHRV(rows []store.HRVSample, w []span) *float64 {
+func meanNightHRV(rows []health.HRVSample, w []span) *float64 {
 	total := totalMinutes(w)
-	if total == 0 || len(rows) < hrvSamplesPerNight {
+	if total == 0 || len(rows) < nightSamplesMinimum {
 		return nil
 	}
-	if float64(len(rows))*64 < 0.5*float64(total)*60 {
+	if float64(len(rows))*hrvSampleSeconds < nightCoverageRatio*float64(total)*secondsPerMinute {
 		return nil
 	}
 	var sum float64
@@ -23,8 +29,8 @@ func meanNightHRV(rows []store.HRVSample, w []span) *float64 {
 	return new(sum / float64(len(rows)))
 }
 
-func meanNightResp(rows []store.RespSample) *float64 {
-	if len(rows) < respSamplesPerNight {
+func meanNightResp(rows []health.RespSample) *float64 {
+	if len(rows) < nightSamplesMinimum {
 		return nil
 	}
 	var sum float64
@@ -34,7 +40,7 @@ func meanNightResp(rows []store.RespSample) *float64 {
 	return new(sum / float64(len(rows)))
 }
 
-func spo2Summary(rows []store.SpO2Sample) (*float64, *int, int) {
+func spo2Summary(rows []health.SpO2Sample) (*float64, *int, int) {
 	n := len(rows)
 	if n == 0 {
 		return nil, nil, 0

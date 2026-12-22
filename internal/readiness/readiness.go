@@ -4,8 +4,9 @@ package readiness
 import (
 	"encoding/json"
 	"math"
-	"sort"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 const (
@@ -17,6 +18,15 @@ const (
 	NameRespRate   = "resp_rate"
 	NameLoad       = "load"
 )
+
+// CenterInValueUnits converts a component's baseline center to the units of
+// its value. HRV is baselined on ln(ms) while its value stays in ms.
+func CenterInValueUnits(name string, center float64) float64 {
+	if name == NameHRV {
+		return math.Exp(center)
+	}
+	return center
+}
 
 const (
 	StatusScored      = "scored"
@@ -138,93 +148,76 @@ func DefaultParams() Params {
 	}
 }
 
-func Compute(day time.Time, nights map[time.Time]Night, p Params) Result {
-	c := &calc{
-		p:      p,
-		day:    dateOnly(day),
-		nights: make(map[int]Night, len(nights)),
-	}
-	for k, v := range nights {
-		c.nights[dateKey(k)] = v
-	}
+const componentCount = 7
+
+type part struct {
+	comp    Component
+	weight  float64
+	missing bool
+	stale   bool
+}
+
+// Compute scores one day. nights is keyed by DateKey and holds the target day
+// and the days before it.
+func Compute(day time.Time, nights map[int]Night, p Params) Result {
+	c := &calc{p: p, day: dateOnly(day), nights: nights}
 	target, _ := c.at(0)
 
-	res := Result{
-		Components: make([]Component, 0, 7),
-		Flags:      []string{},
+	parts := make([]part, 0, componentCount)
+	add := func(weight float64, comp Component, missing, stale bool) {
+		parts = append(parts, part{comp: comp, weight: weight, missing: missing, stale: stale})
 	}
-	var missing, stale []string
-	scored := make([]bool, 7)
 
-	hrvComp, hrvMissing, hrvStale := c.hrvComponent(target)
-	res.Components = append(res.Components, hrvComp)
-	missing = appendMissing(missing, NameHRV, hrvMissing)
-	stale = appendBaseline(stale, NameHRV, hrvStale)
-	scored[0] = hrvComp.Sub != nil
-	res.BaselineNights = c.hrvN
+	comp, missing, stale := c.hrvComponent(target)
+	add(p.WeightHRV, comp, missing, stale)
+	hrvMissing, hrvStale := missing, stale
 
-	balComp, balMissing, balStale := c.balanceComponent(target)
-	res.Components = append(res.Components, balComp)
-	missing = appendMissing(missing, NameHRVBalance, balMissing)
-	stale = appendBaseline(stale, NameHRVBalance, balStale)
-	scored[1] = balComp.Sub != nil
+	comp, missing, stale = c.balanceComponent(target)
+	add(p.WeightHRVBalance, comp, missing, stale)
 
-	comp, miss, st := c.baselineComponent(NameSleepingHR, target.SleepingHR,
+	comp, missing, stale = c.baselineComponent(NameSleepingHR, target.SleepingHR,
 		func(n Night) *float64 { return finitePtr(n.SleepingHR) },
 		p.PriorSleepHR, p.FloorSleepHR, -1)
-	res.Components = append(res.Components, comp)
-	missing = appendMissing(missing, NameSleepingHR, miss)
-	stale = appendBaseline(stale, NameSleepingHR, st)
-	scored[2] = comp.Sub != nil
+	add(p.WeightSleepingHR, comp, missing, stale)
 
-	comp, miss = c.sleepComponent(target)
-	res.Components = append(res.Components, comp)
-	missing = appendMissing(missing, NameSleep, miss)
-	scored[3] = comp.Sub != nil
+	comp, missing = c.sleepComponent(target)
+	add(p.WeightSleep, comp, missing, false)
 
-	tempComp, tempMissing, tempStale, tempZ := c.temperatureComponent(target)
-	res.Components = append(res.Components, tempComp)
-	missing = appendMissing(missing, NameSkinTemp, tempMissing)
-	stale = appendBaseline(stale, NameSkinTemp, tempStale)
-	scored[4] = tempComp.Sub != nil
-	res.TempDeviationC = tempComp.Dev
+	comp, missing, stale, tempZ := c.temperatureComponent(target)
+	add(p.WeightSkinTemp, comp, missing, stale)
+	tempDev := comp.Dev
 
-	comp, miss, st = c.baselineComponent(NameRespRate, target.RespRate,
+	comp, missing, stale = c.baselineComponent(NameRespRate, target.RespRate,
 		func(n Night) *float64 { return finitePtr(n.RespRate) },
 		p.PriorRespRate, p.FloorRespRate, -1)
-	res.Components = append(res.Components, comp)
-	missing = appendMissing(missing, NameRespRate, miss)
-	stale = appendBaseline(stale, NameRespRate, st)
-	scored[5] = comp.Sub != nil
+	add(p.WeightRespRate, comp, missing, stale)
 
-	loadComp, loadMissing, loadStale, spike := c.loadComponent(target)
-	res.Components = append(res.Components, loadComp)
-	missing = appendMissing(missing, NameLoad, loadMissing)
-	stale = appendBaseline(stale, NameLoad, loadStale)
-	scored[6] = loadComp.Sub != nil
+	comp, missing, stale, spike := c.loadComponent(target)
+	add(p.WeightLoad, comp, missing, stale)
 
-	weights := [7]float64{
-		p.WeightHRV, p.WeightHRVBalance, p.WeightSleepingHR, p.WeightSleep,
-		p.WeightSkinTemp, p.WeightRespRate, p.WeightLoad,
-	}
-	var raw, baseWeight float64
-	for i := range res.Components {
-		if !scored[i] {
-			continue
+	var baseWeight float64
+	for _, pt := range parts {
+		if pt.comp.Sub != nil {
+			baseWeight += pt.weight
 		}
-		baseWeight += weights[i]
 	}
-	if baseWeight > 0 {
-		for i := range res.Components {
-			if !scored[i] {
-				continue
-			}
-			weight := weights[i] / baseWeight
-			points := weight * *res.Components[i].Sub
-			res.Components[i].Weight = new(weight)
-			res.Components[i].Points = new(points)
+	var raw float64
+	res := Result{
+		BaselineNights: c.hrvN,
+		Components:     make([]Component, len(parts)),
+		Flags:          []string{},
+		TempDeviationC: tempDev,
+	}
+	for i := range parts {
+		pt := &parts[i]
+		if baseWeight > 0 && pt.comp.Sub != nil {
+			weight := pt.weight / baseWeight
+			points := weight * *pt.comp.Sub
+			pt.comp.Weight = new(weight)
+			pt.comp.Points = new(points)
 			raw += points
 		}
+		res.Components[i] = pt.comp
 	}
 
 	switch {
@@ -242,8 +235,16 @@ func Compute(day time.Time, nights map[time.Time]Night, p Params) Result {
 		res.Raw = new(raw)
 	}
 
-	res.Flags = append(res.Flags, missing...)
-	res.Flags = append(res.Flags, stale...)
+	for _, pt := range parts {
+		if pt.missing {
+			res.Flags = append(res.Flags, "missing:"+pt.comp.Name)
+		}
+	}
+	for _, pt := range parts {
+		if pt.stale {
+			res.Flags = append(res.Flags, "baseline_stale:"+pt.comp.Name)
+		}
+	}
 	if tempZ != nil {
 		switch {
 		case *tempZ >= p.TempFlagZ:
@@ -273,7 +274,7 @@ type calc struct {
 }
 
 func (c *calc) at(offset int) (Night, bool) {
-	n, ok := c.nights[dateKey(c.day.AddDate(0, 0, offset))]
+	n, ok := c.nights[DateKey(c.day.AddDate(0, 0, offset))]
 	return n, ok
 }
 
@@ -302,12 +303,12 @@ func (c *calc) baseline(get func(Night) *float64, transform func(float64) float6
 	if len(all) < c.p.MinBaseline || len(recent) < c.p.MinRecent {
 		return 0, 0, 0, n, false
 	}
-	center = median(all)
+	center = health.Median(all)
 	deviations := make([]float64, len(all))
 	for i, v := range all {
 		deviations[i] = math.Abs(v - center)
 	}
-	personal = 1.4826 * median(deviations)
+	personal = 1.4826 * health.Median(deviations)
 	variance := (float64(len(all))*personal*personal + c.p.ShrinkNights*prior*prior) /
 		(float64(len(all)) + c.p.ShrinkNights)
 	sd = math.Sqrt(variance)
@@ -319,8 +320,8 @@ func (c *calc) baseline(get func(Night) *float64, transform func(float64) float6
 
 func (c *calc) hrvComponent(target Night) (Component, bool, bool) {
 	comp := Component{Name: NameHRV}
-	v := finitePtr(target.HRV)
-	if v == nil || *v <= 0 {
+	v := hrvValue(target)
+	if v == nil {
 		return comp, true, false
 	}
 	x := math.Log(*v)
@@ -334,18 +335,14 @@ func (c *calc) hrvComponent(target Night) (Component, bool, bool) {
 	}
 	c.hrvCenter, c.hrvSD, c.hrvOK = center, sd, true
 	z := (x - center) / sd
-	comp.Center = new(center)
-	comp.SD = new(sd)
-	comp.SDPersonal = new(personal)
-	comp.N = new(n)
-	comp.Z = new(z)
+	comp.setBaseline(center, sd, personal, n, z)
 	comp.Sub = new(clamp(50+25*z, 0, 100))
 	return comp, false, false
 }
 
 func (c *calc) balanceComponent(target Night) (Component, bool, bool) {
 	comp := Component{Name: NameHRVBalance}
-	if finitePtr(target.HRV) == nil || *target.HRV <= 0 {
+	if hrvValue(target) == nil {
 		return comp, true, false
 	}
 	if !c.hrvOK {
@@ -383,11 +380,7 @@ func (c *calc) baselineComponent(name string, value *float64,
 		return comp, false, true
 	}
 	z := (*v - center) / sd
-	comp.Center = new(center)
-	comp.SD = new(sd)
-	comp.SDPersonal = new(personal)
-	comp.N = new(n)
-	comp.Z = new(z)
+	comp.setBaseline(center, sd, personal, n, z)
 	comp.Sub = new(clamp(50+25*direction*z, 0, 100))
 	return comp, false, false
 }
@@ -422,11 +415,7 @@ func (c *calc) temperatureComponent(target Night) (Component, bool, bool, *float
 	dev := *v - center
 	z := dev / sd
 	penalty := math.Max(0, math.Abs(z)-1)
-	comp.Center = new(center)
-	comp.SD = new(sd)
-	comp.SDPersonal = new(personal)
-	comp.N = new(n)
-	comp.Z = new(z)
+	comp.setBaseline(center, sd, personal, n, z)
 	comp.Dev = new(dev)
 	comp.Sub = new(clamp(50-25*penalty, 0, 50))
 	return comp, false, false, comp.Z
@@ -466,6 +455,14 @@ func (c *calc) loadComponent(target Night) (Component, bool, bool, bool) {
 	return comp, false, false, spike
 }
 
+func (c *Component) setBaseline(center, sd, personal float64, n int, z float64) {
+	c.Center = new(center)
+	c.SD = new(sd)
+	c.SDPersonal = new(personal)
+	c.N = new(n)
+	c.Z = new(z)
+}
+
 func hrvValue(n Night) *float64 {
 	v := finitePtr(n.HRV)
 	if v == nil || *v <= 0 {
@@ -476,32 +473,18 @@ func hrvValue(n Night) *float64 {
 
 func trimpValue(n Night) *float64 { return finitePtr(n.TRIMP) }
 
-func appendMissing(flags []string, name string, present bool) []string {
-	if !present {
-		return flags
-	}
-	return append(flags, "missing:"+name)
-}
-
-func appendBaseline(flags []string, name string, present bool) []string {
-	if !present {
-		return flags
-	}
-	return append(flags, "baseline_stale:"+name)
-}
-
 func dateOnly(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
 }
 
-func dateKey(t time.Time) int { return t.Year()*10000 + int(t.Month())*100 + t.Day() }
+// DateKey is the yyyymmdd calendar key of t in its own zone.
+func DateKey(t time.Time) int { return t.Year()*10000 + int(t.Month())*100 + t.Day() }
 
 func finitePtr(v *float64) *float64 {
 	if v == nil || math.IsNaN(*v) || math.IsInf(*v, 0) {
 		return nil
 	}
-	value := *v
-	return &value
+	return v
 }
 
 func identity(v float64) float64 { return v }
@@ -525,17 +508,4 @@ func mean(xs []float64) float64 {
 		sum += v
 	}
 	return sum / float64(len(xs))
-}
-
-func median(xs []float64) float64 {
-	if len(xs) == 0 {
-		return 0
-	}
-	sorted := append([]float64(nil), xs...)
-	sort.Float64s(sorted)
-	n := len(sorted)
-	if n%2 == 1 {
-		return sorted[n/2]
-	}
-	return (sorted[n/2-1] + sorted[n/2]) / 2
 }

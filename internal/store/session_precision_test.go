@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func TestWriteSessionNanosecondEnvelopeRetry(t *testing.T) {
@@ -58,12 +58,12 @@ func TestNanosecondObservationOrderMatchesSessionOrder(t *testing.T) {
 	} {
 		meta := SessionMeta{ID: candidate.id, DeviceMAC: "02:00:00:00:00:01", StartedAt: started, EndedAt: base.Add(candidate.nanos * time.Nanosecond)}
 		row.HasDetail = candidate.detail
-		mustTx(t, st, func(tx pgx.Tx) error {
-			existing, err := st.WriteSession(ctx, tx, meta, []byte(`{}`), nil)
+		mustTx(t, st, func(tx *Tx) error {
+			existing, err := tx.writeSession(ctx, meta, []byte(`{}`), nil)
 			if err != nil {
 				return err
 			}
-			_, err = st.WriteWorkouts(ctx, tx, []ActivityRow{row}, meta.ID, meta.EndedAt, existing)
+			_, err = tx.writeWorkouts(ctx, []health.ActivityRow{row}, meta.ID, meta.EndedAt, existing)
 			return err
 		})
 	}

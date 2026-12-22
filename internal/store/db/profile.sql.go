@@ -12,18 +12,30 @@ import (
 )
 
 const selectProfile = `-- name: SelectProfile :one
-SELECT singleton, name, birth_date, sex, height_cm, weight_kg
+SELECT singleton, name, birth_date, sex, height_cm, weight_kg,
+       units, time_format, week_start, activity_level,
+       on_beta_blockers, pregnant, sleep_need_min, max_hr, zone_starts_pct, revision
 FROM profile
 WHERE singleton
 `
 
 type SelectProfileRow struct {
-	Singleton bool           `json:"singleton"`
-	Name      pgtype.Text    `json:"name"`
-	BirthDate pgtype.Date    `json:"birth_date"`
-	Sex       pgtype.Text    `json:"sex"`
-	HeightCm  pgtype.Numeric `json:"height_cm"`
-	WeightKg  pgtype.Numeric `json:"weight_kg"`
+	Singleton      bool           `json:"singleton"`
+	Name           pgtype.Text    `json:"name"`
+	BirthDate      pgtype.Date    `json:"birth_date"`
+	Sex            pgtype.Text    `json:"sex"`
+	HeightCm       pgtype.Numeric `json:"height_cm"`
+	WeightKg       pgtype.Numeric `json:"weight_kg"`
+	Units          pgtype.Text    `json:"units"`
+	TimeFormat     pgtype.Text    `json:"time_format"`
+	WeekStart      pgtype.Text    `json:"week_start"`
+	ActivityLevel  pgtype.Text    `json:"activity_level"`
+	OnBetaBlockers pgtype.Bool    `json:"on_beta_blockers"`
+	Pregnant       pgtype.Bool    `json:"pregnant"`
+	SleepNeedMin   pgtype.Int2    `json:"sleep_need_min"`
+	MaxHr          pgtype.Int2    `json:"max_hr"`
+	ZoneStartsPct  []int16        `json:"zone_starts_pct"`
+	Revision       int64          `json:"revision"`
 }
 
 func (q *Queries) SelectProfile(ctx context.Context) (SelectProfileRow, error) {
@@ -36,29 +48,76 @@ func (q *Queries) SelectProfile(ctx context.Context) (SelectProfileRow, error) {
 		&i.Sex,
 		&i.HeightCm,
 		&i.WeightKg,
+		&i.Units,
+		&i.TimeFormat,
+		&i.WeekStart,
+		&i.ActivityLevel,
+		&i.OnBetaBlockers,
+		&i.Pregnant,
+		&i.SleepNeedMin,
+		&i.MaxHr,
+		&i.ZoneStartsPct,
+		&i.Revision,
 	)
 	return i, err
 }
 
+const setProfileRevision = `-- name: SetProfileRevision :exec
+UPDATE profile SET revision = $1 WHERE singleton
+`
+
+func (q *Queries) SetProfileRevision(ctx context.Context, revision int64) error {
+	_, err := q.db.Exec(ctx, setProfileRevision, revision)
+	return err
+}
+
 const upsertProfile = `-- name: UpsertProfile :exec
-INSERT INTO profile (singleton, name, birth_date, sex, height_cm, weight_kg, updated_at)
-VALUES (true, $1, $2, $3,
-        $4, $5, clock_timestamp())
+INSERT INTO profile (
+  singleton, name, birth_date, sex, height_cm, weight_kg,
+  units, time_format, week_start, activity_level,
+  on_beta_blockers, pregnant, sleep_need_min, max_hr, zone_starts_pct, revision, updated_at
+)
+VALUES (
+  true, $1, $2, $3,
+  $4, $5,
+  $6, $7, $8, $9,
+  $10, $11, $12, $13,
+  $14, 1, clock_timestamp()
+)
 ON CONFLICT (singleton) DO UPDATE SET
   name = EXCLUDED.name,
   birth_date = EXCLUDED.birth_date,
   sex = EXCLUDED.sex,
   height_cm = EXCLUDED.height_cm,
   weight_kg = EXCLUDED.weight_kg,
+  units = EXCLUDED.units,
+  time_format = EXCLUDED.time_format,
+  week_start = EXCLUDED.week_start,
+  activity_level = EXCLUDED.activity_level,
+  on_beta_blockers = EXCLUDED.on_beta_blockers,
+  pregnant = EXCLUDED.pregnant,
+  sleep_need_min = EXCLUDED.sleep_need_min,
+  max_hr = EXCLUDED.max_hr,
+  zone_starts_pct = EXCLUDED.zone_starts_pct,
+  revision = profile.revision + 1,
   updated_at = clock_timestamp()
 `
 
 type UpsertProfileParams struct {
-	Name      pgtype.Text    `json:"name"`
-	BirthDate pgtype.Date    `json:"birth_date"`
-	Sex       pgtype.Text    `json:"sex"`
-	HeightCm  pgtype.Numeric `json:"height_cm"`
-	WeightKg  pgtype.Numeric `json:"weight_kg"`
+	Name           pgtype.Text    `json:"name"`
+	BirthDate      pgtype.Date    `json:"birth_date"`
+	Sex            pgtype.Text    `json:"sex"`
+	HeightCm       pgtype.Numeric `json:"height_cm"`
+	WeightKg       pgtype.Numeric `json:"weight_kg"`
+	Units          pgtype.Text    `json:"units"`
+	TimeFormat     pgtype.Text    `json:"time_format"`
+	WeekStart      pgtype.Text    `json:"week_start"`
+	ActivityLevel  pgtype.Text    `json:"activity_level"`
+	OnBetaBlockers pgtype.Bool    `json:"on_beta_blockers"`
+	Pregnant       pgtype.Bool    `json:"pregnant"`
+	SleepNeedMin   pgtype.Int2    `json:"sleep_need_min"`
+	MaxHr          pgtype.Int2    `json:"max_hr"`
+	ZoneStartsPct  []int16        `json:"zone_starts_pct"`
 }
 
 func (q *Queries) UpsertProfile(ctx context.Context, arg UpsertProfileParams) error {
@@ -68,6 +127,15 @@ func (q *Queries) UpsertProfile(ctx context.Context, arg UpsertProfileParams) er
 		arg.Sex,
 		arg.HeightCm,
 		arg.WeightKg,
+		arg.Units,
+		arg.TimeFormat,
+		arg.WeekStart,
+		arg.ActivityLevel,
+		arg.OnBetaBlockers,
+		arg.Pregnant,
+		arg.SleepNeedMin,
+		arg.MaxHr,
+		arg.ZoneStartsPct,
 	)
 	return err
 }

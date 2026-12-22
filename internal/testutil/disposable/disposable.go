@@ -30,8 +30,9 @@ const (
 	dataDestination    = "/var/lib/postgresql/data"
 	postgresPort       = "5432/tcp"
 	systemIDQuery      = "SELECT system_identifier FROM pg_control_system()"
-	productionDatabase = "heliolytics"
-	productionVolume   = "deploy_pgdata"
+	ProductionDatabase = "heliolytics"
+	ProductionProject  = "deploy"
+	ProductionVolume   = "deploy_pgdata"
 )
 
 var (
@@ -106,7 +107,7 @@ func parseDSN(dsn string) (dsnInfo, error) {
 	if cfg.Database == "" {
 		return dsnInfo{}, errors.New("database URL must include a database name")
 	}
-	if cfg.Database == productionDatabase {
+	if cfg.Database == ProductionDatabase {
 		return dsnInfo{}, fmt.Errorf("database %q is the production database", cfg.Database)
 	}
 
@@ -170,7 +171,7 @@ func validateContainer(containerID, wantImage string, target dsnInfo, info conta
 	if project == "" {
 		return Database{}, fmt.Errorf("container is missing the %s label", projectLabel)
 	}
-	if project == "deploy" {
+	if project == ProductionProject {
 		return Database{}, fmt.Errorf("%s label %q is the deployment project", projectLabel, project)
 	}
 
@@ -220,7 +221,7 @@ func dataVolume(mounts []mountInfo) (string, error) {
 	if found.Name == "" {
 		return "", fmt.Errorf("volume mounted at %s has no name", dataDestination)
 	}
-	if found.Name == productionVolume {
+	if found.Name == ProductionVolume {
 		return "", fmt.Errorf("volume %q is the deployment data volume", found.Name)
 	}
 	return found.Name, nil

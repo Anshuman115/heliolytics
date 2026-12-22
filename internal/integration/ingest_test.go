@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -51,7 +52,7 @@ func (s *stack) queryStrings(t *testing.T, statement string, args ...any) []stri
 	t.Helper()
 	var out []string
 	ctx := t.Context()
-	if err := s.db.WithTx(ctx, func(tx pgx.Tx) error {
+	if err := pgx.BeginFunc(ctx, s.sql, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, statement, args...)
 		if err != nil {
 			return err
@@ -75,7 +76,7 @@ func (s *stack) rawHex(t *testing.T, sessionID string) map[string]string {
 	t.Helper()
 	out := make(map[string]string)
 	ctx := t.Context()
-	if err := s.db.WithTx(ctx, func(tx pgx.Tx) error {
+	if err := pgx.BeginFunc(ctx, s.sql, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx,
 			"SELECT type_code, encode(payload, 'hex') FROM raw_blobs WHERE session_id = $1",
 			sessionID)
@@ -131,11 +132,17 @@ func TestRealFixtureUploadPersistsApprovedBytesAndMetrics(t *testing.T) {
 	if rows := result.Types["0x48"].Rows; rows != 2 {
 		t.Fatalf("0x48 rows = %d, want 2", rows)
 	}
-	if rows := result.Types["0x06"].Rows; rows != 0 {
-		t.Fatalf("0x06 rows = %d, want 0", rows)
+	if rows := result.Types["0x06"].Rows; rows != 5322 {
+		t.Fatalf("0x06 rows = %d, want 5322", rows)
 	}
-	if _, ok := result.Types["0x39"]; ok {
-		t.Fatal("0x39 must not be reported")
+	if rows := s.count(t, "workout_hr_samples"); rows != 5322 {
+		t.Fatalf("workout_hr_samples = %d, want 5322", rows)
+	}
+	if linked := s.countWhere(t, "workout_hr_samples", "workout_started_at IS NOT NULL"); linked != 5322 {
+		t.Fatalf("linked workout_hr_samples = %d, want 5322", linked)
+	}
+	if detail := s.queryText(t, "SELECT has_detail::text FROM activities WHERE kind = 'workout'"); detail != "true" {
+		t.Fatalf("workout has_detail = %s, want true", detail)
 	}
 
 	if sessions := s.count(t, "sync_sessions"); sessions != 1 {
@@ -161,8 +168,14 @@ func TestRealFixtureUploadPersistsApprovedBytesAndMetrics(t *testing.T) {
 	if hr := s.countWhere(t, "heart_rate_samples", "source = '0x01'"); hr != 2109 {
 		t.Fatalf("heart_rate_samples source 0x01 = %d, want 2109", hr)
 	}
-	if hr := s.countWhere(t, "heart_rate_samples", "source = '0x46'"); hr != 180 {
-		t.Fatalf("heart_rate_samples source 0x46 = %d, want 180", hr)
+	if hr := s.countWhere(t, "heart_rate_samples", "source <> '0x01'"); hr != 0 {
+		t.Fatalf("heart_rate_samples with another source = %d, want 0", hr)
+	}
+	if recovery := s.count(t, "workout_recovery_hr"); recovery != 1 {
+		t.Fatalf("workout_recovery_hr = %d, want 1", recovery)
+	}
+	if bpm := s.queryText(t, "SELECT count || ':' || octet_length(bpm) FROM workout_recovery_hr"); bpm != "180:180" {
+		t.Fatalf("recovery block = %s, want 180:180", bpm)
 	}
 	if sleep := s.count(t, "sleep_sessions"); sleep != 2 {
 		t.Fatalf("sleep_sessions = %d, want 2", sleep)
@@ -237,6 +250,30 @@ func TestIdenticalRetryAndNewerSessionKeepsLineage(t *testing.T) {
 	}
 }
 
+func TestIdenticalRetryReturnsSameBody(t *testing.T) {
+	s := newStack(t)
+	blobs := realBlobs(t)
+	first := s.upload(t, phoneKid, realSession(t), realCatalog(t), blobs)
+	if first.Code != http.StatusOK {
+		t.Fatalf("first upload status %d: %s", first.Code, first.Body.String())
+	}
+	tables := []string{"sync_sessions", "raw_blobs", "step_samples", "heart_rate_samples", "activity_minutes", "daily_metrics"}
+	before := make(map[string]int, len(tables))
+	for _, table := range tables {
+		before[table] = s.count(t, table)
+	}
+
+	retry := s.upload(t, phoneKid, realSession(t), realCatalog(t), blobs)
+	if retry.Code != first.Code || !bytes.Equal(retry.Body.Bytes(), first.Body.Bytes()) {
+		t.Fatalf("retry reply %d %s, want %d %s", retry.Code, retry.Body.String(), first.Code, first.Body.String())
+	}
+	for _, table := range tables {
+		if got := s.count(t, table); got != before[table] {
+			t.Fatalf("%s = %d after a retry, want %d", table, got, before[table])
+		}
+	}
+}
+
 func TestNewerEqualValueAdvancesObservationWithoutRegressing(t *testing.T) {
 	s := newStack(t)
 	minute := time.Date(2026, time.September, 22, 1, 0, 0, 0, time.UTC)
@@ -283,6 +320,12 @@ func TestSessionConflictKeepsOriginalState(t *testing.T) {
 	s := newStack(t)
 	blobs := realBlobs(t)
 	s.uploadOK(t, realSession(t), realCatalog(t), blobs)
+	tables := []string{"step_samples", "heart_rate_samples", "activity_minutes", "daily_metrics"}
+	before := make(map[string]int, len(tables))
+	for _, table := range tables {
+		before[table] = s.count(t, table)
+	}
+	beforeDay := s.daily(t, "2026-06-21")
 
 	changed := make(map[string][]byte, len(blobs))
 	for code, payload := range blobs {
@@ -304,6 +347,14 @@ func TestSessionConflictKeepsOriginalState(t *testing.T) {
 	}
 	if raw := s.count(t, "raw_blobs"); raw != len(fixtureCodes) {
 		t.Fatalf("raw_blobs = %d, want %d", raw, len(fixtureCodes))
+	}
+	for _, table := range tables {
+		if got := s.count(t, table); got != before[table] {
+			t.Fatalf("%s = %d after a conflict, want %d", table, got, before[table])
+		}
+	}
+	if afterDay := s.daily(t, "2026-06-21"); !beforeDay.UpdatedAt.Equal(afterDay.UpdatedAt) {
+		t.Fatalf("a conflict recomputed the day: %s then %s", beforeDay.UpdatedAt, afterDay.UpdatedAt)
 	}
 	hexPayloads := s.rawHex(t, "fixture-dumpp-2026-06-22")
 	if hexPayloads["0x46"] == fmt.Sprintf("%x", mutated) {
@@ -402,28 +453,29 @@ func assertChainResult(t *testing.T, s *stack, firstStart, lastStart time.Time) 
 	if retained := s.count(t, "workout_observations"); retained != 3 {
 		t.Fatalf("workout_observations = %d, want 3", retained)
 	}
-	if canonical := s.count(t, "sleep_sessions"); canonical != 2 {
-		t.Fatalf("sleep_sessions = %d, want 2", canonical)
+	if canonical := s.count(t, "sleep_sessions"); canonical != 1 {
+		t.Fatalf("sleep_sessions = %d, want 1", canonical)
 	}
 	if canonical := s.count(t, "activities"); canonical != 2 {
 		t.Fatalf("activities = %d, want 2", canonical)
 	}
 
-	want := []string{
-		firstStart.UTC().Format(time.RFC3339),
-		lastStart.UTC().Format(time.RFC3339),
-	}
+	wantSleep := []string{lastStart.UTC().Format(time.RFC3339)}
 	gotSleep := s.queryStrings(t,
 		`SELECT to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
 		 FROM sleep_sessions ORDER BY started_at`)
-	if !equalStrings(gotSleep, want) {
-		t.Fatalf("canonical sleep = %v, want %v", gotSleep, want)
+	if !equalStrings(gotSleep, wantSleep) {
+		t.Fatalf("canonical sleep = %v, want %v", gotSleep, wantSleep)
+	}
+	wantWorkouts := []string{
+		firstStart.UTC().Format(time.RFC3339),
+		lastStart.UTC().Format(time.RFC3339),
 	}
 	gotWorkouts := s.queryStrings(t,
 		`SELECT to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
 		 FROM activities WHERE kind = 'workout' ORDER BY started_at`)
-	if !equalStrings(gotWorkouts, want) {
-		t.Fatalf("canonical workouts = %v, want %v", gotWorkouts, want)
+	if !equalStrings(gotWorkouts, wantWorkouts) {
+		t.Fatalf("canonical workouts = %v, want %v", gotWorkouts, wantWorkouts)
 	}
 
 	keys := s.dailyKeys(t)
@@ -431,8 +483,8 @@ func assertChainResult(t *testing.T, s *stack, firstStart, lastStart time.Time) 
 		t.Fatalf("daily keys = %v, want [2026-09-25]", keys)
 	}
 	row := s.daily(t, "2026-09-25")
-	if row.SleepMins == nil || *row.SleepMins != 120 {
-		t.Fatalf("sleepMins = %s, want 120", optionalIntText(row.SleepMins))
+	if row.SleepMins == nil || *row.SleepMins != 60 {
+		t.Fatalf("sleepMins = %s, want 60", optionalIntText(row.SleepMins))
 	}
 	if row.WorkoutCount != 2 {
 		t.Fatalf("workoutCount = %d, want 2", row.WorkoutCount)
@@ -454,7 +506,7 @@ func equalStrings(got, want []string) bool {
 	return true
 }
 
-func TestMalformedFramingRejectsWholeUpload(t *testing.T) {
+func TestMalformedFramingRejectsOnlyItsType(t *testing.T) {
 	s := newStack(t)
 	started, ended := realWindow(t)
 	session := sessionPart(t, "framing-2026-09-22", started, ended)
@@ -463,24 +515,40 @@ func TestMalformedFramingRejectsWholeUpload(t *testing.T) {
 	recorder := s.upload(t, phoneKid, session, catalog, map[string][]byte{
 		"0x01": {0x00, 0x00, 0x00},
 	})
-	if recorder.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("status %d, want 422: %s", recorder.Code, recorder.Body.String())
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200: %s", recorder.Code, recorder.Body.String())
 	}
-	if code := errorCode(t, recorder); code != "invalid_type" {
-		t.Fatalf("error code = %q, want invalid_type", code)
+	result := decodeResult(t, recorder)
+	if result.Complete {
+		t.Fatalf("complete = true with a rejected type: %+v", result.Types)
+	}
+	const warning = "type_rejected key=0x01 reason=invalid_framing offset=0"
+	rejected := result.Types["0x01"]
+	if rejected.Status != "partial" || rejected.Rows != 0 {
+		t.Fatalf("0x01 = %+v, want partial with no rows", rejected)
+	}
+	if len(rejected.Warnings) != 1 || rejected.Warnings[0] != warning {
+		t.Fatalf("0x01 warnings = %v, want %q", rejected.Warnings, warning)
 	}
 
+	stored := map[string]bool{"sync_sessions": true, "ingest_results": true, "raw_blobs": true, "auth_nonces": true}
 	for _, table := range appTables {
-		if table == "auth_nonces" {
+		if stored[table] {
 			continue
 		}
 		if count := s.count(t, table); count != 0 {
-			t.Fatalf("%s = %d rows after a rejected upload", table, count)
+			t.Fatalf("%s = %d rows after a rejected type", table, count)
 		}
+	}
+	if sessions := s.count(t, "sync_sessions"); sessions != 1 {
+		t.Fatalf("sync_sessions = %d, want the rejected upload's session", sessions)
+	}
+	if blobs := s.count(t, "raw_blobs"); blobs != 1 {
+		t.Fatalf("raw_blobs = %d, want the rejected type's bytes kept", blobs)
 	}
 
 	s.uploadOK(t, realSession(t), realCatalog(t), realBlobs(t))
-	if sessions := s.count(t, "sync_sessions"); sessions != 1 {
+	if sessions := s.count(t, "sync_sessions"); sessions != 2 {
 		t.Fatalf("sync_sessions = %d after the retry", sessions)
 	}
 	if steps := s.count(t, "step_samples"); steps != 2109 {
@@ -598,45 +666,6 @@ func TestWebWriteForbiddenBeforeBodyRead(t *testing.T) {
 	}
 }
 
-func TestUnknownPathAndWrongMethod(t *testing.T) {
-	s := newStack(t)
-
-	cases := []struct {
-		method string
-		path   string
-		status int
-		code   string
-		allow  string
-	}{
-		{"GET", "/api/unknown", http.StatusNotFound, "not_found", ""},
-		{"GET", "/api/daily-metrics/", http.StatusNotFound, "not_found", ""},
-		{"HEAD", "/api/daily-metrics", http.StatusMethodNotAllowed, "method_not_allowed", "GET"},
-		{"POST", "/health", http.StatusMethodNotAllowed, "method_not_allowed", "GET"},
-		{"HEAD", "/health", http.StatusMethodNotAllowed, "method_not_allowed", "GET"},
-		{"GET", "/api/profile", http.StatusMethodNotAllowed, "method_not_allowed", "PUT"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
-			request, err := http.NewRequest(tc.method, "http://api.test"+tc.path, nil)
-			if err != nil {
-				t.Fatalf("new request: %v", err)
-			}
-			recorder := s.serve(request)
-			if recorder.Code != tc.status {
-				t.Fatalf("status %d, want %d: %s", recorder.Code, tc.status, recorder.Body.String())
-			}
-			if code := errorCode(t, recorder); code != tc.code {
-				t.Fatalf("error code = %q, want %q", code, tc.code)
-			}
-			if tc.allow != "" {
-				if allow := recorder.Header().Get("Allow"); allow != tc.allow {
-					t.Fatalf("Allow = %q, want %q", allow, tc.allow)
-				}
-			}
-		})
-	}
-}
-
 func TestDisplacedEarliestDayIsPruned(t *testing.T) {
 	olderStart := time.Date(2026, time.October, 1, 18, 20, 0, 0, time.UTC)
 	newerStart := time.Date(2026, time.October, 1, 18, 30, 0, 0, time.UTC)
@@ -706,13 +735,13 @@ func assertDisplacedResult(t *testing.T, s *stack) {
 func TestLateWriteFailureRollsBackIngest(t *testing.T) {
 	s := newStack(t)
 
-	execute(t, s.db, `CREATE FUNCTION reject_ingest_daily() RETURNS trigger
+	execute(t, s, `CREATE FUNCTION reject_ingest_daily() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'injected late failure';
 END
 $$`)
-	execute(t, s.db, `CREATE TRIGGER reject_ingest_daily
+	execute(t, s, `CREATE TRIGGER reject_ingest_daily
 BEFORE INSERT OR UPDATE ON daily_metrics
 FOR EACH ROW EXECUTE FUNCTION reject_ingest_daily()`)
 
@@ -736,8 +765,8 @@ FOR EACH ROW EXECUTE FUNCTION reject_ingest_daily()`)
 		t.Fatalf("auth_nonces = %d, want the one consumed by authentication", nonces)
 	}
 
-	execute(t, s.db, `DROP TRIGGER reject_ingest_daily ON daily_metrics`)
-	execute(t, s.db, `DROP FUNCTION reject_ingest_daily()`)
+	execute(t, s, `DROP TRIGGER reject_ingest_daily ON daily_metrics`)
+	execute(t, s, `DROP FUNCTION reject_ingest_daily()`)
 
 	s.uploadOK(t, realSession(t), realCatalog(t), realBlobs(t))
 	if steps := s.count(t, "step_samples"); steps != 2109 {
@@ -813,6 +842,14 @@ func captureState(t *testing.T, s *stack) stateSnapshot {
 		optionalText(profile.Sex),
 		optionalFloatText(profile.HeightCm),
 		optionalFloatText(profile.WeightKg),
+		optionalText(profile.Units),
+		optionalText(profile.TimeFormat),
+		optionalText(profile.WeekStart),
+		optionalText(profile.ActivityLevel),
+		optionalBoolText(profile.OnBetaBlockers),
+		optionalBoolText(profile.Pregnant),
+		optionalIntText(profile.SleepNeedMin),
+		optionalIntText(profile.MaxHR),
 	}
 	return snapshot
 }

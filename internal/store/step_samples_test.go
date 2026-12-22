@@ -6,15 +6,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
-func writeStepsTx(t *testing.T, st *Store, rows []StepSample, sessionID string, observedAt time.Time) (Mutation, error) {
+func writeStepsTx(t *testing.T, st *Store, rows []health.StepSample, sessionID string, observedAt time.Time) (Mutation, error) {
 	t.Helper()
 	var out Mutation
-	err := st.WithTx(context.Background(), func(tx pgx.Tx) error {
+	err := st.WithTx(context.Background(), func(tx *Tx) error {
 		var err error
-		out, err = st.WriteSteps(context.Background(), tx, rows, sessionID, observedAt)
+		out, err = tx.writeSteps(context.Background(), rows, sessionID, observedAt)
 		return err
 	})
 	return out, err
@@ -25,11 +25,11 @@ func TestStepSamplesPreserveObservedZero(t *testing.T) {
 	at := time.Date(2026, 10, 1, 4, 0, 0, 0, time.UTC)
 	seedSession(t, st, "step-zero", at.Add(-time.Hour), at)
 
-	mut, err := writeStepsTx(t, st, []StepSample{{At: at, Steps: 0}}, "step-zero", at)
+	mut, err := writeStepsTx(t, st, []health.StepSample{{At: at, Steps: 0}}, "step-zero", at)
 	if err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if !mut.Changed || len(mut.Days) != 1 || !mut.Days[0].Equal(Day(2026, time.October, 1)) {
+	if !mut.Changed || len(mut.Days) != 1 || !mut.Days[0].Equal(health.Day(2026, time.October, 1)) {
 		t.Fatalf("mutation = %+v", mut)
 	}
 	if len(mut.Intervals) != 1 || !mut.Intervals[0].To.Equal(at.Add(time.Microsecond)) {
@@ -50,7 +50,7 @@ func TestStepSamplesRejectConflictingDuplicate(t *testing.T) {
 	at := time.Date(2026, 10, 1, 4, 0, 0, 0, time.UTC)
 	seedSession(t, st, "step-conflict", at.Add(-time.Hour), at)
 
-	_, err := writeStepsTx(t, st, []StepSample{
+	_, err := writeStepsTx(t, st, []health.StepSample{
 		{At: at, Steps: 10},
 		{At: at, Steps: 20},
 	}, "step-conflict", at)
@@ -68,7 +68,7 @@ func TestStepSamplesCollapseIdenticalDuplicates(t *testing.T) {
 	at := time.Date(2026, 10, 1, 4, 0, 0, 0, time.UTC)
 	seedSession(t, st, "step-dupe", at.Add(-time.Hour), at)
 
-	if _, err := writeStepsTx(t, st, []StepSample{
+	if _, err := writeStepsTx(t, st, []health.StepSample{
 		{At: at, Steps: 7},
 		{At: at, Steps: 7},
 	}, "step-dupe", at); err != nil {
@@ -87,10 +87,10 @@ func TestStepSamplesOlderObservationCannotRegressValue(t *testing.T) {
 	seedSession(t, st, "step-newer", newer.Add(-time.Hour), newer)
 	seedSession(t, st, "step-older", older.Add(-time.Hour), older)
 
-	if _, err := writeStepsTx(t, st, []StepSample{{At: at, Steps: 60}}, "step-newer", newer); err != nil {
+	if _, err := writeStepsTx(t, st, []health.StepSample{{At: at, Steps: 60}}, "step-newer", newer); err != nil {
 		t.Fatalf("newer write: %v", err)
 	}
-	mut, err := writeStepsTx(t, st, []StepSample{{At: at, Steps: 90}}, "step-older", older)
+	mut, err := writeStepsTx(t, st, []health.StepSample{{At: at, Steps: 90}}, "step-older", older)
 	if err != nil {
 		t.Fatalf("older write: %v", err)
 	}
@@ -110,10 +110,10 @@ func TestStepSamplesEqualValueFreshnessIsNotDirty(t *testing.T) {
 	seedSession(t, st, "step-fresh-a", older.Add(-time.Hour), older)
 	seedSession(t, st, "step-fresh-b", newer.Add(-time.Hour), newer)
 
-	if _, err := writeStepsTx(t, st, []StepSample{{At: at, Steps: 60}}, "step-fresh-a", older); err != nil {
+	if _, err := writeStepsTx(t, st, []health.StepSample{{At: at, Steps: 60}}, "step-fresh-a", older); err != nil {
 		t.Fatalf("first write: %v", err)
 	}
-	mut, err := writeStepsTx(t, st, []StepSample{{At: at, Steps: 60}}, "step-fresh-b", newer)
+	mut, err := writeStepsTx(t, st, []health.StepSample{{At: at, Steps: 60}}, "step-fresh-b", newer)
 	if err != nil {
 		t.Fatalf("equal-value write: %v", err)
 	}
@@ -131,10 +131,10 @@ func TestStepSamplesExactRetryIsIdempotent(t *testing.T) {
 	at := time.Date(2026, 10, 1, 4, 0, 0, 0, time.UTC)
 	seedSession(t, st, "step-retry", at.Add(-time.Hour), at)
 
-	if _, err := writeStepsTx(t, st, []StepSample{{At: at, Steps: 12}}, "step-retry", at); err != nil {
+	if _, err := writeStepsTx(t, st, []health.StepSample{{At: at, Steps: 12}}, "step-retry", at); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	mut, err := writeStepsTx(t, st, []StepSample{{At: at, Steps: 12}}, "step-retry", at)
+	mut, err := writeStepsTx(t, st, []health.StepSample{{At: at, Steps: 12}}, "step-retry", at)
 	if err != nil {
 		t.Fatalf("retry: %v", err)
 	}
@@ -153,7 +153,7 @@ func TestStepSamplesRejectOutOfRangeValues(t *testing.T) {
 
 	for _, value := range []int{-1, 401} {
 		var invalid *InvalidRowError
-		_, err := writeStepsTx(t, st, []StepSample{{At: at, Steps: value}}, "step-range", at)
+		_, err := writeStepsTx(t, st, []health.StepSample{{At: at, Steps: value}}, "step-range", at)
 		if !errors.As(err, &invalid) {
 			t.Fatalf("steps=%d err = %v, want an invalid row error", value, err)
 		}

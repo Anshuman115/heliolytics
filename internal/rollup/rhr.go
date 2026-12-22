@@ -4,7 +4,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/Anshuman115/heliolytics/internal/store"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 const (
@@ -13,16 +13,13 @@ const (
 	rhrWindowRequired = 4
 )
 
-func restingHeartRate(rows []store.HeartRateSample, w []span) *float64 {
+func restingHeartRate(rows []health.HeartRateSample, w []span) *float64 {
 	total := totalMinutes(w)
 	if total == 0 {
 		return nil
 	}
 	byMinute := make(map[int64]int, len(rows))
 	for _, r := range rows {
-		if r.Source != sourceContinuousHR {
-			continue
-		}
 		byMinute[r.At.Unix()/60] = r.BPM
 	}
 	if float64(len(byMinute)) < rhrCoverageRatio*float64(total) {

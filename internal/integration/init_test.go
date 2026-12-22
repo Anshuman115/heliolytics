@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Anshuman115/heliolytics/internal/store"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func TestFreshSchemaInitHasZeroApplicationRows(t *testing.T) {
@@ -34,8 +34,8 @@ func TestFreshSchemaInitHasZeroApplicationRows(t *testing.T) {
 	if coverage.HasData || coverage.LastIngestAt != nil || coverage.DataThrough != nil {
 		t.Fatalf("empty coverage reported data: %s", recorder.Body.String())
 	}
-	if len(coverage.Types) != len(store.MeasuredTypeCodes) {
-		t.Fatalf("coverage keys = %d, want %d", len(coverage.Types), len(store.MeasuredTypeCodes))
+	if len(coverage.Types) != len(health.MeasuredTypes) {
+		t.Fatalf("coverage keys = %d, want %d", len(coverage.Types), len(health.MeasuredTypes))
 	}
 	for code, value := range coverage.Types {
 		if value != nil {
@@ -161,11 +161,11 @@ func TestFreshSchemaInitHasZeroApplicationRows(t *testing.T) {
 func TestProfileWriteIsStrictAndReplaces(t *testing.T) {
 	s := newStack(t)
 
-	missing := []byte(`{"name":null,"birthDate":null,"sex":null,"heightCm":null}`)
+	empty := []byte(`{}`)
 	recorder := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
-		missing, "application/json"))
+		empty, "application/json"))
 	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("partial profile status %d, want 400", recorder.Code)
+		t.Fatalf("empty profile status %d, want 400", recorder.Code)
 	}
 
 	invalid := []byte(`{"name":null,"birthDate":null,"sex":"other","heightCm":null,"weightKg":null}`)

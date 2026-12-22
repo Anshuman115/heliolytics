@@ -1,25 +1,27 @@
 package parse
 
-import "sort"
+import (
+	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
+)
 
 const stepsMissing = 0xFF
 
-// stepRows emits one row per 0x01 minute with a real step reading. The wire
-// value 0xff means the strap recorded nothing; a known zero is a real row.
-func stepRows(records []activityRecord, window Window) ([]StepRow, int) {
-	byMinute := make(map[int64]StepRow, len(records))
+// stepRows emits one row per 0x01 minute with a real step reading. A blank
+// minute and the wire value 0xff are dropped; a known zero is a real row. A
+// minute before the kept floor or above the step domain is retained flagged.
+func stepRows(records []health.ActivityMinute) ([]health.StepSample, int) {
+	set := newObservationSet[health.StepSample](len(records))
 	dropped := 0
 	for _, record := range records {
-		if !window.contains(record.at) || record.steps == stepsMissing {
+		steps := int(record.Raw[2])
+		if record.Blank || steps == stepsMissing {
 			dropped++
 			continue
 		}
-		byMinute[record.at.Unix()] = StepRow{SampledAt: record.at, Steps: int(record.steps)}
+		flagged := record.OutOfRange || steps > health.MaxStepsPerMinute
+		set.put(record.At, flagged, health.StepSample{At: record.At, Steps: steps, OutOfRange: flagged})
 	}
-	out := make([]StepRow, 0, len(byMinute))
-	for _, row := range byMinute {
-		out = append(out, row)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].SampledAt.Before(out[j].SampledAt) })
-	return out, dropped
+	return set.sorted(func(r health.StepSample) time.Time { return r.At }), dropped
 }

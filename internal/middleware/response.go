@@ -9,6 +9,8 @@ import (
 const (
 	CodeInvalidDate        = "invalid_date"
 	CodeInvalidRange       = "invalid_range"
+	CodeInvalidMetric      = "invalid_metric"
+	CodeInvalidParameter   = "invalid_parameter"
 	CodeRangeTooLarge      = "range_too_large"
 	CodeInvalidBody        = "invalid_body"
 	CodeUnknownPart        = "unknown_part"
@@ -18,12 +20,18 @@ const (
 	CodeInvalidCatalog     = "invalid_catalog"
 	CodeInvalidType        = "invalid_type"
 	CodeInvalidProfile     = "invalid_profile"
+	CodeGoalOutOfRange     = "goal_out_of_range"
+	CodeInvalidSleepPlan   = "invalid_sleep_plan"
+	CodeInvalidWorkoutPlan = "invalid_workout_plan"
+	CodeWorkoutPlanLimit   = "workout_plan_limit"
+	CodeActivityNotAuto    = "activity_not_auto"
 	CodeSessionConflict    = "session_conflict"
 	CodePayloadTooLarge    = "payload_too_large"
 	CodeUnauthorized       = "unauthorized"
 	CodeForbidden          = "forbidden"
 	CodeRateLimited        = "rate_limited"
 	CodeNotFound           = "not_found"
+	CodeRestoreExpired     = "restore_expired"
 	CodeMethodNotAllowed   = "method_not_allowed"
 	CodeServerBusy         = "server_busy"
 	CodeRequestTimeout     = "request_timeout"
@@ -35,6 +43,8 @@ const (
 var errorMessages = map[string]string{
 	CodeInvalidDate:        "from and to must be YYYY-MM-DD and must appear together",
 	CodeInvalidRange:       "from must not be after to",
+	CodeInvalidMetric:      "unknown or repeated metric",
+	CodeInvalidParameter:   "a query parameter is not valid",
 	CodeRangeTooLarge:      "the requested range is too large",
 	CodeInvalidBody:        "the request body is not valid",
 	CodeUnknownPart:        "an unknown part was submitted",
@@ -44,12 +54,18 @@ var errorMessages = map[string]string{
 	CodeInvalidCatalog:     "the catalog is not valid",
 	CodeInvalidType:        "a submitted band type is not valid",
 	CodeInvalidProfile:     "the profile is not valid",
+	CodeGoalOutOfRange:     "every goal must match its allowed range and step",
+	CodeInvalidSleepPlan:   "the sleep plan is not valid",
+	CodeInvalidWorkoutPlan: "the workout plan is not valid",
+	CodeWorkoutPlanLimit:   "at most 10 workout plans can be stored",
+	CodeActivityNotAuto:    "only an auto activity can be kept as a workout",
 	CodeSessionConflict:    "the session was already stored with different content",
 	CodePayloadTooLarge:    "the request body is too large",
 	CodeUnauthorized:       "authentication failed",
 	CodeForbidden:          "this credential cannot write",
 	CodeRateLimited:        "too many requests",
 	CodeNotFound:           "no such route",
+	CodeRestoreExpired:     "the restore window has passed",
 	CodeMethodNotAllowed:   "method not allowed for this route",
 	CodeServerBusy:         "the server is busy",
 	CodeRequestTimeout:     "the request timed out",
@@ -85,24 +101,9 @@ func WriteCode(w http.ResponseWriter, status int, code string) {
 }
 
 func WriteError(w http.ResponseWriter, e *Error) {
-	status := e.Status
-	if status == 0 {
-		status = http.StatusInternalServerError
-	}
-	message := e.Message
-	if message == "" {
-		message = errorMessages[e.Code]
-	}
-	if message == "" {
-		message = errorMessages[CodeInternal]
-	}
-	body, err := json.Marshal(errorEnvelope{Error: errorBody{Code: e.Code, Message: message}})
-	if err != nil {
-		http.Error(w, errorMessages[CodeInternal], http.StatusInternalServerError)
-		return
-	}
+	body, _ := json.Marshal(errorEnvelope{Error: errorBody{Code: e.Code, Message: e.Error()}})
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
+	w.WriteHeader(e.Status)
 	_, _ = w.Write(append(body, '\n'))
 }
 

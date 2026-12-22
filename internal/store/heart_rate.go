@@ -2,113 +2,22 @@ package store
 
 import (
 	"context"
+	"errors"
+	"sort"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store/db"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// WriteHeartRate stores one bounded batch of heart rate samples. 0x01 and 0x46
-// coexist at the same instant because the canonical key includes the source.
-func (s *Store) WriteHeartRate(ctx context.Context, tx pgx.Tx, rows []HeartRateSample,
-	sessionID string, observedAt time.Time) (Mutation, error) {
-	const table = "heart_rate_samples"
-	b := newMutation()
-	if err := validateSessionRef(sessionID, table); err != nil {
-		return Mutation{}, err
-	}
-	if err := validateObservedAt(observedAt, table); err != nil {
-		return Mutation{}, err
-	}
-	observedAt = normInstant(observedAt)
-
-	normalized := make([]HeartRateSample, 0, len(rows))
-	for _, r := range rows {
-		if r.Source != "0x01" && r.Source != "0x46" {
-			return Mutation{}, invalidRow(table, "source %q invalid", r.Source)
-		}
-		if r.BPM < 25 || r.BPM > 250 {
-			return Mutation{}, invalidRow(table, "bpm out of range")
-		}
-		if err := validateInstant(r.At, table); err != nil {
-			return Mutation{}, err
-		}
-		r.At = normInstant(r.At)
-		normalized = append(normalized, r)
-	}
-	normalized, err := dedupeSamples(table, normalized,
-		func(r HeartRateSample) sampleKey { return keyOf(r.At, r.Source) },
-		func(r HeartRateSample) any { return r.BPM })
-	if err != nil {
-		return Mutation{}, err
-	}
-	if len(normalized) == 0 {
-		return b.result(), nil
-	}
-
-	q := db.New(tx)
-	for start := 0; start < len(normalized); start += sampleBatchSize {
-		chunk := normalized[start:min(start+sampleBatchSize, len(normalized))]
-		keys := make([]pgtype.Timestamptz, 0, len(chunk))
-		sources := make([]string, 0, len(chunk))
-		for _, r := range chunk {
-			keys = append(keys, tsAt(r.At))
-			sources = append(sources, r.Source)
-		}
-		stored, err := q.ListHeartRateSamplesByKeys(ctx, db.ListHeartRateSamplesByKeysParams{
-			Keys:    keys,
-			Sources: sources,
-		})
-		if err != nil {
-			return Mutation{}, err
-		}
-		type storedRow struct {
-			bpm       int
-			observed  time.Time
-			sessionID string
-		}
-		prev := make(map[sampleKey]storedRow, len(stored))
-		for _, r := range stored {
-			prev[keyOf(r.SampledAt.Time, r.Source)] = storedRow{
-				bpm:       int(r.Bpm),
-				observed:  r.ObservedAt.Time,
-				sessionID: r.SessionID,
-			}
-		}
-
-		params := db.UpsertHeartRateSamplesParams{
-			SampledAt:  make([]pgtype.Timestamptz, 0, len(chunk)),
-			Source:     make([]string, 0, len(chunk)),
-			Bpm:        make([]int16, 0, len(chunk)),
-			SessionID:  make([]string, 0, len(chunk)),
-			ObservedAt: make([]pgtype.Timestamptz, 0, len(chunk)),
-		}
-		for _, r := range chunk {
-			old, exists := prev[keyOf(r.At, r.Source)]
-			if exists && !tupleGE(observedAt, sessionID, old.observed, old.sessionID) {
-				continue
-			}
-			if !exists || old.bpm != r.BPM {
-				b.addPoint(r.At)
-			}
-			params.SampledAt = append(params.SampledAt, tsAt(r.At))
-			params.Source = append(params.Source, r.Source)
-			params.Bpm = append(params.Bpm, int16(r.BPM))
-			params.SessionID = append(params.SessionID, sessionID)
-			params.ObservedAt = append(params.ObservedAt, tsAt(observedAt))
-		}
-		if len(params.SampledAt) == 0 {
-			continue
-		}
-		if err := q.UpsertHeartRateSamples(ctx, params); err != nil {
-			return Mutation{}, err
-		}
-	}
-	return b.result(), nil
+type HeartRateMinuteMean struct {
+	MinuteAt time.Time
+	Source   string
+	BPM      int
 }
 
-func listHeartRate(ctx context.Context, q *db.Queries, from, to time.Time) ([]HeartRateSample, error) {
+func listHeartRate(ctx context.Context, q *db.Queries, from, to time.Time) ([]health.HeartRateSample, error) {
 	rows, err := q.ListHeartRateSamples(ctx, db.ListHeartRateSamplesParams{
 		FromAt: tsAt(from),
 		ToAt:   tsAt(to),
@@ -116,9 +25,90 @@ func listHeartRate(ctx context.Context, q *db.Queries, from, to time.Time) ([]He
 	if err != nil {
 		return nil, err
 	}
-	out := make([]HeartRateSample, 0, len(rows))
+	out := make([]health.HeartRateSample, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, HeartRateSample{At: r.SampledAt.Time, Source: r.Source, BPM: int(r.Bpm)})
+		out = append(out, health.HeartRateSample{At: r.SampledAt.Time, Source: r.Source, BPM: int(r.Bpm)})
+	}
+	return out, nil
+}
+
+func (s *Store) ListHighResolutionHeartRate(ctx context.Context, from, to time.Time) ([]health.HeartRateSample, error) {
+	rows, err := s.q.ListHighResolutionHeartRate(ctx, db.ListHighResolutionHeartRateParams{
+		FromAt: tsAt(from),
+		ToAt:   tsAt(to),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]health.HeartRateSample, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, health.HeartRateSample{
+			At: r.SampledAt.Time.UTC(), Source: r.Source, BPM: int(r.Bpm),
+			TZQuarterHours: int8(r.TzQuarterHours.Int16),
+		})
+	}
+	return out, nil
+}
+
+func (s *Store) ListIntensityHeartRate(ctx context.Context, from, to time.Time) ([]HeartRateMinuteMean, error) {
+	return listIntensityHeartRate(ctx, s.q, from, to)
+}
+
+func listIntensityHeartRate(ctx context.Context, q *db.Queries, from, to time.Time) ([]HeartRateMinuteMean, error) {
+	rows, err := listHeartRateMinuteMean(ctx, q, from, to)
+	if err != nil {
+		return nil, err
+	}
+	out := rows[:0]
+	for _, r := range rows {
+		if n := len(out); n > 0 && r.MinuteAt.Equal(out[n-1].MinuteAt) {
+			if intensityPriority(r.Source) > intensityPriority(out[n-1].Source) {
+				out[n-1] = r
+			}
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// intensityPriority ranks the one-source-per-minute choices for calories and
+// intensity: higher wins.
+func intensityPriority(source string) int {
+	switch source {
+	case health.TypeHRBlocks:
+		return 3
+	case health.TypeHRFlatOlder:
+		return 2
+	case health.TypeHRFlat:
+		return 1
+	default:
+		return 0
+	}
+}
+
+func (s *Store) ListHeartRateMinuteMean(ctx context.Context, from, to time.Time) ([]HeartRateMinuteMean, error) {
+	return listHeartRateMinuteMean(ctx, s.q, from, to)
+}
+
+func listHeartRateMinuteMean(ctx context.Context, q *db.Queries, from, to time.Time) ([]HeartRateMinuteMean, error) {
+	if !to.After(from) {
+		return []HeartRateMinuteMean{}, nil
+	}
+	rows, err := q.ListHeartRateMinuteMean(ctx, db.ListHeartRateMinuteMeanParams{
+		FromAt: tsAt(from),
+		ToAt:   tsAt(to),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]HeartRateMinuteMean, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, HeartRateMinuteMean{
+			MinuteAt: r.MinuteAt.Time.UTC(),
+			Source:   r.Source,
+			BPM:      int(r.Bpm),
+		})
 	}
 	return out, nil
 }
@@ -135,11 +125,59 @@ func (s *Store) ListHeartRateSamplesCompact(ctx context.Context, from, to string
 	out := make([]CompactDay, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, CompactDay{
-			DayKey:    r.DayKey.Time.Format(dateLayout),
+			DayKey:    r.DayKey.Time.Format(health.DateLayout),
 			StartTime: r.StartTime.Time,
 			Offsets:   r.Offsets,
 			Values:    r.Values,
 		})
 	}
+	return out, nil
+}
+
+// HRSpot is one manual reading kept apart from the continuous series.
+type HRSpot struct {
+	Kind   string
+	At     time.Time
+	Value  int
+	Source string
+	Unit   string
+}
+
+// LatestHeartRate is the newest continuous reading in [from, to), or nil.
+func (s *Store) LatestHeartRate(ctx context.Context, from, to time.Time) (*health.HeartRateSample, error) {
+	row, err := s.q.LatestHeartRateSample(ctx, db.LatestHeartRateSampleParams{FromAt: tsAt(from), ToAt: tsAt(to)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &health.HeartRateSample{At: row.SampledAt.Time.UTC(), Source: row.Source, BPM: int(row.Bpm)}, nil
+}
+
+func (s *Store) ListHRSpots(ctx context.Context, from, to time.Time) ([]HRSpot, error) {
+	hr, err := s.ListHighResolutionHeartRate(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	stress, err := s.ListStressSpots(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]HRSpot, 0, len(hr)+len(stress))
+	for _, r := range hr {
+		if r.Source == health.TypeHRManual {
+			out = append(out, HRSpot{Kind: "heartRate", At: r.At, Value: r.BPM, Source: r.Source, Unit: "bpm"})
+		}
+	}
+	for _, r := range stress {
+		out = append(out, HRSpot{Kind: "stress", At: r.At, Value: r.Stress, Source: r.Source, Unit: "score"})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].At.Equal(out[j].At) {
+			return out[i].Kind < out[j].Kind
+		}
+		return out[i].At.Before(out[j].At)
+	})
 	return out, nil
 }

@@ -39,9 +39,9 @@ INSERT INTO hrv_samples (sampled_at, rmssd_ms, session_id, observed_at) VALUES
   (TIMESTAMPTZ '2026-06-01 01:30:00+05:30', 48.5, 'fixture-session-1', TIMESTAMPTZ '2026-06-01 06:00:00+05:30')
 ON CONFLICT (sampled_at) DO NOTHING;
 
-INSERT INTO stress_samples (sampled_at, stress, session_id, observed_at) VALUES
-  (TIMESTAMPTZ '2026-06-01 12:00:00+05:30', 21, 'fixture-session-1', TIMESTAMPTZ '2026-06-01 06:00:00+05:30')
-ON CONFLICT (sampled_at) DO NOTHING;
+INSERT INTO stress_samples (sampled_at, source, stress, session_id, observed_at) VALUES
+  (TIMESTAMPTZ '2026-06-01 12:00:00+05:30', '0x13', 21, 'fixture-session-1', TIMESTAMPTZ '2026-06-01 06:00:00+05:30')
+ON CONFLICT (sampled_at, source, flag_key) DO NOTHING;
 
 INSERT INTO resp_samples (sampled_at, br_min, session_id, observed_at) VALUES
   (TIMESTAMPTZ '2026-06-01 01:45:00+05:30', 14.5, 'fixture-session-1', TIMESTAMPTZ '2026-06-01 06:00:00+05:30')
@@ -53,8 +53,8 @@ INSERT INTO spo2_samples (sampled_at, source, pct, mode, session_id, observed_at
   (TIMESTAMPTZ '2026-06-01 03:00:00+05:30', '0x25', 97, 'auto', 'fixture-session-1', TIMESTAMPTZ '2026-06-01 06:00:00+05:30')
 ON CONFLICT (sampled_at, source) DO NOTHING;
 
-INSERT INTO pai_scores (day_key, score, sampled_at, observed_at, session_id)
-VALUES (DATE '2026-06-01', 120, TIMESTAMPTZ '2026-06-01 06:00:00+05:30', TIMESTAMPTZ '2026-06-01 06:00:00+05:30', 'fixture-session-1')
+INSERT INTO pai_scores (day_key, score, sampled_at, observed_at, session_id, sources)
+VALUES (DATE '2026-06-01', 120, TIMESTAMPTZ '2026-06-01 06:00:00+05:30', TIMESTAMPTZ '2026-06-01 06:00:00+05:30', 'fixture-session-1', ARRAY['0x0D'])
 ON CONFLICT (day_key) DO NOTHING;
 
 INSERT INTO sleep_sessions (

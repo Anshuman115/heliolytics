@@ -4,104 +4,9 @@ import (
 	"context"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store/db"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 )
-
-// WriteTemperature stores exact centi-degree values. New keys start with
-// on_wrist false and on_wrist never changes here; the wear proxy has its own
-// maintenance statement, so it is excluded from change detection.
-func (s *Store) WriteTemperature(ctx context.Context, tx pgx.Tx, rows []TemperatureSample,
-	sessionID string, observedAt time.Time) (Mutation, error) {
-	const table = "temperature_samples"
-	b := newMutation()
-	if err := validateSessionRef(sessionID, table); err != nil {
-		return Mutation{}, err
-	}
-	if err := validateObservedAt(observedAt, table); err != nil {
-		return Mutation{}, err
-	}
-	observedAt = normInstant(observedAt)
-
-	normalized := make([]TemperatureSample, 0, len(rows))
-	for _, r := range rows {
-		if r.CentiC < 0 || r.CentiC > 5000 {
-			return Mutation{}, invalidRow(table, "celsius out of range")
-		}
-		if err := validateInstant(r.At, table); err != nil {
-			return Mutation{}, err
-		}
-		r.At = normInstant(r.At)
-		normalized = append(normalized, r)
-	}
-	normalized, err := dedupeSamples(table, normalized,
-		func(r TemperatureSample) sampleKey { return keyOf(r.At, "") },
-		func(r TemperatureSample) any { return r.CentiC })
-	if err != nil {
-		return Mutation{}, err
-	}
-	if len(normalized) == 0 {
-		return b.result(), nil
-	}
-
-	q := db.New(tx)
-	for start := 0; start < len(normalized); start += sampleBatchSize {
-		chunk := normalized[start:min(start+sampleBatchSize, len(normalized))]
-		keys := make([]pgtype.Timestamptz, 0, len(chunk))
-		for _, r := range chunk {
-			keys = append(keys, tsAt(r.At))
-		}
-		stored, err := q.ListTemperatureSamplesByKeys(ctx, keys)
-		if err != nil {
-			return Mutation{}, err
-		}
-		type storedRow struct {
-			centi     int
-			observed  time.Time
-			sessionID string
-		}
-		prev := make(map[sampleKey]storedRow, len(stored))
-		for _, r := range stored {
-			prev[keyOf(r.SampledAt.Time, "")] = storedRow{
-				centi:     int(r.CentiC),
-				observed:  r.ObservedAt.Time,
-				sessionID: r.SessionID,
-			}
-		}
-
-		params := db.UpsertTemperatureSamplesParams{
-			SampledAt:  make([]pgtype.Timestamptz, 0, len(chunk)),
-			Celsius:    make([]pgtype.Numeric, 0, len(chunk)),
-			SessionID:  make([]string, 0, len(chunk)),
-			ObservedAt: make([]pgtype.Timestamptz, 0, len(chunk)),
-		}
-		for _, r := range chunk {
-			old, exists := prev[keyOf(r.At, "")]
-			if exists && !tupleGE(observedAt, sessionID, old.observed, old.sessionID) {
-				continue
-			}
-			if !exists || old.centi != r.CentiC {
-				b.addPoint(r.At)
-			}
-			celsius, err := numericFromFloat(float64(r.CentiC) / 100)
-			if err != nil {
-				return Mutation{}, invalidRow(table, "celsius not representable")
-			}
-			params.SampledAt = append(params.SampledAt, tsAt(r.At))
-			params.Celsius = append(params.Celsius, celsius)
-			params.SessionID = append(params.SessionID, sessionID)
-			params.ObservedAt = append(params.ObservedAt, tsAt(observedAt))
-		}
-		if len(params.SampledAt) == 0 {
-			continue
-		}
-		if err := q.UpsertTemperatureSamples(ctx, params); err != nil {
-			return Mutation{}, err
-		}
-	}
-	return b.result(), nil
-}
 
 func listTemperature(ctx context.Context, q *db.Queries, from, to time.Time) ([]TemperatureReadRow, error) {
 	rows, err := q.ListTemperatureSamples(ctx, db.ListTemperatureSamplesParams{
@@ -133,19 +38,14 @@ func (s *Store) ListTemperatureCompact(ctx context.Context, from, to string) ([]
 	}
 	out := make([]CompactDay, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, CompactDay{
-			DayKey:    r.DayKey.Time.Format(dateLayout),
-			StartTime: r.StartTime.Time,
-			Offsets:   r.Offsets,
-			Values:    r.Values,
-		})
+		out = append(out, compactDay(r.DayKey, r.StartTime, r.Offsets, r.Values))
 	}
 	return out, nil
 }
 
-func (v *TxView) RecomputeTemperatureWearProxy(ctx context.Context, from, to time.Time) (Mutation, error) {
+func (t *Tx) RecomputeTemperatureWear(ctx context.Context, from, to time.Time) (Mutation, error) {
 	b := newMutation()
-	rows, err := v.q.RefreshTemperatureWearProxy(ctx, db.RefreshTemperatureWearProxyParams{
+	rows, err := t.q.RefreshTemperatureWear(ctx, db.RefreshTemperatureWearParams{
 		FromAt: tsAt(from),
 		ToAt:   tsAt(to),
 	})
@@ -156,4 +56,46 @@ func (v *TxView) RecomputeTemperatureWearProxy(ctx context.Context, from, to tim
 		b.addPoint(r.SampledAt.Time)
 	}
 	return b.result(), nil
+}
+
+// WearChangedMinutes lists the usable 0x01 minutes whose off-wrist flag differs
+// from the stored row, so the upload can refresh the affected wear and rollups.
+func (t *Tx) WearChangedMinutes(ctx context.Context, rows []health.ActivityMinute) ([]time.Time, error) {
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	from := normInstant(rows[0].At)
+	to := from.Add(time.Minute)
+	for _, r := range rows[1:] {
+		at := normInstant(r.At)
+		if at.Before(from) {
+			from = at
+		}
+		if end := at.Add(time.Minute); end.After(to) {
+			to = end
+		}
+	}
+	stored, err := t.q.ListActivityMinutesForWear(ctx, db.ListActivityMinutesForWearParams{
+		FromAt: tsAt(from),
+		ToAt:   tsAt(to),
+	})
+	if err != nil {
+		return nil, err
+	}
+	was := make(map[time.Time]bool, len(stored))
+	for _, r := range stored {
+		was[r.SampledAt.Time] = r.OffWrist.Bool
+	}
+	var changed []time.Time
+	for _, r := range rows {
+		if r.Blank || r.OutOfRange {
+			continue
+		}
+		at := normInstant(r.At)
+		if before, seen := was[at]; seen && before == r.OffWrist {
+			continue
+		}
+		changed = append(changed, at)
+	}
+	return changed, nil
 }

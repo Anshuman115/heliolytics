@@ -56,16 +56,16 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Addr != ":8080" {
 		t.Fatalf("Addr = %q", cfg.Addr)
 	}
-	if cfg.RateLimitPerMin != DefaultRateLimitPerMin {
+	if cfg.RateLimitPerMin != 120 {
 		t.Fatalf("RateLimitPerMin = %d", cfg.RateLimitPerMin)
 	}
-	if cfg.RateLimitPerKeyPerMin != DefaultRateLimitPerKeyPerMin {
+	if cfg.RateLimitPerKeyPerMin != 600 {
 		t.Fatalf("RateLimitPerKeyPerMin = %d", cfg.RateLimitPerKeyPerMin)
 	}
-	if cfg.RequestTimeout != DefaultRequestTimeoutSeconds*time.Second {
+	if cfg.RequestTimeout != 90*time.Second {
 		t.Fatalf("RequestTimeout = %s", cfg.RequestTimeout)
 	}
-	if cfg.MaxConcurrentBodyReads != DefaultMaxConcurrentBodyReads {
+	if cfg.MaxConcurrentBodyReads != 2 {
 		t.Fatalf("MaxConcurrentBodyReads = %d", cfg.MaxConcurrentBodyReads)
 	}
 	if cfg.TrustProxy {
@@ -77,7 +77,7 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Commit != "" || cfg.BuiltAt != "" {
 		t.Fatalf("build metadata defaulted: %q %q", cfg.Commit, cfg.BuiltAt)
 	}
-	if cfg.Keys.Empty() {
+	if len(cfg.Keys.Kids()) != 2 {
 		t.Fatal("keys not loaded")
 	}
 }
@@ -171,5 +171,39 @@ func TestLoadErrorsNeverEchoSecrets(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "HELIOLYTICS_PHONE_API_KEY") {
 		t.Fatalf("error does not name the variable: %v", err)
+	}
+}
+
+func TestHealthURL(t *testing.T) {
+	cases := []struct {
+		name, addr, want string
+		unset            bool
+	}{
+		{name: "default", unset: true, want: "http://127.0.0.1:8080/health"},
+		{name: "port only", addr: ":9090", want: "http://127.0.0.1:9090/health"},
+		{name: "unspecified v4", addr: "0.0.0.0:9090", want: "http://127.0.0.1:9090/health"},
+		{name: "unspecified v6", addr: "[::]:9090", want: "http://127.0.0.1:9090/health"},
+		{name: "loopback", addr: "127.0.0.1:9090", want: "http://127.0.0.1:9090/health"},
+		{name: "v6 host", addr: "[::1]:9090", want: "http://[::1]:9090/health"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			clearEnv(t)
+			if !tc.unset {
+				t.Setenv("ADDR", tc.addr)
+			}
+			got, err := HealthURL()
+			if err != nil || got != tc.want {
+				t.Fatalf("HealthURL = %q, %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+
+	for _, addr := range []string{"", "9090"} {
+		clearEnv(t)
+		t.Setenv("ADDR", addr)
+		if _, err := HealthURL(); err == nil {
+			t.Fatalf("ADDR %q accepted", addr)
+		}
 	}
 }

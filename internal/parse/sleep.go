@@ -2,8 +2,10 @@ package parse
 
 import (
 	"encoding/binary"
-	"sort"
+	"slices"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 const (
@@ -16,54 +18,59 @@ const (
 	sleepMainStageOff   = 0x56
 	sleepMainStageMax   = 51
 	sleepTotalsOff      = 0x24a
+	sleepMaxSpan        = 20 * time.Hour
 )
 
-func parseSleep(raw []byte, window Window) ([]SleepRow, TypeResult, error) {
-	offsets, trailing, err := fixedRecords(typeSleep, raw, sleepRecordSize)
+func parseSleep(raw []byte, window Window) ([]health.SleepRow, TypeResult, error) {
+	offsets, err := fixedRecords(health.TypeSleep, raw, sleepRecordSize)
 	if err != nil {
 		return nil, TypeResult{}, err
 	}
-	var out []SleepRow
+	groups := make(map[int64][]health.SleepRow)
+	var days []int64
 	dropped := 0
 	for _, off := range offsets {
 		rows, recordDropped := parseSleepRecord(raw[off:off+sleepRecordSize], window)
-		out = append(out, rows...)
 		dropped += recordDropped
+		if len(rows) == 0 {
+			continue
+		}
+		key := health.DayOf(rows[0].DayKey).UnixNano()
+		if prev, ok := groups[key]; ok {
+			dropped += len(prev)
+		} else {
+			days = append(days, key)
+		}
+		groups[key] = rows
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if !out[i].StartedAt.Equal(out[j].StartedAt) {
-			return out[i].StartedAt.Before(out[j].StartedAt)
+	var out []health.SleepRow
+	for _, key := range days {
+		out = append(out, groups[key]...)
+	}
+	slices.SortStableFunc(out, func(a, b health.SleepRow) int {
+		if c := a.StartedAt.Compare(b.StartedAt); c != 0 {
+			return c
 		}
-		if out[i].IsNap != out[j].IsNap {
-			return !out[i].IsNap
+		if a.IsNap != b.IsNap {
+			if a.IsNap {
+				return 1
+			}
+			return -1
 		}
-		return out[i].EndedAt.Before(out[j].EndedAt)
+		return a.EndedAt.Compare(b.EndedAt)
 	})
-	result := TypeResult{
-		Status:        statusFor(trailing),
-		Rows:          len(out),
-		Dropped:       dropped,
-		TrailingBytes: trailing,
-	}
-	if trailing > 0 {
-		result.Warnings = append(result.Warnings, Warning{
-			Code: "trailing_fragment", ByteOffset: len(raw) - trailing, Count: trailing,
-		})
-	}
-	for i := range out {
-		result.ProcessedThrough = maxTime(result.ProcessedThrough, out[i].EndedAt)
-	}
-	return out, result, nil
+	through := latest(out, func(r health.SleepRow) time.Time { return r.EndedAt })
+	return out, newResult(len(out), dropped, through), nil
 }
 
-func parseSleepRecord(record []byte, window Window) ([]SleepRow, int) {
-	midnight := int64(binary.LittleEndian.Uint32(record[4:]))
-	if midnight == 0 || !anchorPlausible(midnight) {
+func parseSleepRecord(record []byte, window Window) ([]health.SleepRow, int) {
+	belong := int64(binary.LittleEndian.Uint32(record[4:]))
+	if !anchorPlausible(belong) {
 		return nil, 1
 	}
-	base := midnight - 86400
-	dayKey := IstDayKey(midnight)
-	var out []SleepRow
+	dayKey := health.DayOf(epochUTC(belong).Add(2 * time.Hour))
+	base := dayKey.Unix() - 86400
+	var out []health.SleepRow
 	dropped := 0
 	if record[sleepFlagsOff] == 1 && record[sleepFlagsOff+1] == 1 {
 		if row, ok := mainSleepRow(record, base, dayKey, window); ok {
@@ -72,16 +79,16 @@ func parseSleepRecord(record []byte, window Window) ([]SleepRow, int) {
 			dropped++
 		}
 	}
-	naps, napDropped := napSleepRows(record, base, window)
+	naps, napDropped := napSleepRows(record, base, dayKey, window)
 	out = append(out, naps...)
 	return out, dropped + napDropped
 }
 
-func mainSleepRow(record []byte, base int64, dayKey string, window Window) (SleepRow, bool) {
+func mainSleepRow(record []byte, base int64, dayKey time.Time, window Window) (health.SleepRow, bool) {
 	startMinute := int(binary.LittleEndian.Uint16(record[sleepHeaderStartOff:]))
 	endMinute := int(binary.LittleEndian.Uint16(record[sleepHeaderEndOff:]))
 	if endMinute <= startMinute {
-		return SleepRow{}, false
+		return health.SleepRow{}, false
 	}
 	count := int(record[sleepMainCountOff])
 	remin := int(binary.LittleEndian.Uint16(record[sleepTotalsOff:]))
@@ -89,31 +96,31 @@ func mainSleepRow(record []byte, base int64, dayKey string, window Window) (Slee
 	deep := int(binary.LittleEndian.Uint16(record[sleepTotalsOff+4:]))
 	wake := int(binary.LittleEndian.Uint16(record[sleepTotalsOff+6:]))
 	if count == 0 && remin == 0 && light == 0 && deep == 0 && wake == 0 {
-		return SleepRow{}, false
+		return health.SleepRow{}, false
 	}
-	start := EpochUTC(base + int64(startMinute)*60)
-	end := EpochUTC(base + int64(endMinute)*60)
-	if !window.containsInterval(start, end) {
-		return SleepRow{}, false
+	start := epochUTC(base + int64(startMinute)*60)
+	end := epochUTC(base + int64(endMinute)*60)
+	if end.Sub(start) > sleepMaxSpan || !window.containsInterval(start, end) {
+		return health.SleepRow{}, false
 	}
 	stages, omitted := mainStages(record, base, count, start, end)
-	return SleepRow{
+	return health.SleepRow{
 		StartedAt: start, EndedAt: end, DayKey: dayKey,
 		Score:     sleepScore(record),
 		TotalMins: remin + light + deep,
-		DeepMins:  deep, REMMins: remin, LightMins: light, WakeMins: wake,
+		DeepMins:  deep, RemMins: remin, LightMins: light, WakeMins: wake,
 		Stages:          stages,
 		StagesTruncated: sleepTruncated(count, stages, start, end, remin, light, deep, wake, omitted),
 	}, true
 }
 
-func mainStages(record []byte, base int64, count int, sessionStart, sessionEnd time.Time) ([]SleepStage, bool) {
+func mainStages(record []byte, base int64, count int, sessionStart, sessionEnd time.Time) ([]health.SleepStagePoint, bool) {
 	limit := count
 	if limit > sleepMainStageMax {
 		limit = sleepMainStageMax
 	}
 	omitted := count > sleepMainStageMax
-	var stages []SleepStage
+	var stages []health.SleepStagePoint
 	var lastEnd time.Time
 	for i := range limit {
 		off := sleepMainStageOff + 5*i
@@ -127,14 +134,14 @@ func mainStages(record []byte, base int64, count int, sessionStart, sessionEnd t
 			omitted = true
 			continue
 		}
-		stageStart := EpochUTC(base + int64(start)*60)
-		stageEnd := EpochUTC(base + int64(end+1)*60)
+		stageStart := epochUTC(base + int64(start)*60)
+		stageEnd := epochUTC(base + int64(end+1)*60)
 		if stageStart.Before(sessionStart) || stageEnd.After(sessionEnd) ||
 			(!lastEnd.IsZero() && stageStart.Before(lastEnd)) {
 			omitted = true
 			continue
 		}
-		stages = append(stages, SleepStage{Start: stageStart, End: stageEnd, Type: stageType})
+		stages = append(stages, health.SleepStagePoint{Start: stageStart, End: stageEnd, Type: stageType})
 		lastEnd = stageEnd
 	}
 	if len(stages) != count {
@@ -143,7 +150,7 @@ func mainStages(record []byte, base int64, count int, sessionStart, sessionEnd t
 	return stages, omitted
 }
 
-func sleepTruncated(count int, stages []SleepStage, start, end time.Time, remin, light, deep, wake int, omitted bool) bool {
+func sleepTruncated(count int, stages []health.SleepStagePoint, start, end time.Time, remin, light, deep, wake int, omitted bool) bool {
 	if count >= sleepMainStageMax-1 || omitted {
 		return true
 	}
@@ -159,7 +166,7 @@ func sleepTruncated(count int, stages []SleepStage, start, end time.Time, remin,
 
 func sleepScore(record []byte) *int {
 	value := int(record[sleepScoreOff])
-	if value == 0 || value > 100 {
+	if value == 0 || value > health.MaxSleepScore {
 		return nil
 	}
 	return &value

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Anshuman115/heliolytics/internal/ingest"
+	"github.com/Anshuman115/heliolytics/internal/rebuild"
 	"github.com/Anshuman115/heliolytics/internal/store"
 	"github.com/Anshuman115/heliolytics/internal/testutil/disposable"
 )
@@ -91,7 +91,7 @@ func run(args []string, stderr io.Writer) int {
 
 	ctx, cancel := context.WithTimeout(context.Background(), rebuildTimeout)
 	defer cancel()
-	if err := rebuild(ctx, opts, wantImage, logger); err != nil {
+	if err := runRebuild(ctx, opts, wantImage, logger); err != nil {
 		logger.Printf("rebuild: %v", err)
 		return 1
 	}
@@ -99,7 +99,7 @@ func run(args []string, stderr io.Writer) int {
 	return 0
 }
 
-func rebuild(ctx context.Context, opts options, wantImage string, logger *log.Logger) error {
+func runRebuild(ctx context.Context, opts options, wantImage string, logger *log.Logger) error {
 	source, err := disposable.Inspect(ctx, opts.sourceContainer, opts.sourceURL, wantImage)
 	if err != nil {
 		return fmt.Errorf("source scope: %w", err)
@@ -129,25 +129,14 @@ func rebuild(ctx context.Context, opts options, wantImage string, logger *log.Lo
 		return fmt.Errorf("target identity: %w", err)
 	}
 	if sourceIdentity == targetIdentity {
-		return ingest.ErrRebuildSameDatabase
+		return rebuild.ErrSameDatabase
 	}
 
-	scope := ingest.RebuildTestScope{
-		Source: disposableDatabase(source, sourceIdentity),
-		Target: disposableDatabase(target, targetIdentity),
+	scope := rebuild.Scope{
+		Source: rebuild.Database{Database: source, Identity: sourceIdentity},
+		Target: rebuild.Database{Database: target, Identity: targetIdentity},
 	}
-	return ingest.RebuildAll(ctx, sourceStore, targetStore, scope, func(message string) {
+	return rebuild.All(ctx, sourceStore, targetStore, scope, func(message string) {
 		logger.Print(message)
 	})
-}
-
-func disposableDatabase(db disposable.Database, identity store.DatabaseIdentity) ingest.DisposableDatabase {
-	return ingest.DisposableDatabase{
-		ContainerID: db.ContainerID,
-		Project:     db.Project,
-		Volume:      db.Volume,
-		Host:        db.Host,
-		Port:        uint16(db.Port),
-		Identity:    identity,
-	}
 }

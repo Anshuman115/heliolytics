@@ -2,8 +2,8 @@ package api
 
 import (
 	"net/http"
-	"sort"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
@@ -16,6 +16,7 @@ type sleepStage struct {
 }
 
 type sleepSession struct {
+	ID              string       `json:"id"`
 	StartedAt       string       `json:"startedAt"`
 	EndedAt         string       `json:"endedAt"`
 	Score           *int         `json:"score"`
@@ -44,9 +45,9 @@ func (h *metricsHandler) sleep(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	rows, err := h.st.ListSleep(r.Context(), from, to)
+	rows, err := h.st.ListSleep(r.Context(), formatDay(from), formatDay(to))
 	if err != nil {
-		writeStoreFailure(w, "sleep", err)
+		writeStoreFailure(w, "sleep", err, "")
 		return
 	}
 	byDay := make(map[string][]store.SleepMetric, len(rows))
@@ -57,7 +58,6 @@ func (h *metricsHandler) sleep(w http.ResponseWriter, r *http.Request) {
 		}
 		byDay[row.DayKey] = append(byDay[row.DayKey], row)
 	}
-	sort.Strings(days)
 	out := make([]sleepDay, 0, len(days))
 	for _, day := range days {
 		out = append(out, groupSleepDay(day, byDay[day]))
@@ -65,34 +65,58 @@ func (h *metricsHandler) sleep(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, sleepResponse{Days: out})
 }
 
-func groupSleepDay(dayKey string, metrics []store.SleepMetric) sleepDay {
-	naps := make([]store.SleepRow, 0, len(metrics))
-	var main *store.SleepRow
+func mainSleepMetric(metrics []store.SleepMetric) *store.SleepMetric {
+	var main *store.SleepMetric
 	for i := range metrics {
-		row := metrics[i].Row
-		if row.IsNap {
-			naps = append(naps, row)
+		metric := &metrics[i]
+		if metric.Row.IsNap {
 			continue
 		}
-		if main == nil || row.TotalMins > main.TotalMins ||
-			(row.TotalMins == main.TotalMins && row.StartedAt.Before(main.StartedAt)) {
-			main = &row
+		if main == nil || metric.Row.TotalMins > main.Row.TotalMins ||
+			(metric.Row.TotalMins == main.Row.TotalMins && metric.Row.StartedAt.Before(main.Row.StartedAt)) {
+			main = metric
 		}
 	}
-	sort.Slice(naps, func(i, j int) bool { return naps[i].StartedAt.Before(naps[j].StartedAt) })
+	return main
+}
 
-	out := sleepDay{DayKey: dayKey, Naps: make([]sleepSession, 0, len(naps))}
-	if main != nil {
-		session := sleepSessionOf(*main, false)
-		out.Main = &session
+// mainSleepByDay maps each sleep day to its main sleep; days with only naps
+// are absent.
+func mainSleepByDay(metrics []store.SleepMetric) map[string]*store.SleepMetric {
+	byDay := make(map[string][]store.SleepMetric)
+	for _, metric := range metrics {
+		byDay[metric.DayKey] = append(byDay[metric.DayKey], metric)
 	}
-	for _, nap := range naps {
-		out.Naps = append(out.Naps, sleepSessionOf(nap, true))
+	out := make(map[string]*store.SleepMetric, len(byDay))
+	for day, group := range byDay {
+		if main := mainSleepMetric(group); main != nil {
+			out[day] = main
+		}
 	}
 	return out
 }
 
-func sleepSessionOf(row store.SleepRow, isNap bool) sleepSession {
+func groupSleepDay(dayKey string, metrics []store.SleepMetric) sleepDay {
+	naps := make([]store.SleepMetric, 0, len(metrics))
+	for _, metric := range metrics {
+		if metric.Row.IsNap {
+			naps = append(naps, metric)
+		}
+	}
+	main := mainSleepMetric(metrics)
+
+	out := sleepDay{DayKey: dayKey, Naps: make([]sleepSession, 0, len(naps))}
+	if main != nil {
+		session := sleepSessionOf(main.ID, main.Row, false)
+		out.Main = &session
+	}
+	for _, nap := range naps {
+		out.Naps = append(out.Naps, sleepSessionOf(nap.ID, nap.Row, true))
+	}
+	return out
+}
+
+func sleepSessionOf(id string, row health.SleepRow, isNap bool) sleepSession {
 	stages := make([]sleepStage, 0, len(row.Stages))
 	for _, stage := range row.Stages {
 		stages = append(stages, sleepStage{
@@ -102,6 +126,7 @@ func sleepSessionOf(row store.SleepRow, isNap bool) sleepSession {
 		})
 	}
 	session := sleepSession{
+		ID:              id,
 		StartedAt:       formatInstant(row.StartedAt),
 		EndedAt:         formatInstant(row.EndedAt),
 		Score:           row.Score,

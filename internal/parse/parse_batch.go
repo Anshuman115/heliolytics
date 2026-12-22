@@ -1,40 +1,30 @@
 package parse
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
-	"sort"
+	"slices"
+	"strings"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
+// Window is the plausibility rule for one parse. Now is the server clock at
+// the moment the upload is parsed.
 type Window struct {
-	StartedAt time.Time
-	EndedAt   time.Time
+	Now time.Time
 }
 
 const (
-	ErrCodeInvalidCatalog      = "invalid_catalog"
-	ErrCodeMissingAnchor       = "missing_anchor"
-	ErrCodeInvalidWindow       = "invalid_window"
-	ErrCodeInvalidFraming      = "invalid_framing"
-	ErrCodeUnsupportedVersion  = "unsupported_version"
-	ErrCodeUnsupportedTimezone = "unsupported_timezone"
-	ErrCodeCountOverflow       = "count_overflow"
-	ErrCodeMalformedProtobuf   = "malformed_protobuf"
-)
-
-const (
-	typeActivity      = "0x01"
-	typeWorkout       = "0x05"
-	typeWorkoutDetail = "0x06"
-	typePAI           = "0x0D"
-	typeStress        = "0x13"
-	typeSpO2          = "0x25"
-	typeSpO2Sleep     = "0x26"
-	typeTemperature   = "0x2E"
-	typeRespiration   = "0x38"
-	typeContinuousHR  = "0x46"
-	typeSleep         = "0x48"
-	typeHRV           = "0x49"
+	ErrCodeInvalidCatalog     = "invalid_catalog"
+	ErrCodeMissingAnchor      = "missing_anchor"
+	ErrCodeInvalidWindow      = "invalid_window"
+	ErrCodeInvalidFraming     = "invalid_framing"
+	ErrCodeUnsupportedVersion = "unsupported_version"
+	ErrCodeCountOverflow      = "count_overflow"
+	ErrCodeMalformedProtobuf  = "malformed_protobuf"
 )
 
 type ParseError struct {
@@ -42,6 +32,7 @@ type ParseError struct {
 	TypeCode   string
 	ByteOffset int
 	Reason     string
+	entryIndex *int
 }
 
 func (e *ParseError) Error() string {
@@ -62,121 +53,63 @@ func newError(code, typeCode string, offset int, format string, args ...any) *Pa
 	}
 }
 
+// warningTypeRejected marks a type that failed structurally. Its Key and
+// Reason name the type and the failure code.
+const warningTypeRejected = "type_rejected"
+
 // Warnings must not carry raw bytes or device identity.
 type Warning struct {
 	Code       string
 	ByteOffset int
 	Count      int
+	Key        string
+	Reason     string
+	entryIndex *int
 }
 
 func (w Warning) String() string {
+	if w.Code == warningTypeRejected {
+		msg := fmt.Sprintf("%s key=%s reason=%s offset=%d", w.Code, w.Key, w.Reason, w.ByteOffset)
+		if w.entryIndex != nil {
+			msg += fmt.Sprintf(" entry_index=%d", *w.entryIndex)
+		}
+		return msg
+	}
 	return fmt.Sprintf("%s offset=%d count=%d", w.Code, w.ByteOffset, w.Count)
 }
 
 type TypeResult struct {
-	Status           string
-	Rows             int
+	Status string
+	Rows   int
+	// Rows counts eligible observations only. Flagged counts retained
+	// observations that are ineligible (out of range or implausible time).
+	// Dropped counts discarded records that were not retained.
 	Dropped          int
-	TrailingBytes    int
+	Flagged          int
 	ProcessedThrough *time.Time
 	Warnings         []Warning
 }
 
-type HeartRateRow struct {
-	SampledAt time.Time
-	Source    string
-	BPM       int
-}
-
-type StepRow struct {
-	SampledAt time.Time
-	Steps     int
-}
-
-type TemperatureRow struct {
-	SampledAt   time.Time
-	HundredthsC int
-}
-
-type ScalarRow struct {
-	SampledAt time.Time
-	Value     float64
-}
-
-type SpO2Row struct {
-	SampledAt time.Time
-	Source    string
-	Pct       int
-	Mode      string
-}
-
-type SleepStage struct {
-	Start time.Time
-	End   time.Time
-	Type  int
-}
-
-type SleepRow struct {
-	StartedAt       time.Time
-	EndedAt         time.Time
-	DayKey          string
-	IsNap           bool
-	Score           *int
-	TotalMins       int
-	DeepMins        int
-	REMMins         int
-	LightMins       int
-	WakeMins        int
-	Stages          []SleepStage
-	StagesTruncated bool
-}
-
-type WorkoutRow struct {
-	StartedAt time.Time
-	EndedAt   time.Time
-	SportType int
-	SportName string
-	Calories  *int
-	AvgHR     *int
-	MaxHR     *int
-	MinHR     *int
-	Steps     *int
-	HasDetail bool
-}
-
-type PAIRow struct {
-	SampledAt time.Time
-	DayKey    string
-	Score     int
-}
-
 type ParsedBatch struct {
-	Catalog     Catalog
-	HeartRate   []HeartRateRow
-	Steps       []StepRow
-	Temperature []TemperatureRow
-	HRV         []ScalarRow
-	Stress      []ScalarRow
-	Respiration []ScalarRow
-	SpO2        []SpO2Row
-	Sleep       []SleepRow
-	Workouts    []WorkoutRow
-	PAI         []PAIRow
-	Types       map[string]TypeResult
+	Observations        health.Observations
+	WorkoutDetailPages  []WorkoutDetailPage
+	BatteryReadings     []health.BatteryReading
+	BatteryModules      []health.BatteryModuleInfo
+	LiveActivity        []health.LiveActivitySnapshot
+	StrapAuthInfo       []health.StrapAuthInfo
+	StrapConnectionSize []health.StrapConnectionSize
+	Types               map[string]TypeResult
 }
 
 func (w Window) validate() error {
-	if w.StartedAt.IsZero() || w.EndedAt.IsZero() {
-		return newError(ErrCodeInvalidWindow, "", 0, "session start and end are required")
-	}
-	if w.EndedAt.Before(w.StartedAt) {
-		return newError(ErrCodeInvalidWindow, "", 0, "session end is before its start")
+	if w.Now.IsZero() {
+		return newError(ErrCodeInvalidWindow, "", 0, "parse clock is required")
 	}
 	return nil
 }
 
-func (w Window) low() time.Time  { return w.StartedAt.Add(-measuredWindowSlack) }
-func (w Window) high() time.Time { return w.EndedAt.Add(measuredWindowTail) }
+func (w Window) low() time.Time  { return keptFloor() }
+func (w Window) high() time.Time { return w.Now.Add(futureGrace) }
 
 func (w Window) contains(at time.Time) bool {
 	return !at.Before(w.low()) && !at.After(w.high())
@@ -186,107 +119,186 @@ func (w Window) containsInterval(start, end time.Time) bool {
 	return !start.Before(w.low()) && !end.After(w.high())
 }
 
+// keepsMinute drops minutes before the floor.
+func keepsMinute(at time.Time) bool {
+	return !at.Before(keptFloor())
+}
+
+type decoder struct {
+	code   string
+	decode func(raw []byte) error
+}
+
+// adapt wraps a typed parser: it stores the rows through set and the result
+// under code.
+func adapt[T any](out *ParsedBatch, code string, parse func([]byte) (T, TypeResult, error), set func(T)) decoder {
+	return decoder{code, func(raw []byte) error {
+		rows, result, err := parse(raw)
+		if err != nil {
+			return err
+		}
+		set(rows)
+		out.Types[code] = result
+		return nil
+	}}
+}
+
+func assign[T any](dst *T) func(T) { return func(rows T) { *dst = rows } }
+
+func appendTo[E any](dst *[]E) func([]E) {
+	return func(rows []E) { *dst = append(*dst, rows...) }
+}
+
 func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (ParsedBatch, error) {
 	if err := window.validate(); err != nil {
 		return ParsedBatch{}, err
 	}
-	out := ParsedBatch{Catalog: catalog, Types: make(map[string]TypeResult, len(blobs))}
-
-	if raw := blobs[typeActivity]; len(raw) > 0 {
-		hr, steps, result, err := parseActivity(raw, catalog, window)
-		if err != nil {
-			return ParsedBatch{}, err
-		}
-		out.HeartRate = hr
-		out.Steps = steps
-		out.Types[typeActivity] = result
+	if err := catalog.validatePages(blobs); err != nil {
+		return ParsedBatch{}, err
 	}
-	if raw := blobs[typeWorkout]; len(raw) > 0 {
-		workouts, result, err := parseWorkoutSummaries(raw, window)
-		if err != nil {
-			return ParsedBatch{}, err
-		}
-		out.Workouts = workouts
-		out.Types[typeWorkout] = result
+	out := ParsedBatch{Types: make(map[string]TypeResult, len(blobs))}
+	obs := &out.Observations
+	var paiDevice, paiChannel []health.PAIRecord
+	dailyHR := func(code string, maxBPM int16, dst *[]health.DailyHRSample) decoder {
+		return adapt(&out, code, func(raw []byte) ([]health.DailyHRSample, TypeResult, error) {
+			return parseDailyHR(code, raw, catalog, window, maxBPM)
+		}, assign(dst))
 	}
-	if raw := blobs[typeWorkoutDetail]; len(raw) > 0 {
-		blocks, err := parseWorkoutDetailBlocks(raw)
-		if err != nil {
-			return ParsedBatch{}, err
-		}
-		out.Types[typeWorkoutDetail] = attachWorkoutDetails(out.Workouts, blocks)
+	hrFlat := func(source string) decoder {
+		return adapt(&out, source, func(raw []byte) ([]health.HeartRateSample, TypeResult, error) {
+			return parseHRFlat(source, raw, catalog, window)
+		}, appendTo(&obs.HeartRate))
 	}
-	if raw := blobs[typePAI]; len(raw) > 0 {
-		pai, result, err := parsePAI(raw, window)
-		if err != nil {
-			return ParsedBatch{}, err
-		}
-		out.PAI = pai
-		out.Types[typePAI] = result
+	decoders := []decoder{
+		{health.TypeActivity, func(raw []byte) error {
+			minutes, hr, steps, result, err := parseActivity(raw, catalog, window)
+			if err != nil {
+				return err
+			}
+			obs.HeartRate = append(obs.HeartRate, hr...)
+			obs.Steps = steps
+			obs.ActivityMinutes = minutes
+			out.Types[health.TypeActivity] = result
+			return nil
+		}},
+		{health.TypeActivityDetail, func(raw []byte) error {
+			minutes, result, err := parseActivityDetail(raw, catalog)
+			if err != nil {
+				return err
+			}
+			obs.ActivityDetail = minutes
+			out.Types[health.TypeActivityDetail] = result
+			return nil
+		}},
+		adapt(&out, health.TypeWorkout, func(raw []byte) ([]health.ActivityRow, TypeResult, error) {
+			return parseWorkoutSummaries(raw, window, findEntry(catalog, health.TypeWorkout))
+		}, assign(&obs.Workouts)),
+		{health.TypeWorkoutDetail, func(raw []byte) error {
+			samples, pages, result, err := parseWorkoutDetail(raw, catalog, window)
+			if err != nil {
+				return err
+			}
+			obs.WorkoutHRSamples = samples
+			out.WorkoutDetailPages = pages
+			out.Types[health.TypeWorkoutDetail] = result
+			return nil
+		}},
+		adapt(&out, health.TypePAI, func(raw []byte) ([]health.PAIRecord, TypeResult, error) {
+			return parsePAI(raw, window)
+		}, assign(&paiDevice)),
+		adapt(&out, health.TypePAIChannel, func(raw []byte) ([]health.PAIRecord, TypeResult, error) {
+			return parsePAIChannel(raw, window)
+		}, assign(&paiChannel)),
+		adapt(&out, health.TypeStress, func(raw []byte) ([]health.StressSample, TypeResult, error) {
+			return parseStress(raw, catalog, window)
+		}, assign(&obs.Stress)),
+		adapt(&out, health.TypeStressSpot, func(raw []byte) ([]health.StressSample, TypeResult, error) {
+			return parseScalarRecords(stressSpotSpec, raw, window)
+		}, appendTo(&obs.Stress)),
+		adapt(&out, health.TypeSpO2, func(raw []byte) ([]health.SpO2Sample, TypeResult, error) {
+			return parseSpO2(raw, catalog, window)
+		}, assign(&obs.SpO2)),
+		{health.TypeSpO2Sleep, func(raw []byte) error {
+			result, err := parseSpO2Sleep(raw, catalog)
+			if err != nil {
+				return err
+			}
+			out.Types[health.TypeSpO2Sleep] = result
+			return nil
+		}},
+		adapt(&out, health.TypeTemperature, func(raw []byte) ([]health.TemperatureSample, TypeResult, error) {
+			return parseTemperature(raw, catalog, window)
+		}, assign(&obs.Temperature)),
+		adapt(&out, health.TypeRespiration, func(raw []byte) ([]health.RespSample, TypeResult, error) {
+			return parseScalarRecords(respirationSpec, raw, window)
+		}, assign(&obs.Resp)),
+		adapt(&out, health.TypeRecoveryHR, func(raw []byte) ([]health.RecoveryHRBlock, TypeResult, error) {
+			return parseRecoveryHR(raw, window)
+		}, assign(&obs.RecoveryHR)),
+		adapt(&out, health.TypeSleep, func(raw []byte) ([]health.SleepRow, TypeResult, error) {
+			return parseSleep(raw, window)
+		}, assign(&obs.Sleep)),
+		{health.TypeProbe, func(raw []byte) error { return decodeProbe(&out, raw) }},
+		adapt(&out, health.TypeHRV, func(raw []byte) ([]health.HRVSample, TypeResult, error) {
+			return parseScalarRecords(hrvSpec, raw, window)
+		}, assign(&obs.HRV)),
+		adapt(&out, health.TypeSDNN, func(raw []byte) ([]health.SDNNSample, TypeResult, error) {
+			return parseSDNN(raw, catalog, window)
+		}, assign(&obs.SDNN)),
+		adapt(&out, health.TypeWorkoutEffect, func(raw []byte) ([]health.WorkoutEffect, TypeResult, error) {
+			return parseWorkoutEffects(raw, catalog, window)
+		}, assign(&obs.WorkoutEffects)),
+		{health.TypeBreathing, func(raw []byte) error {
+			nights, events, result, err := parseBreathing(raw, catalog, window)
+			if err != nil {
+				return err
+			}
+			obs.SleepOxygenNights = nights
+			obs.SleepOxygenEvents = events
+			out.Types[health.TypeBreathing] = result
+			return nil
+		}},
+		adapt(&out, health.TypeHRBlocks, func(raw []byte) ([]health.HeartRateSample, TypeResult, error) {
+			return parseHRBlocks(raw, catalog, window)
+		}, appendTo(&obs.HeartRate)),
+		dailyHR(health.TypeDailyRestingHR, health.MaxDailyRestingBPM, &obs.DailyRestingHR),
+		dailyHR(health.TypeDailyMaxHR, health.MaxDailyPeakBPM, &obs.DailyMaxHR),
+		hrFlat(health.TypeHRManual),
+		hrFlat(health.TypeHRFlatOlder),
+		hrFlat(health.TypeHRFlat),
 	}
-	if raw := blobs[typeStress]; len(raw) > 0 {
-		stress, result, err := parseStress(raw, catalog, window)
-		if err != nil {
-			return ParsedBatch{}, err
+	for _, decoder := range decoders {
+		raw := blobs[decoder.code]
+		if len(raw) == 0 {
+			continue
 		}
-		out.Stress = stress
-		out.Types[typeStress] = result
-	}
-	if raw := blobs[typeSpO2]; len(raw) > 0 {
-		spo2, result, err := parseSpO2(raw, catalog, window)
-		if err != nil {
-			return ParsedBatch{}, err
+		err := decoder.decode(raw)
+		if err == nil {
+			continue
 		}
-		out.SpO2 = spo2
-		out.Types[typeSpO2] = result
-	}
-	if raw := blobs[typeSpO2Sleep]; len(raw) > 0 {
-		result, err := parseSpO2Sleep(raw, catalog)
-		if err != nil {
-			return ParsedBatch{}, err
+		result, typeErr := typeFailure(decoder.code, err)
+		if typeErr != nil {
+			return ParsedBatch{}, typeErr
 		}
-		out.Types[typeSpO2Sleep] = result
+		out.Types[decoder.code] = result
 	}
-	if raw := blobs[typeTemperature]; len(raw) > 0 {
-		temperature, result, err := parseTemperature(raw, catalog, window)
-		if err != nil {
-			return ParsedBatch{}, err
+	slices.SortStableFunc(obs.HeartRate, func(a, b health.HeartRateSample) int {
+		if c := a.At.Compare(b.At); c != 0 {
+			return c
 		}
-		out.Temperature = temperature
-		out.Types[typeTemperature] = result
-	}
-	if raw := blobs[typeRespiration]; len(raw) > 0 {
-		respiration, result, err := parseRespiration(raw, window)
-		if err != nil {
-			return ParsedBatch{}, err
+		if c := strings.Compare(a.Source, b.Source); c != 0 {
+			return c
 		}
-		out.Respiration = respiration
-		out.Types[typeRespiration] = result
-	}
-	if raw := blobs[typeContinuousHR]; len(raw) > 0 {
-		hr, result, err := parseContinuousHR(raw, window)
-		if err != nil {
-			return ParsedBatch{}, err
+		switch {
+		case a.OutOfRange == b.OutOfRange:
+			return 0
+		case b.OutOfRange:
+			return -1
 		}
-		out.HeartRate = mergeHeartRate(out.HeartRate, hr)
-		out.Types[typeContinuousHR] = result
-	}
-	if raw := blobs[typeSleep]; len(raw) > 0 {
-		sleep, result, err := parseSleep(raw, window)
-		if err != nil {
-			return ParsedBatch{}, err
-		}
-		out.Sleep = sleep
-		out.Types[typeSleep] = result
-	}
-	if raw := blobs[typeHRV]; len(raw) > 0 {
-		hrv, result, err := parseHRV(raw, window)
-		if err != nil {
-			return ParsedBatch{}, err
-		}
-		out.HRV = hrv
-		out.Types[typeHRV] = result
-	}
+		return 1
+	})
+	obs.PAIRecords = mergePAIRecords(paiChannel, paiDevice)
+	obs.PAI = paiScores(obs.PAIRecords)
 	for code, result := range out.Types {
 		result.Warnings = sortWarnings(result.Warnings)
 		out.Types[code] = result
@@ -294,55 +306,81 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 	return out, nil
 }
 
+// decodeProbe parses the probe part and every decoder that reads its entries.
+// Any entry failure rejects the whole probe type.
+func decodeProbe(out *ParsedBatch, raw []byte) error {
+	entries, result, err := parseProbe(raw)
+	if err != nil {
+		return err
+	}
+	readings, modules, err := parseBattery(entries)
+	if err != nil {
+		return err
+	}
+	authInfo, connectionSizes, deviceWarnings, err := parseDeviceInfo(entries)
+	if err != nil {
+		return err
+	}
+	result.Warnings = append(result.Warnings, deviceWarnings...)
+	out.StrapAuthInfo, out.StrapConnectionSize = authInfo, connectionSizes
+	for _, row := range readings {
+		if row.OutOfRange {
+			result.Flagged++
+		}
+	}
+	snapshots, err := parseLiveActivity(entries)
+	if err != nil {
+		return err
+	}
+	for _, row := range snapshots {
+		if row.PartialPair {
+			result.Warnings = append(result.Warnings, Warning{
+				Code: warningLiveActivityPartialPair, ByteOffset: entries[row.EntryIndex].offset,
+				entryIndex: new(row.EntryIndex),
+			})
+		}
+	}
+	out.BatteryReadings, out.BatteryModules = readings, modules
+	out.LiveActivity = snapshots
+	out.Types[health.TypeProbe] = result
+	return nil
+}
+
+// typeFailure turns a decoder error into that type's result: a structural
+// failure rejects it, an unknown version leaves it raw. Any other error, such
+// as an invalid catalog, fails the whole request.
+func typeFailure(code string, err error) (TypeResult, error) {
+	var parseErr *ParseError
+	if !errors.As(err, &parseErr) {
+		return TypeResult{}, err
+	}
+	switch parseErr.Code {
+	case ErrCodeInvalidFraming, ErrCodeCountOverflow, ErrCodeMalformedProtobuf, ErrCodeMissingAnchor, ErrCodeMalformedProbe, errCodeBatteryEntryMalformed, errCodeLiveActivityMalformed, errCodeDeviceInfoMalformed:
+		return TypeResult{
+			Status: StatusRejected,
+			Warnings: []Warning{{
+				Code: warningTypeRejected, Key: code, Reason: parseErr.Code, ByteOffset: parseErr.ByteOffset,
+				entryIndex: parseErr.entryIndex,
+			}},
+		}, nil
+	case ErrCodeUnsupportedVersion:
+		return TypeResult{
+			Status:   StatusRawOnly,
+			Warnings: []Warning{{Code: parseErr.Code, ByteOffset: parseErr.ByteOffset}},
+		}, nil
+	}
+	return TypeResult{}, err
+}
+
 func sortWarnings(w []Warning) []Warning {
 	if len(w) == 0 {
 		return nil
 	}
-	sort.SliceStable(w, func(i, j int) bool {
-		if w[i].Code != w[j].Code {
-			return w[i].Code < w[j].Code
+	slices.SortStableFunc(w, func(a, b Warning) int {
+		if c := strings.Compare(a.Code, b.Code); c != 0 {
+			return c
 		}
-		return w[i].ByteOffset < w[j].ByteOffset
+		return cmp.Compare(a.ByteOffset, b.ByteOffset)
 	})
 	return w
-}
-
-func statusFor(trailing int) string {
-	if trailing > 0 {
-		return "partial"
-	}
-	return "accepted"
-}
-
-func maxTime(current *time.Time, candidate time.Time) *time.Time {
-	if current == nil || candidate.After(*current) {
-		value := candidate
-		return &value
-	}
-	return current
-}
-
-func mergeHeartRate(existing, extra []HeartRateRow) []HeartRateRow {
-	type key struct {
-		at     int64
-		source string
-	}
-	merged := make(map[key]HeartRateRow, len(existing)+len(extra))
-	for _, row := range existing {
-		merged[key{row.SampledAt.Unix(), row.Source}] = row
-	}
-	for _, row := range extra {
-		merged[key{row.SampledAt.Unix(), row.Source}] = row
-	}
-	out := make([]HeartRateRow, 0, len(merged))
-	for _, row := range merged {
-		out = append(out, row)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].SampledAt.Equal(out[j].SampledAt) {
-			return out[i].SampledAt.Before(out[j].SampledAt)
-		}
-		return out[i].Source < out[j].Source
-	})
-	return out
 }

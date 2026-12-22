@@ -81,17 +81,7 @@ type limiterEntry struct {
 	elem   *list.Element
 }
 
-func NewLimiter(perMinute, maxKeys int) *Limiter {
-	return NewLimiterWithClock(perMinute, maxKeys, time.Now)
-}
-
-func NewLimiterWithClock(perMinute, maxKeys int, clock func() time.Time) *Limiter {
-	if perMinute <= 0 {
-		perMinute = 1
-	}
-	if maxKeys <= 0 {
-		maxKeys = 1
-	}
+func NewLimiter(perMinute, maxKeys int, clock func() time.Time) *Limiter {
 	if clock == nil {
 		clock = time.Now
 	}
@@ -150,9 +140,6 @@ type Semaphore struct {
 }
 
 func NewSemaphore(slots int) *Semaphore {
-	if slots <= 0 {
-		slots = 1
-	}
 	return &Semaphore{free: slots, capacity: slots}
 }
 

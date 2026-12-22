@@ -2,55 +2,29 @@ package parse
 
 import (
 	"encoding/binary"
-	"sort"
+	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
-const (
-	temperatureStride        = 8
-	temperatureAbsent        = int16(-1)
-	temperatureSentinel      = int16(0x7FFF)
-	temperatureMaxHundredths = 5000
-)
+const temperatureStride = 8
 
 // parseTemperature decodes the signed int16 hundredths field at record+2 and
 // keeps the raw precision. The surrounding padding bytes are not a wear flag.
-func parseTemperature(raw []byte, catalog Catalog, window Window) ([]TemperatureRow, TypeResult, error) {
-	records, trailing, err := minuteRecords(typeTemperature, raw,
-		FindEntry(catalog, typeTemperature), temperatureStride)
+func parseTemperature(raw []byte, catalog Catalog, window Window) ([]health.TemperatureSample, TypeResult, error) {
+	records, err := minuteRecords(health.TypeTemperature, raw,
+		findEntry(catalog, health.TypeTemperature), temperatureStride)
 	if err != nil {
 		return nil, TypeResult{}, err
 	}
-	byTime := make(map[int64]TemperatureRow, len(records))
-	dropped := 0
+	set := newObservationSet[health.TemperatureSample](len(records))
 	for _, record := range records {
 		value := int16(binary.LittleEndian.Uint16(raw[record.off+2:]))
-		if !window.contains(record.at) || value == temperatureAbsent ||
-			value == temperatureSentinel || value < 0 || value > temperatureMaxHundredths {
-			dropped++
-			continue
-		}
-		byTime[record.at.Unix()] = TemperatureRow{
-			SampledAt: record.at, HundredthsC: int(value),
-		}
+		flagged := !window.contains(record.at) || value < 0 || value > health.MaxCentiC
+		set.put(record.at, flagged, health.TemperatureSample{At: record.at, CentiC: int(value), OutOfRange: flagged})
 	}
-	out := make([]TemperatureRow, 0, len(byTime))
-	for _, row := range byTime {
-		out = append(out, row)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].SampledAt.Before(out[j].SampledAt) })
-	result := TypeResult{
-		Status:        statusFor(trailing),
-		Rows:          len(out),
-		Dropped:       dropped,
-		TrailingBytes: trailing,
-	}
-	if trailing > 0 {
-		result.Warnings = append(result.Warnings, Warning{
-			Code: "trailing_fragment", ByteOffset: len(raw) - trailing, Count: trailing,
-		})
-	}
-	for i := range out {
-		result.ProcessedThrough = maxTime(result.ProcessedThrough, out[i].SampledAt)
-	}
+	out, result := set.finish(0,
+		func(r health.TemperatureSample) time.Time { return r.At },
+		func(r health.TemperatureSample) bool { return r.OutOfRange })
 	return out, result, nil
 }

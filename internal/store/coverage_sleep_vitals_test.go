@@ -5,108 +5,107 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
-func TestSameInstantTwoHeartRateSourcesCoexist(t *testing.T) {
-	st := newTestStore(t)
-	ctx := context.Background()
-	at := time.Date(2026, 9, 24, 20, 0, 0, 0, time.UTC)
-	observedAt := at.Add(time.Hour)
-	seedSession(t, st, "hr-sources", at.Add(-time.Hour), observedAt)
-
-	write := func(source string, bpm int) {
-		mustTx(t, st, func(tx pgx.Tx) error {
-			_, err := st.WriteHeartRate(ctx, tx,
-				[]HeartRateSample{{At: at, Source: source, BPM: bpm}}, "hr-sources", observedAt)
-			return err
-		})
-	}
-	write("0x01", 60)
-	write("0x46", 120)
-
-	if n := countRows(t, st, "heart_rate_samples"); n != 2 {
-		t.Fatalf("rows = %d, want both sources at one instant", n)
-	}
-
-	days, err := st.ListHeartRateSamplesCompact(ctx, "2026-09-24", "2026-09-25")
-	if err != nil {
-		t.Fatalf("compact: %v", err)
-	}
-	if len(days) != 1 || len(days[0].Values) != 1 || days[0].Values[0] != 60 {
-		t.Fatalf("compact hr = %+v, want source 0x01 only", days)
-	}
-
-	write("0x46", 120)
-	if n := countRows(t, st, "heart_rate_samples"); n != 2 {
-		t.Fatalf("rows after retry = %d, want 2", n)
-	}
-}
-
-func TestTemperatureWearProxyUsesCanonicalHeartRate(t *testing.T) {
+func TestTemperatureWearFollowsActivityOffWristFlag(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
 	at := time.Date(2026, 10, 1, 2, 30, 0, 0, time.UTC)
 	observedAt := at.Add(time.Hour)
 	seedSession(t, st, "wear-proxy", at.Add(-time.Hour), observedAt)
 
-	mustTx(t, st, func(tx pgx.Tx) error {
-		_, err := st.WriteTemperature(ctx, tx,
-			[]TemperatureSample{{At: at, CentiC: 3627}}, "wear-proxy", observedAt)
+	mustTx(t, st, func(tx *Tx) error {
+		_, err := tx.writeTemperature(ctx, []health.TemperatureSample{{At: at, CentiC: 3627}}, "wear-proxy", observedAt)
 		return err
 	})
 	if got := temperatureWear(t, st, at); got != false {
-		t.Fatal("proxy set without any heart rate")
+		t.Fatal("wear set without any activity minute")
 	}
 
-	mustTx(t, st, func(tx pgx.Tx) error {
-		_, err := st.WriteHeartRate(ctx, tx,
-			[]HeartRateSample{{At: at, Source: "0x46", BPM: 90}}, "wear-proxy", observedAt)
-		return err
-	})
-	refreshWearProxy(t, st, at)
-	if got := temperatureWear(t, st, at); got {
-		t.Fatal("0x46 alone must not qualify as the wear proxy heart rate")
+	written := observedAt
+	writeActivity := func(record health.ActivityMinute) {
+		t.Helper()
+		written = written.Add(time.Second)
+		mustTx(t, st, func(tx *Tx) error {
+			return writeActivityMinutes(ctx, tx.q, []health.ActivityMinute{record}, "wear-proxy", written)
+		})
 	}
-
-	mustTx(t, st, func(tx pgx.Tx) error {
-		_, err := st.WriteHeartRate(ctx, tx,
-			[]HeartRateSample{{At: at, Source: "0x01", BPM: 61}}, "wear-proxy", observedAt)
-		return err
-	})
+	writeActivity(health.ActivityMinute{At: at, Raw: [8]byte{1, 90}})
 	mut := refreshWearProxy(t, st, at)
 	if !mut.Changed {
-		t.Fatal("proxy flip did not report a change")
+		t.Fatal("wear flip did not report a change")
 	}
 	if got := temperatureWear(t, st, at); !got {
-		t.Fatal("proxy not set with same-minute canonical 0x01 heart rate")
+		t.Fatal("worn activity minute without heart rate did not set wear")
 	}
 	if got := storedCenti(t, st, at); got != 3627 {
 		t.Fatalf("stored centi-degrees = %d, want 3627", got)
 	}
 
-	outOfDomain := at.Add(3 * time.Minute)
-	mustTx(t, st, func(tx pgx.Tx) error {
-		if _, err := st.WriteHeartRate(ctx, tx,
-			[]HeartRateSample{{At: outOfDomain, Source: "0x01", BPM: 61}}, "wear-proxy", observedAt); err != nil {
-			return err
+	writeActivity(health.ActivityMinute{At: at, Raw: [8]byte{3, 90}})
+	refreshWearProxy(t, st, at)
+	if got := temperatureWear(t, st, at); got {
+		t.Fatal("off-wrist activity minute kept wear")
+	}
+
+	for _, record := range []health.ActivityMinute{
+		{At: at, Raw: [8]byte{1, 90}, OutOfRange: true},
+		{At: at, Raw: [8]byte{255, 255, 255, 255, 255, 255, 255, 255}, Blank: true},
+	} {
+		writeActivity(record)
+		refreshWearProxy(t, st, at)
+		if got := temperatureWear(t, st, at); got {
+			t.Fatalf("activity %+v marked the temperature on-wrist", record)
 		}
-		_, err := st.WriteTemperature(ctx, tx,
-			[]TemperatureSample{{At: outOfDomain, CentiC: 2410}}, "wear-proxy", observedAt)
-		return err
+	}
+}
+
+func TestTemperatureWearRange(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	at := time.Date(2026, 10, 1, 5, 0, 0, 0, time.UTC)
+	observedAt := at.Add(time.Hour)
+	seedSession(t, st, "wear-range", at.Add(-2*time.Hour), observedAt)
+	mustTx(t, st, func(tx *Tx) error {
+		return writeActivityMinutes(ctx, tx.q, []health.ActivityMinute{{At: at, Raw: [8]byte{1, 90}}}, "wear-range", observedAt)
 	})
-	refreshWearProxy(t, st, outOfDomain)
-	if got := temperatureWear(t, st, outOfDomain); got {
-		t.Fatal("out-of-domain temperature must not be counted as on-wrist")
+
+	cases := []struct {
+		name    string
+		centi   int
+		flag    bool
+		onWrist bool
+	}{
+		{"zero", 0, false, true},
+		{"low edge", 2990, false, true},
+		{"high edge", 5000, false, true},
+		{"above served range", 5001, true, false},
+		{"negative", -1, true, false},
+		{"out of range", 3300, true, false},
+	}
+	for i, tc := range cases {
+		when := at.Add(time.Duration(i+1) * 2 * time.Minute)
+		mustTx(t, st, func(tx *Tx) error {
+			if err := writeActivityMinutes(ctx, tx.q, []health.ActivityMinute{{At: when, Raw: [8]byte{1, 90}}}, "wear-range", observedAt); err != nil {
+				return err
+			}
+			_, err := tx.writeTemperature(ctx, []health.TemperatureSample{{At: when, CentiC: tc.centi, OutOfRange: tc.flag}}, "wear-range", observedAt)
+			return err
+		})
+		refreshWearProxy(t, st, when)
+		if got := temperatureWear(t, st, when); got != tc.onWrist {
+			t.Fatalf("%s: on_wrist = %v, want %v", tc.name, got, tc.onWrist)
+		}
 	}
 }
 
 func refreshWearProxy(t *testing.T, st *Store, at time.Time) Mutation {
 	t.Helper()
 	var out Mutation
-	mustTx(t, st, func(tx pgx.Tx) error {
+	mustTx(t, st, func(tx *Tx) error {
 		var err error
-		out, err = NewTxView(tx).RecomputeTemperatureWearProxy(context.Background(), at, at.Add(time.Minute))
+		out, err = tx.RecomputeTemperatureWear(context.Background(), at, at.Add(time.Minute))
 		return err
 	})
 	return out

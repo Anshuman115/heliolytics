@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func TestDayHelpersUseISTCalendarDates(t *testing.T) {
@@ -21,29 +21,29 @@ func TestDayHelpersUseISTCalendarDates(t *testing.T) {
 		{2027, time.January, 1, "2027-01-01"},
 	}
 	for _, c := range cases {
-		day := Day(c.y, c.m, c.d)
-		if got := day.Format(dateLayout); got != c.want {
-			t.Fatalf("Day(%d,%d,%d) = %s, want %s", c.y, c.m, c.d, got, c.want)
+		day := health.Day(c.y, c.m, c.d)
+		if got := day.Format(health.DateLayout); got != c.want {
+			t.Fatalf("health.Day(%d,%d,%d) = %s, want %s", c.y, c.m, c.d, got, c.want)
 		}
 		if _, offset := day.Zone(); offset != 19800 {
 			t.Fatalf("IST offset = %d, want 19800", offset)
 		}
-		if !day.Equal(dayOf(day)) {
-			t.Fatalf("dayOf(%s) moved the calendar date", c.want)
+		if !day.Equal(health.DayOf(day)) {
+			t.Fatalf("health.DayOf(%s) moved the calendar date", c.want)
 		}
 	}
-	if got := nextDay(Day(2028, time.February, 28)).Format(dateLayout); got != "2028-02-29" {
+	if got := nextDay(health.Day(2028, time.February, 28)).Format(health.DateLayout); got != "2028-02-29" {
 		t.Fatalf("nextDay over a leap day = %s", got)
 	}
-	if got := nextDay(Day(2026, time.December, 31)).Format(dateLayout); got != "2027-01-01" {
+	if got := nextDay(health.Day(2026, time.December, 31)).Format(health.DateLayout); got != "2027-01-01" {
 		t.Fatalf("nextDay over a year boundary = %s", got)
 	}
 }
 
 func TestParseDayRejectsNonCalendarInput(t *testing.T) {
 	for _, input := range []string{"", "2026-1-2", "2026-10-19T00:00:00Z", "20261019", "2026-13-01"} {
-		if _, err := parseDay(input); err == nil {
-			t.Fatalf("parseDay(%q) accepted invalid input", input)
+		if _, err := health.ParseDay(input); err == nil {
+			t.Fatalf("health.ParseDay(%q) accepted invalid input", input)
 		}
 	}
 	start, end, err := dayRange("2026-10-19", "2026-10-19")
@@ -69,12 +69,12 @@ func TestISTDayBoundarySelectsExactSamples(t *testing.T) {
 		time.Date(2026, 10, 19, 18, 30, 0, 0, time.UTC),
 	}
 	seedSession(t, st, "ist-boundary", instants[0].Add(-time.Hour), instants[3])
-	mustTx(t, st, func(tx pgx.Tx) error {
-		rows := make([]HeartRateSample, 0, len(instants))
+	mustTx(t, st, func(tx *Tx) error {
+		rows := make([]health.HeartRateSample, 0, len(instants))
 		for i, at := range instants {
-			rows = append(rows, HeartRateSample{At: at, Source: "0x01", BPM: 60 + i})
+			rows = append(rows, health.HeartRateSample{At: at, Source: "0x01", BPM: 60 + i})
 		}
-		_, err := st.WriteHeartRate(ctx, tx, rows, "ist-boundary", instants[3])
+		_, err := tx.writeHeartRate(ctx, rows, "ist-boundary", instants[3])
 		return err
 	})
 
@@ -101,9 +101,8 @@ func TestISTDayKeysIgnoreSessionTimezone(t *testing.T) {
 	ctx := context.Background()
 	at := time.Date(2026, 10, 18, 18, 30, 0, 0, time.UTC) // 2026-10-19 00:00 IST
 	seedSession(t, st, "timezone-session", at.Add(-time.Hour), at)
-	mustTx(t, st, func(tx pgx.Tx) error {
-		_, err := st.WriteHeartRate(ctx, tx,
-			[]HeartRateSample{{At: at, Source: "0x01", BPM: 61}}, "timezone-session", at)
+	mustTx(t, st, func(tx *Tx) error {
+		_, err := tx.writeHeartRate(ctx, []health.HeartRateSample{{At: at, Source: "0x01", BPM: 61}}, "timezone-session", at)
 		return err
 	})
 
@@ -124,15 +123,15 @@ func TestISTDayKeysIgnoreSessionTimezone(t *testing.T) {
 		t.Fatalf("day_key under a foreign session timezone = %s, want 2026-10-19", dayKey)
 	}
 
-	mustTx(t, st, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SET LOCAL TIME ZONE 'America/New_York'`); err != nil {
+	mustTx(t, st, func(tx *Tx) error {
+		if _, err := tx.tx.Exec(ctx, `SET LOCAL TIME ZONE 'America/New_York'`); err != nil {
 			return err
 		}
-		supported, err := NewTxView(tx).ListCanonicalDayKeys(ctx, []time.Time{Day(2026, time.October, 19)})
+		supported, err := tx.ListCanonicalDayKeys(ctx, []time.Time{health.Day(2026, time.October, 19)})
 		if err != nil {
 			return err
 		}
-		if len(supported) != 1 || supported[0].Format(dateLayout) != "2026-10-19" {
+		if len(supported) != 1 || supported[0].Format(health.DateLayout) != "2026-10-19" {
 			t.Fatalf("support probe under a foreign timezone = %v", supported)
 		}
 		return nil

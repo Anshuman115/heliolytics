@@ -3,33 +3,21 @@ package store
 import (
 	"fmt"
 	"math"
+	"math/big"
 	"sort"
 	"strconv"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const dateLayout = "2006-01-02"
-
-func parseDay(s string) (time.Time, error) {
-	t, err := time.ParseInLocation(dateLayout, s, IST)
-	if err != nil || t.Format(dateLayout) != s {
-		return time.Time{}, fmt.Errorf("invalid date %q", s)
-	}
-	return t, nil
-}
-
 func dayRange(from, to string) (time.Time, time.Time, error) {
-	fromDay, err := parseDay(from)
+	fromDay, toDay, err := dayBounds(from, to)
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}
-	toDay, err := parseDay(to)
-	if err != nil {
-		return time.Time{}, time.Time{}, err
-	}
-	return fromDay, toDay.AddDate(0, 0, 1), nil
+	return fromDay, nextDay(toDay), nil
 }
 
 func nextDay(t time.Time) time.Time { return t.AddDate(0, 0, 1) }
@@ -37,8 +25,17 @@ func nextDay(t time.Time) time.Time { return t.AddDate(0, 0, 1) }
 func pgDate(t time.Time) pgtype.Date { return pgtype.Date{Time: t, Valid: true} }
 
 func dateOf(d pgtype.Date) time.Time {
-	return Day(d.Time.Year(), d.Time.Month(), d.Time.Day())
+	return health.Day(d.Time.Year(), d.Time.Month(), d.Time.Day())
 }
+
+func dateVal(d pgtype.Date) *time.Time {
+	if !d.Valid {
+		return nil
+	}
+	return new(dateOf(d))
+}
+
+func dayKeyOf(d pgtype.Date) string { return dateOf(d).Format(health.DateLayout) }
 
 func pgDates(days []time.Time) []pgtype.Date {
 	out := make([]pgtype.Date, len(days))
@@ -71,7 +68,7 @@ func tsTime(v pgtype.Timestamptz) *time.Time {
 	return &t
 }
 
-func int2Ptr(v *int) pgtype.Int2 {
+func int2Ptr[T ~int | ~uint8](v *T) pgtype.Int2 {
 	if v == nil {
 		return pgtype.Int2{}
 	}
@@ -83,6 +80,20 @@ func int2Val(v pgtype.Int2) *int {
 		return nil
 	}
 	return new(int(v.Int16))
+}
+
+func int8Ptr(v *int64) pgtype.Int8 {
+	if v == nil {
+		return pgtype.Int8{}
+	}
+	return pgtype.Int8{Int64: *v, Valid: true}
+}
+
+func int8Val(v pgtype.Int8) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	return new(v.Int64)
 }
 
 func int4Ptr(v *int) pgtype.Int4 {
@@ -106,6 +117,13 @@ func float4Val(v pgtype.Float4) *float64 {
 	return new(float64(v.Float32))
 }
 
+func float4Ptr(v *float64) pgtype.Float4 {
+	if v == nil {
+		return pgtype.Float4{}
+	}
+	return pgtype.Float4{Float32: float32(*v), Valid: true}
+}
+
 func textPtr(v *string) pgtype.Text {
 	if v == nil {
 		return pgtype.Text{}
@@ -127,6 +145,20 @@ func textVal(v pgtype.Text) *string {
 	return new(v.String)
 }
 
+func boolPtr(v *bool) pgtype.Bool {
+	if v == nil {
+		return pgtype.Bool{}
+	}
+	return pgtype.Bool{Bool: *v, Valid: true}
+}
+
+func boolVal(v pgtype.Bool) *bool {
+	if !v.Valid {
+		return nil
+	}
+	return new(v.Bool)
+}
+
 func numericFromFloat(v float64) (pgtype.Numeric, error) {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return pgtype.Numeric{}, fmt.Errorf("non-finite number %v", v)
@@ -134,8 +166,8 @@ func numericFromFloat(v float64) (pgtype.Numeric, error) {
 	return numericFromString(strconv.FormatFloat(v, 'f', -1, 64))
 }
 
-func numericFromInt(v int) (pgtype.Numeric, error) {
-	return numericFromString(strconv.FormatInt(int64(v), 10))
+func numericFromInt(v int) pgtype.Numeric {
+	return pgtype.Numeric{Int: big.NewInt(int64(v)), Valid: true}
 }
 
 func numericFromString(s string) (pgtype.Numeric, error) {
@@ -167,18 +199,44 @@ func numericPtr(v *float64) (pgtype.Numeric, error) {
 	return numericFromFloat(*v)
 }
 
-func numericIntPtr(v *int) (pgtype.Numeric, error) {
+func numericIntPtr(v *int) pgtype.Numeric {
 	if v == nil {
-		return pgtype.Numeric{}, nil
+		return pgtype.Numeric{}
 	}
 	return numericFromInt(*v)
+}
+
+func numericInt64Ptr(v *int64) pgtype.Numeric {
+	if v == nil {
+		return pgtype.Numeric{}
+	}
+	return pgtype.Numeric{Int: big.NewInt(*v), Valid: true}
+}
+
+func numericFloatPtr(v *float64) pgtype.Numeric {
+	if v == nil {
+		return pgtype.Numeric{}
+	}
+	switch value := *v; {
+	case math.IsNaN(value):
+		return pgtype.Numeric{NaN: true, Valid: true}
+	case math.IsInf(value, 1):
+		return pgtype.Numeric{InfinityModifier: pgtype.Infinity, Valid: true}
+	case math.IsInf(value, -1):
+		return pgtype.Numeric{InfinityModifier: pgtype.NegativeInfinity, Valid: true}
+	}
+	n, err := numericFromFloat(*v)
+	if err != nil {
+		return pgtype.Numeric{}
+	}
+	return n
 }
 
 func uniqueDays(days []time.Time) []time.Time {
 	seen := make(map[int64]struct{}, len(days))
 	out := make([]time.Time, 0, len(days))
 	for _, day := range days {
-		normalized := dayOf(day)
+		normalized := health.DayOf(day)
 		key := normalized.UnixNano()
 		if _, ok := seen[key]; ok {
 			continue
@@ -191,11 +249,11 @@ func uniqueDays(days []time.Time) []time.Time {
 }
 
 func dayBounds(from, to string) (time.Time, time.Time, error) {
-	fromDay, err := parseDay(from)
+	fromDay, err := health.ParseDay(from)
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}
-	toDay, err := parseDay(to)
+	toDay, err := health.ParseDay(to)
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}

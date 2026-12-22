@@ -4,6 +4,8 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func TestRealFixtureReplay(t *testing.T) {
@@ -27,10 +29,9 @@ func TestRealFixtureReplay(t *testing.T) {
 			t.Fatalf("%s has no type result", code)
 		}
 		if got.Status != want.Status || got.Rows != want.Rows ||
-			got.Dropped != want.Dropped || got.TrailingBytes != want.TrailingBytes {
-			t.Errorf("%s result = status=%s rows=%d dropped=%d trailing=%d, want status=%s rows=%d dropped=%d trailing=%d",
-				code, got.Status, got.Rows, got.Dropped, got.TrailingBytes,
-				want.Status, want.Rows, want.Dropped, want.TrailingBytes)
+			got.Dropped != want.Dropped || got.Flagged != want.Flagged {
+			t.Errorf("%s result = status=%s rows=%d dropped=%d flagged=%d, want status=%s rows=%d dropped=%d flagged=%d",
+				code, got.Status, got.Rows, got.Dropped, got.Flagged, want.Status, want.Rows, want.Dropped, want.Flagged)
 		}
 		switch {
 		case got.ProcessedThrough == nil && want.ProcessedThrough == nil:
@@ -54,7 +55,7 @@ func TestRealFixtureReplay(t *testing.T) {
 
 	checkRealSteps(t, batch, expected)
 	checkRealHeartRate(t, batch, expected)
-	checkRealContinuousHeartRate(t, batch, expected)
+	checkRealRecoveryHR(t, batch, expected)
 	checkRealTemperature(t, batch, expected)
 	checkRealScalarSeries(t, batch, expected)
 	checkRealPAI(t, batch, expected)
@@ -65,22 +66,22 @@ func TestRealFixtureReplay(t *testing.T) {
 func checkRealSteps(t *testing.T, batch ParsedBatch, expected expectedFixture) {
 	t.Helper()
 	wantRows := expected.Steps.NonzeroMinutes + expected.Steps.ZeroMinutes
-	if len(batch.Steps) != wantRows {
-		t.Fatalf("step rows = %d, want %d", len(batch.Steps), wantRows)
+	if len(batch.Observations.Steps) != wantRows {
+		t.Fatalf("step rows = %d, want %d", len(batch.Observations.Steps), wantRows)
 	}
 	zepp := zeppSeries(t, "activity-minute.csv")
 	nonzero, sum := 0, 0
 	daySums := map[string]int{}
-	for _, row := range batch.Steps {
+	for _, row := range batch.Observations.Steps {
 		if row.Steps > 0 {
 			nonzero++
-			if want, ok := zepp[row.SampledAt.Unix()]; !ok || want != row.Steps {
+			if want, ok := zepp[row.At.Unix()]; !ok || want != row.Steps {
 				t.Errorf("step minute %s = %d, Zepp %d (present=%t)",
-					formatFixtureTime(row.SampledAt), row.Steps, want, ok)
+					formatFixtureTime(row.At), row.Steps, want, ok)
 			}
 		}
 		sum += row.Steps
-		daySums[IstDayKey(row.SampledAt.Unix())] += row.Steps
+		daySums[health.DayOf(row.At).Format(health.DateLayout)] += row.Steps
 	}
 	if nonzero != expected.Steps.NonzeroMinutes {
 		t.Errorf("nonzero step minutes = %d, want %d", nonzero, expected.Steps.NonzeroMinutes)
@@ -91,7 +92,7 @@ func checkRealSteps(t *testing.T, batch ParsedBatch, expected expectedFixture) {
 	if sum != expected.Steps.Sum {
 		t.Errorf("step sum = %d, want %d", sum, expected.Steps.Sum)
 	}
-	if dropped := batch.Types[typeActivity].Dropped; dropped != 2*expected.Steps.SentinelMinutes {
+	if dropped := batch.Types[health.TypeActivity].Dropped; dropped != 2*expected.Steps.SentinelMinutes {
 		t.Errorf("0x01 dropped = %d, want %d for the sentinel minutes", dropped, 2*expected.Steps.SentinelMinutes)
 	}
 	for day, want := range expected.Steps.DaySums {
@@ -99,19 +100,19 @@ func checkRealSteps(t *testing.T, batch ParsedBatch, expected expectedFixture) {
 			t.Errorf("steps on %s = %d, want %d", day, daySums[day], want)
 		}
 	}
-	if got := formatFixtureTime(batch.Steps[0].SampledAt); got != expected.Steps.FirstMinute {
+	if got := formatFixtureTime(batch.Observations.Steps[0].At); got != expected.Steps.FirstMinute {
 		t.Errorf("first step minute = %s, want %s", got, expected.Steps.FirstMinute)
 	}
-	if got := formatFixtureTime(batch.Steps[len(batch.Steps)-1].SampledAt); got != expected.Steps.LastMinute {
+	if got := formatFixtureTime(batch.Observations.Steps[len(batch.Observations.Steps)-1].At); got != expected.Steps.LastMinute {
 		t.Errorf("last step minute = %s, want %s", got, expected.Steps.LastMinute)
 	}
 }
 
 func checkRealHeartRate(t *testing.T, batch ParsedBatch, expected expectedFixture) {
 	t.Helper()
-	var minutes []HeartRateRow
-	for _, row := range batch.HeartRate {
-		if row.Source == typeActivity {
+	var minutes []health.HeartRateSample
+	for _, row := range batch.Observations.HeartRate {
+		if row.Source == health.TypeActivity {
 			minutes = append(minutes, row)
 		}
 	}
@@ -121,11 +122,11 @@ func checkRealHeartRate(t *testing.T, batch ParsedBatch, expected expectedFixtur
 	zepp := zeppSeries(t, "heartrate-auto.csv")
 	sums, counts := map[string]int{}, map[string]int{}
 	for _, row := range minutes {
-		if want, ok := zepp[row.SampledAt.Unix()]; !ok || want != row.BPM {
+		if want, ok := zepp[row.At.Unix()]; !ok || want != row.BPM {
 			t.Errorf("HR minute %s = %d, Zepp %d (present=%t)",
-				formatFixtureTime(row.SampledAt), row.BPM, want, ok)
+				formatFixtureTime(row.At), row.BPM, want, ok)
 		}
-		day := IstDayKey(row.SampledAt.Unix())
+		day := health.DayOf(row.At).Format(health.DateLayout)
 		sums[day] += row.BPM
 		counts[day]++
 	}
@@ -138,58 +139,41 @@ func checkRealHeartRate(t *testing.T, batch ParsedBatch, expected expectedFixtur
 			t.Errorf("mean HR on %s = %.1f, want %.1f", day, mean, want)
 		}
 	}
-	if got := formatFixtureTime(minutes[0].SampledAt); got != expected.HeartRate.First {
+	if got := formatFixtureTime(minutes[0].At); got != expected.HeartRate.First {
 		t.Errorf("first HR minute = %s, want %s", got, expected.HeartRate.First)
 	}
-	if got := formatFixtureTime(minutes[len(minutes)-1].SampledAt); got != expected.HeartRate.Last {
+	if got := formatFixtureTime(minutes[len(minutes)-1].At); got != expected.HeartRate.Last {
 		t.Errorf("last HR minute = %s, want %s", got, expected.HeartRate.Last)
 	}
 }
 
-func checkRealContinuousHeartRate(t *testing.T, batch ParsedBatch, expected expectedFixture) {
+func checkRealRecoveryHR(t *testing.T, batch ParsedBatch, expected expectedFixture) {
 	t.Helper()
-	var seconds []HeartRateRow
-	for _, row := range batch.HeartRate {
-		if row.Source == typeContinuousHR {
-			seconds = append(seconds, row)
-		}
-	}
 	want := expected.ContinuousHeartRate
-	if len(seconds) != want.Rows {
-		t.Fatalf("0x46 rows = %d, want %d", len(seconds), want.Rows)
+	if len(batch.Observations.RecoveryHR) != 1 || want.Rows != 180 {
+		t.Fatalf("recovery blocks = %d, want one 180-byte block", len(batch.Observations.RecoveryHR))
 	}
-	if got := formatFixtureTime(seconds[0].SampledAt); got != want.First {
-		t.Errorf("first 0x46 sample = %s, want %s", got, want.First)
-	}
-	if got := formatFixtureTime(seconds[len(seconds)-1].SampledAt); got != want.Last {
-		t.Errorf("last 0x46 sample = %s, want %s", got, want.Last)
-	}
-	if seconds[0].BPM != want.FirstBPM || seconds[len(seconds)-1].BPM != want.LastBPM {
-		t.Errorf("0x46 edge BPM = %d/%d, want %d/%d",
-			seconds[0].BPM, seconds[len(seconds)-1].BPM, want.FirstBPM, want.LastBPM)
-	}
-	for i, row := range seconds {
-		drift := row.SampledAt.Sub(seconds[0].SampledAt) - time.Duration(i)*time.Second
-		if drift != 0 {
-			t.Fatalf("0x46 sample %d is %v off the one-second cadence", i, drift)
-		}
+	block := batch.Observations.RecoveryHR[0]
+	if block.Count != want.Rows || int(block.BPM[0]) != want.FirstBPM || int(block.BPM[len(block.BPM)-1]) != want.LastBPM {
+		t.Errorf("0x46 block = count %d edges %d/%d, want %d edges %d/%d",
+			block.Count, block.BPM[0], block.BPM[len(block.BPM)-1], want.Rows, want.FirstBPM, want.LastBPM)
 	}
 }
 
 func checkRealTemperature(t *testing.T, batch ParsedBatch, expected expectedFixture) {
 	t.Helper()
 	want := expected.Temperature
-	rows := batch.Temperature
+	rows := batch.Observations.Temperature
 	if len(rows) == 0 {
 		t.Fatal("no temperature rows")
 	}
-	if rows[0].HundredthsC != want.FirstHundredths {
-		t.Errorf("first temperature = %d hundredths, want %d", rows[0].HundredthsC, want.FirstHundredths)
+	if rows[0].CentiC != want.FirstHundredths {
+		t.Errorf("first temperature = %d hundredths, want %d", rows[0].CentiC, want.FirstHundredths)
 	}
-	minimum, maximum := rows[0].HundredthsC, rows[0].HundredthsC
+	minimum, maximum := rows[0].CentiC, rows[0].CentiC
 	for _, row := range rows {
-		minimum = min(minimum, row.HundredthsC)
-		maximum = max(maximum, row.HundredthsC)
+		minimum = min(minimum, row.CentiC)
+		maximum = max(maximum, row.CentiC)
 	}
 	if minimum != want.MinHundredths || maximum != want.MaxHundredths {
 		t.Errorf("temperature range = %d..%d, want %d..%d",
@@ -199,22 +183,44 @@ func checkRealTemperature(t *testing.T, batch ParsedBatch, expected expectedFixt
 
 func checkRealScalarSeries(t *testing.T, batch ParsedBatch, expected expectedFixture) {
 	t.Helper()
-	checkScalarRange(t, "hrv", batch.HRV, expected.HRV.Rows, expected.HRV.MinRMSSD, expected.HRV.MaxRMSSD)
-	checkScalarRange(t, "respiration", batch.Respiration,
+	var stress []int
+	for _, row := range batch.Observations.Stress {
+		if !row.OutOfRange {
+			stress = append(stress, row.Stress)
+		}
+	}
+	checkScalarRange(t, "hrv", hrvValues(batch.Observations.HRV), expected.HRV.Rows, expected.HRV.MinRMSSD, expected.HRV.MaxRMSSD)
+	checkScalarRange(t, "respiration", respValues(batch.Observations.Resp),
 		expected.Respiration.Rows, expected.Respiration.MinBreaths, expected.Respiration.MaxBreaths)
-	checkScalarRange(t, "stress", batch.Stress,
+	checkScalarRange(t, "stress", stress,
 		expected.Stress.Rows, expected.Stress.MinValue, expected.Stress.MaxValue)
 }
 
-func checkScalarRange(t *testing.T, name string, rows []ScalarRow, wantRows, wantMin, wantMax int) {
-	t.Helper()
-	if len(rows) != wantRows {
-		t.Fatalf("%s rows = %d, want %d", name, len(rows), wantRows)
+func hrvValues(rows []health.HRVSample) []int {
+	out := make([]int, len(rows))
+	for i, row := range rows {
+		out[i] = int(row.RMSSDMS)
 	}
-	minimum, maximum := int(rows[0].Value), int(rows[0].Value)
-	for _, row := range rows {
-		minimum = min(minimum, int(row.Value))
-		maximum = max(maximum, int(row.Value))
+	return out
+}
+
+func respValues(rows []health.RespSample) []int {
+	out := make([]int, len(rows))
+	for i, row := range rows {
+		out[i] = int(row.BRMin)
+	}
+	return out
+}
+
+func checkScalarRange(t *testing.T, name string, values []int, wantRows, wantMin, wantMax int) {
+	t.Helper()
+	if len(values) != wantRows {
+		t.Fatalf("%s rows = %d, want %d", name, len(values), wantRows)
+	}
+	minimum, maximum := values[0], values[0]
+	for _, value := range values {
+		minimum = min(minimum, value)
+		maximum = max(maximum, value)
 	}
 	if minimum != wantMin || maximum != wantMax {
 		t.Errorf("%s range = %d..%d, want %d..%d", name, minimum, maximum, wantMin, wantMax)
@@ -223,12 +229,12 @@ func checkScalarRange(t *testing.T, name string, rows []ScalarRow, wantRows, wan
 
 func checkRealPAI(t *testing.T, batch ParsedBatch, expected expectedFixture) {
 	t.Helper()
-	if len(batch.PAI) != len(expected.PAI) {
-		t.Fatalf("PAI rows = %d, want %d", len(batch.PAI), len(expected.PAI))
+	if len(batch.Observations.PAI) != len(expected.PAI) {
+		t.Fatalf("PAI rows = %d, want %d", len(batch.Observations.PAI), len(expected.PAI))
 	}
 	for i, want := range expected.PAI {
-		got := batch.PAI[i]
-		if got.DayKey != want.DayKey || got.Score != want.Score ||
+		got := batch.Observations.PAI[i]
+		if got.DayKey.Format(health.DateLayout) != want.DayKey || got.Score != want.Score ||
 			!got.SampledAt.Equal(mustParseFixtureTime(t, want.SampledAt)) {
 			t.Errorf("PAI %d = %+v, want day=%s score=%d at=%s",
 				i, got, want.DayKey, want.Score, want.SampledAt)
@@ -238,36 +244,36 @@ func checkRealPAI(t *testing.T, batch ParsedBatch, expected expectedFixture) {
 
 func checkRealSleep(t *testing.T, batch ParsedBatch, expected expectedFixture) {
 	t.Helper()
-	var main, nap *SleepRow
-	for i := range batch.Sleep {
+	var main, nap *health.SleepRow
+	for i := range batch.Observations.Sleep {
 		switch {
-		case batch.Sleep[i].IsNap && nap == nil:
-			nap = &batch.Sleep[i]
-		case !batch.Sleep[i].IsNap && main == nil:
-			main = &batch.Sleep[i]
+		case batch.Observations.Sleep[i].IsNap && nap == nil:
+			nap = &batch.Observations.Sleep[i]
+		case !batch.Observations.Sleep[i].IsNap && main == nil:
+			main = &batch.Observations.Sleep[i]
 		}
 	}
 	if main == nil || nap == nil {
-		t.Fatalf("sleep rows = %+v, want one main and one nap", batch.Sleep)
+		t.Fatalf("sleep rows = %+v, want one main and one nap", batch.Observations.Sleep)
 	}
 	checkSleepRow(t, "main", *main, expected.Sleep.Main)
 	checkSleepRow(t, "nap", *nap, expected.Sleep.Nap)
 	checkSleepStagesAgainstZepp(t, *main, *nap)
 }
 
-func checkSleepRow(t *testing.T, name string, got SleepRow, want expectedSleep) {
+func checkSleepRow(t *testing.T, name string, got health.SleepRow, want expectedSleep) {
 	t.Helper()
-	if got.DayKey != want.DayKey || got.IsNap != want.IsNap ||
+	if got.DayKey.Format(health.DateLayout) != want.DayKey || got.IsNap != want.IsNap ||
 		!got.StartedAt.Equal(mustParseFixtureTime(t, want.StartedAt)) ||
 		!got.EndedAt.Equal(mustParseFixtureTime(t, want.EndedAt)) {
 		t.Errorf("%s identity = day=%s nap=%t %s..%s, want day=%s nap=%t %s..%s",
 			name, got.DayKey, got.IsNap, formatFixtureTime(got.StartedAt), formatFixtureTime(got.EndedAt),
 			want.DayKey, want.IsNap, want.StartedAt, want.EndedAt)
 	}
-	if got.TotalMins != want.TotalMins || got.DeepMins != want.DeepMins || got.REMMins != want.REMMins ||
+	if got.TotalMins != want.TotalMins || got.DeepMins != want.DeepMins || got.RemMins != want.REMMins ||
 		got.LightMins != want.LightMins || got.WakeMins != want.WakeMins {
 		t.Errorf("%s totals = %d/%d/%d/%d/%d, want %d/%d/%d/%d/%d", name,
-			got.TotalMins, got.DeepMins, got.REMMins, got.LightMins, got.WakeMins,
+			got.TotalMins, got.DeepMins, got.RemMins, got.LightMins, got.WakeMins,
 			want.TotalMins, want.DeepMins, want.REMMins, want.LightMins, want.WakeMins)
 	}
 	if len(got.Stages) != want.Stages {
@@ -288,7 +294,7 @@ func checkSleepRow(t *testing.T, name string, got SleepRow, want expectedSleep) 
 // checkSleepStagesAgainstZepp compares the parsed timelines with the stage runs
 // read from the Zepp sleep-minute export. The export labels the night one day
 // after the sleep day used by SLEEP and SPORT; times and stages are unchanged.
-func checkSleepStagesAgainstZepp(t *testing.T, main, nap SleepRow) {
+func checkSleepStagesAgainstZepp(t *testing.T, main, nap health.SleepRow) {
 	t.Helper()
 	runs := zeppSleepRuns(t)
 	if len(runs) < 22 {
@@ -298,7 +304,7 @@ func checkSleepStagesAgainstZepp(t *testing.T, main, nap SleepRow) {
 	compareStages(t, "nap", nap.Stages, runs[17:22])
 }
 
-func compareStages(t *testing.T, name string, got, want []SleepStage) {
+func compareStages(t *testing.T, name string, got, want []health.SleepStagePoint) {
 	t.Helper()
 	if len(got) != len(want) {
 		t.Fatalf("%s stage count = %d, want %d", name, len(got), len(want))
@@ -312,11 +318,11 @@ func compareStages(t *testing.T, name string, got, want []SleepStage) {
 	}
 }
 
-func zeppSleepRuns(t *testing.T) []SleepStage {
+func zeppSleepRuns(t *testing.T) []health.SleepStagePoint {
 	t.Helper()
 	rows := readZeppCSV(t, "sleep-minute.csv")
-	var out []SleepStage
-	var current SleepStage
+	var out []health.SleepStagePoint
+	var current health.SleepStagePoint
 	for _, row := range rows[1:] {
 		at, err := time.ParseInLocation("2006-01-02 15:04", row[0]+" "+row[1], istLocation())
 		if err != nil {
@@ -331,7 +337,7 @@ func zeppSleepRuns(t *testing.T) []SleepStage {
 			out[len(out)-1] = current
 			continue
 		}
-		current = SleepStage{Start: at.UTC(), End: at.Add(time.Minute).UTC(), Type: stageType}
+		current = health.SleepStagePoint{Start: at.UTC(), End: at.Add(time.Minute).UTC(), Type: stageType}
 		out = append(out, current)
 	}
 	return out
@@ -354,10 +360,10 @@ func zeppStageType(stage string) (int, bool) {
 func checkRealWorkout(t *testing.T, batch ParsedBatch, expected expectedFixture) {
 	t.Helper()
 	want := expected.Workout
-	if len(batch.Workouts) != 1 {
-		t.Fatalf("workouts = %d, want 1", len(batch.Workouts))
+	if len(batch.Observations.Workouts) != 1 {
+		t.Fatalf("workouts = %d, want 1", len(batch.Observations.Workouts))
 	}
-	got := batch.Workouts[0]
+	got := batch.Observations.Workouts[0]
 	if got.SportType != want.SportType || got.SportName != want.SportName {
 		t.Errorf("workout sport = %d/%q, want %d/%q", got.SportType, got.SportName, want.SportType, want.SportName)
 	}
@@ -376,25 +382,51 @@ func checkRealWorkout(t *testing.T, batch ParsedBatch, expected expectedFixture)
 	if got.Steps != nil {
 		t.Errorf("workout steps = %d, want absent", *got.Steps)
 	}
-	if result := batch.Types[typeWorkout]; result.Rows != 1 || result.Dropped != 0 {
+	if got.TrackID == nil || *got.TrackID != 1782094816 {
+		t.Errorf("workout track_id = %v, want 1782094816", got.TrackID)
+	}
+	if got.SportSubtype == nil || *got.SportSubtype != 6 {
+		t.Errorf("workout sport_subtype = %v, want 6", got.SportSubtype)
+	}
+	if got.ExerciseDurationS == nil || *got.ExerciseDurationS != 5383 {
+		t.Errorf("workout exercise_duration_s = %v, want 5383", got.ExerciseDurationS)
+	}
+	if got.TotalDurationS == nil || *got.TotalDurationS != 5383 {
+		t.Errorf("workout total_duration_s = %v, want 5383", got.TotalDurationS)
+	}
+	if got.AerobicTE == nil || *got.AerobicTE != float64(float32(3.4)) {
+		t.Errorf("workout aerobic_te = %v, want 3.4", got.AerobicTE)
+	}
+	if got.AnaerobicTE == nil || *got.AnaerobicTE != float64(float32(1.5)) {
+		t.Errorf("workout anaerobic_te = %v, want 1.5", got.AnaerobicTE)
+	}
+	if got.TrainingLoad == nil || *got.TrainingLoad != 63 {
+		t.Errorf("workout training_load = %v, want 63", got.TrainingLoad)
+	}
+	if got.VO2MaxRaw != nil {
+		t.Errorf("workout vo2max_raw = %d, want absent", *got.VO2MaxRaw)
+	}
+	if result := batch.Types[health.TypeWorkout]; result.Rows != 1 || result.Dropped != 0 {
 		t.Errorf("0x05 result = rows=%d dropped=%d, want 1/0", result.Rows, result.Dropped)
 	}
 
-	blocks, err := parseWorkoutDetailBlocks(fixtureBytes(t, typeWorkoutDetail))
-	if err != nil {
-		t.Fatalf("parse workout detail blocks: %v", err)
+	samples := batch.Observations.WorkoutHRSamples
+	if len(samples) != want.DetailSamples {
+		t.Errorf("detail samples = %d, want %d", len(samples), want.DetailSamples)
 	}
-	if len(blocks) != want.DetailBlocks {
-		t.Errorf("detail blocks = %d, want %d", len(blocks), want.DetailBlocks)
-	}
-	if len(blocks) == 0 {
-		return
-	}
-	if !blocks[0].at.Equal(mustParseFixtureTime(t, want.FirstDetailAt)) ||
-		!blocks[len(blocks)-1].at.Equal(mustParseFixtureTime(t, want.LastDetailAt)) {
-		t.Errorf("detail block span = %s..%s, want %s..%s",
-			formatFixtureTime(blocks[0].at), formatFixtureTime(blocks[len(blocks)-1].at),
-			want.FirstDetailAt, want.LastDetailAt)
+	if len(samples) != 0 {
+		if !samples[0].At.Equal(mustParseFixtureTime(t, want.FirstDetailAt)) ||
+			!samples[len(samples)-1].At.Equal(mustParseFixtureTime(t, want.LastDetailAt)) {
+			t.Errorf("detail sample span = %s..%s, want %s..%s",
+				formatFixtureTime(samples[0].At), formatFixtureTime(samples[len(samples)-1].At),
+				want.FirstDetailAt, want.LastDetailAt)
+		}
+		for _, sample := range samples {
+			if sample.TrackID != 1782094816 {
+				t.Errorf("detail sample track = %d, want 1782094816", sample.TrackID)
+				break
+			}
+		}
 	}
 	if got.HasDetail != want.HasDetail {
 		t.Errorf("workout hasDetail = %t, want %t", got.HasDetail, want.HasDetail)

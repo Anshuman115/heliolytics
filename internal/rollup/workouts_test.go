@@ -3,11 +3,11 @@ package rollup
 import (
 	"testing"
 
-	"github.com/Anshuman115/heliolytics/internal/store"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 func TestActivityCountsSeparateAutoAndKeepNullCalories(t *testing.T) {
-	rows := []store.ActivityRow{
+	rows := []health.ActivityRow{
 		{StartedAt: at(8, 0), Kind: "workout", Calories: new(300)},
 		{StartedAt: at(18, 0), Kind: "workout", Calories: new(366)},
 		{StartedAt: at(12, 0), Kind: "auto"},
@@ -20,12 +20,12 @@ func TestActivityCountsSeparateAutoAndKeepNullCalories(t *testing.T) {
 		t.Fatalf("calories = %v, want 666", calories)
 	}
 
-	noCalories := []store.ActivityRow{{StartedAt: at(8, 0), Kind: "workout", Calories: nil}}
+	noCalories := []health.ActivityRow{{StartedAt: at(8, 0), Kind: "workout", Calories: nil}}
 	if _, _, got := activityCounts(noCalories); got != nil {
 		t.Fatalf("unreported calories = %v, want NULL", got)
 	}
 
-	zero := []store.ActivityRow{{StartedAt: at(8, 0), Kind: "workout", Calories: new(0)}}
+	zero := []health.ActivityRow{{StartedAt: at(8, 0), Kind: "workout", Calories: new(0)}}
 	if _, _, got := activityCounts(zero); got == nil || *got != 0 {
 		t.Fatalf("reported zero = %v, want 0", got)
 	}

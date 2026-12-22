@@ -30,6 +30,7 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 	"github.com/Anshuman115/heliolytics/internal/testutil"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -50,11 +51,17 @@ var fixtureCodes = []string{
 }
 
 var appTables = []string{
-	"sync_sessions", "raw_blobs",
-	"heart_rate_samples", "step_samples", "temperature_samples", "hrv_samples",
+	"sync_sessions", "ingest_results", "raw_blobs",
+	"heart_rate_samples", "step_samples", "activity_detail_minutes", "temperature_samples", "hrv_samples", "sdnn_samples", "workout_effects",
+	"sleep_oxygen_nights", "sleep_oxygen_events",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
-	"pai_scores", "coverage", "daily_metrics", "profile", "auth_nonces",
+	"pai_scores", "pai_records", "workout_recovery_hr", "workout_hr_samples", "coverage", "transfer_cursors", "daily_metrics", "daily_energy", "profile", "auth_nonces",
+	"goals", "check_ins", "notes", "sleep_edits", "sleep_plan",
+	"phone_workouts", "phone_workout_samples", "workout_plans",
+	"manual_workouts", "activity_edits",
+	"battery_readings", "battery_module_info", "live_activity_snapshots",
+	"strap_auth_info", "strap_connection_size",
 }
 
 func testKeys() auth.KeySet {
@@ -81,6 +88,7 @@ func testConfig(keys auth.KeySet) config.Config {
 type stack struct {
 	handler http.Handler
 	db      *store.Store
+	sql     *pgxpool.Pool
 	keys    auth.KeySet
 }
 
@@ -92,19 +100,29 @@ func newStack(t *testing.T) *stack {
 		t.Fatalf("store.New: %v", err)
 	}
 	t.Cleanup(db.Close)
+	return stackOn(t, db, dsn)
+}
 
+// stackOn serves db and opens a separate pool for test-only SQL.
+func stackOn(t *testing.T, db *store.Store, dsn string) *stack {
+	t.Helper()
+	sql, err := pgxpool.New(t.Context(), dsn)
+	if err != nil {
+		t.Fatalf("pgxpool.New: %v", err)
+	}
+	t.Cleanup(sql.Close)
 	keys := testKeys()
-	return &stack{handler: newHandler(db, keys), db: db, keys: keys}
+	return &stack{handler: newHandler(db, keys), db: db, sql: sql, keys: keys}
 }
 
 func newHandler(db *store.Store, keys auth.KeySet) http.Handler {
 	return api.NewMux(db, testConfig(keys),
 		func(ctx context.Context, meta store.SessionMeta, catalog []byte,
-			blobs map[string][]byte) (store.IngestResult, error) {
+			blobs map[string][]byte) (ingest.Result, error) {
 			return ingest.Run(ctx, db, meta, catalog, blobs)
 		},
-		func(ctx context.Context, profile *store.Profile) error {
-			return ingest.UpdateProfile(ctx, db, profile)
+		func(ctx context.Context, patch store.ProfilePatch) error {
+			return ingest.UpdateProfile(ctx, db, patch)
 		},
 	)
 }
@@ -191,7 +209,7 @@ func (s *stack) upload(t *testing.T, kid string, session, catalog []byte,
 	return s.serve(s.newRequest(t, kid, http.MethodPost, "/api/ingest", "", body, contentType))
 }
 
-func (s *stack) uploadOK(t *testing.T, session, catalog []byte, blobs map[string][]byte) store.IngestResult {
+func (s *stack) uploadOK(t *testing.T, session, catalog []byte, blobs map[string][]byte) ingest.Result {
 	t.Helper()
 	recorder := s.upload(t, phoneKid, session, catalog, blobs)
 	if recorder.Code != http.StatusOK {
@@ -204,7 +222,7 @@ func (s *stack) count(t *testing.T, table string) int {
 	t.Helper()
 	var total int
 	ctx := context.Background()
-	if err := s.db.WithTx(ctx, func(tx pgx.Tx) error {
+	if err := pgx.BeginFunc(ctx, s.sql, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&total)
 	}); err != nil {
 		t.Fatalf("count %s: %v", table, err)
@@ -216,7 +234,7 @@ func (s *stack) countWhere(t *testing.T, table, clause string) int {
 	t.Helper()
 	var total int
 	ctx := context.Background()
-	if err := s.db.WithTx(ctx, func(tx pgx.Tx) error {
+	if err := pgx.BeginFunc(ctx, s.sql, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "SELECT count(*) FROM "+table+" WHERE "+clause).Scan(&total)
 	}); err != nil {
 		t.Fatalf("count %s where %s: %v", table, clause, err)
@@ -228,12 +246,34 @@ func (s *stack) queryText(t *testing.T, statement string, args ...any) string {
 	t.Helper()
 	var value string
 	ctx := context.Background()
-	if err := s.db.WithTx(ctx, func(tx pgx.Tx) error {
+	if err := pgx.BeginFunc(ctx, s.sql, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, statement, args...).Scan(&value)
 	}); err != nil {
 		t.Fatalf("query %q: %v", statement, err)
 	}
 	return value
+}
+
+type uiSpo2Sample struct {
+	at   time.Time
+	pct  int
+	auto bool
+}
+
+func uiSpo2Blob(samples []uiSpo2Sample) []byte {
+	out := make([]byte, 0, 1+len(samples)*65)
+	out = append(out, 0x02)
+	for _, sample := range samples {
+		record := make([]byte, 65)
+		binary.LittleEndian.PutUint32(record, uint32(sample.at.Unix()))
+		value := byte(sample.pct)
+		if sample.auto {
+			value |= 0x80
+		}
+		record[4] = value
+		out = append(out, record...)
+	}
+	return out
 }
 
 func (s *stack) tabulated(t *testing.T) map[string]int {
@@ -257,11 +297,16 @@ func (s *stack) daily(t *testing.T, day string) store.DayMetric {
 	return rows[0]
 }
 
+func (s *stack) dailyRows(t *testing.T) string {
+	t.Helper()
+	return s.queryText(t, `SELECT coalesce(jsonb_agg(to_jsonb(d) - 'updated_at' ORDER BY day_key), '[]')::text FROM daily_metrics d`)
+}
+
 func (s *stack) dailyKeys(t *testing.T) []string {
 	t.Helper()
 	var keys []string
 	ctx := context.Background()
-	if err := s.db.WithTx(ctx, func(tx pgx.Tx) error {
+	if err := pgx.BeginFunc(ctx, s.sql, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, "SELECT day_key::text FROM daily_metrics ORDER BY day_key")
 		if err != nil {
 			return err
@@ -312,9 +357,9 @@ func writePart(t *testing.T, writer *multipart.Writer, name string, data []byte)
 	}
 }
 
-func decodeResult(t *testing.T, recorder *httptest.ResponseRecorder) store.IngestResult {
+func decodeResult(t *testing.T, recorder *httptest.ResponseRecorder) ingest.Result {
 	t.Helper()
-	var result store.IngestResult
+	var result ingest.Result
 	if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil {
 		t.Fatalf("decode ingest result %q: %v", recorder.Body.String(), err)
 	}
@@ -542,6 +587,16 @@ func optionalDayText(value *time.Time) string {
 		return "null"
 	}
 	return value.Format("2006-01-02")
+}
+
+func optionalBoolText(value *bool) string {
+	if value == nil {
+		return "null"
+	}
+	if *value {
+		return "true"
+	}
+	return "false"
 }
 
 type failReader struct {

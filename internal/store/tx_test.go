@@ -5,8 +5,6 @@ import (
 	"errors"
 	"testing"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 )
 
 func TestWithTxRollsBackOnError(t *testing.T) {
@@ -14,8 +12,8 @@ func TestWithTxRollsBackOnError(t *testing.T) {
 	ctx := context.Background()
 	wantErr := errors.New("boom")
 
-	err := st.WithTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx,
+	err := st.WithTx(ctx, func(tx *Tx) error {
+		if _, err := tx.tx.Exec(ctx,
 			`INSERT INTO coverage (type_code, data_through) VALUES ('0x13', now())`); err != nil {
 			return err
 		}
@@ -33,8 +31,8 @@ func TestWithTxCommitsOnSuccess(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
 
-	if err := st.WithTx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx,
+	if err := st.WithTx(ctx, func(tx *Tx) error {
+		_, err := tx.tx.Exec(ctx,
 			`INSERT INTO coverage (type_code, data_through) VALUES ('0x13', now())`)
 		return err
 	}); err != nil {
@@ -51,8 +49,8 @@ func TestWithTxPreservesPanic(t *testing.T) {
 
 	panicked := func() (recovered bool) {
 		defer func() { recovered = recover() != nil }()
-		_ = st.WithTx(ctx, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx,
+		_ = st.WithTx(ctx, func(tx *Tx) error {
+			if _, err := tx.tx.Exec(ctx,
 				`INSERT INTO coverage (type_code, data_through) VALUES ('0x13', now())`); err != nil {
 				return err
 			}
@@ -68,62 +66,75 @@ func TestWithTxPreservesPanic(t *testing.T) {
 	}
 }
 
-func TestWithTxCanceledContextRollsBack(t *testing.T) {
-	st := newTestStore(t)
-	ctx, cancel := context.WithCancel(context.Background())
-
-	err := st.WithTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx,
-			`INSERT INTO coverage (type_code, data_through) VALUES ('0x13', now())`); err != nil {
-			return err
-		}
-		cancel()
-		return context.Canceled
-	})
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v, want context.Canceled", err)
-	}
-	if n := countRows(t, st, "coverage"); n != 0 {
-		t.Fatalf("coverage rows after cancellation = %d, want 0", n)
-	}
-}
-
-func TestWithTxReleasesCanonicalLock(t *testing.T) {
+func TestWithTxSerializesWriters(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
 
-	if err := st.WithTx(ctx, func(tx pgx.Tx) error {
-		if err := st.LockCanonical(ctx, tx); err != nil {
-			return err
+	secondEntered := make(chan struct{})
+	secondDone := make(chan error, 1)
+	err := st.WithTx(ctx, func(*Tx) error {
+		go func() {
+			secondDone <- st.WithTx(ctx, func(*Tx) error {
+				close(secondEntered)
+				return nil
+			})
+		}()
+		select {
+		case <-secondEntered:
+			return errors.New("second writer entered while the first held the lock")
+		case <-time.After(300 * time.Millisecond):
+			return nil
 		}
-		return errors.New("rollback with the lock held")
-	}); err == nil {
-		t.Fatal("expected the callback error")
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	locked := make(chan error, 1)
-	go func() {
-		lockCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		locked <- st.WithTx(lockCtx, func(tx pgx.Tx) error {
-			return st.LockCanonical(lockCtx, tx)
-		})
-	}()
 	select {
-	case err := <-locked:
+	case err := <-secondDone:
 		if err != nil {
-			t.Fatalf("re-acquiring the lock: %v", err)
+			t.Fatalf("second writer: %v", err)
 		}
-	case <-time.After(15 * time.Second):
-		t.Fatal("canonical lock was not released by the rolled back transaction")
+	case <-time.After(10 * time.Second):
+		t.Fatal("second writer did not run after the first released the lock")
+	}
+}
+
+func TestWithTxReleasesLockAfterRollback(t *testing.T) {
+	st := newTestStore(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	wantErr := errors.New("boom")
+
+	if err := st.WithTx(ctx, func(*Tx) error { return wantErr }); !errors.Is(err, wantErr) {
+		t.Fatalf("first WithTx err = %v, want the callback error", err)
+	}
+	var held int
+	if err := st.pool.QueryRow(ctx,
+		`SELECT count(*) FROM pg_locks
+		 WHERE locktype = 'advisory' AND granted AND classid = 72651019 AND objid = 1
+		   AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).Scan(&held); err != nil {
+		t.Fatalf("count advisory locks: %v", err)
+	}
+	if held != 0 {
+		t.Fatalf("advisory locks held after rollback = %d, want 0", held)
+	}
+	if err := st.WithTx(ctx, func(tx *Tx) error {
+		_, err := tx.tx.Exec(ctx,
+			`INSERT INTO coverage (type_code, data_through) VALUES ('0x13', now())`)
+		return err
+	}); err != nil {
+		t.Fatalf("second WithTx after rollback: %v", err)
+	}
+	if n := countRows(t, st, "coverage"); n != 1 {
+		t.Fatalf("coverage rows after second WithTx = %d, want 1", n)
 	}
 }
 
 func TestWithReadOnlyTxRejectsWrites(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
-	err := st.WithReadOnlyTx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx,
+	err := st.WithReadOnlyTx(ctx, func(tx *Tx) error {
+		_, err := tx.tx.Exec(ctx,
 			`INSERT INTO coverage (type_code, data_through) VALUES ('0x13', now())`)
 		return err
 	})

@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"strconv"
@@ -14,13 +15,16 @@ import (
 )
 
 const (
-	DefaultRateLimitPerMin        = 120
-	DefaultRateLimitPerKeyPerMin  = 600
-	DefaultRequestTimeoutSeconds  = 90
-	DefaultMaxConcurrentBodyReads = 2
+	defaultRateLimitPerMin        = 120
+	defaultRateLimitPerKeyPerMin  = 600
+	defaultRequestTimeoutSeconds  = 90
+	defaultMaxConcurrentBodyReads = 2
 
-	maxRequestTimeoutSeconds = 90
+	maxRequestTimeoutSeconds = defaultRequestTimeoutSeconds
 	defaultAddr              = ":8080"
+
+	// MaxRequestTimeout is the longest REQUEST_TIMEOUT_SECONDS Load accepts.
+	MaxRequestTimeout = maxRequestTimeoutSeconds * time.Second
 )
 
 type Config struct {
@@ -37,45 +41,58 @@ type Config struct {
 	BuiltAt                string
 }
 
-func Load() (Config, error) {
-	cfg := Config{
+func Defaults() Config {
+	return Config{
 		Addr:                   defaultAddr,
-		RateLimitPerMin:        DefaultRateLimitPerMin,
-		RateLimitPerKeyPerMin:  DefaultRateLimitPerKeyPerMin,
-		RequestTimeout:         DefaultRequestTimeoutSeconds * time.Second,
-		MaxConcurrentBodyReads: DefaultMaxConcurrentBodyReads,
+		RateLimitPerMin:        defaultRateLimitPerMin,
+		RateLimitPerKeyPerMin:  defaultRateLimitPerKeyPerMin,
+		RequestTimeout:         defaultRequestTimeoutSeconds * time.Second,
+		MaxConcurrentBodyReads: defaultMaxConcurrentBodyReads,
 	}
+}
+
+var keyEnvNames = map[string]string{
+	auth.KidWeb:   "HELIOLYTICS_WEB_API_KEY",
+	auth.KidPhone: "HELIOLYTICS_PHONE_API_KEY",
+}
+
+func Load() (Config, error) {
+	cfg := Defaults()
 
 	var err error
 	if cfg.DBURL, err = requiredEnv("DATABASE_URL"); err != nil {
 		return Config{}, err
 	}
-	web, err := requiredEnv("HELIOLYTICS_WEB_API_KEY")
+	web, err := requiredEnv(keyEnvNames[auth.KidWeb])
 	if err != nil {
 		return Config{}, err
 	}
-	phone, err := requiredEnv("HELIOLYTICS_PHONE_API_KEY")
+	phone, err := requiredEnv(keyEnvNames[auth.KidPhone])
 	if err != nil {
 		return Config{}, err
 	}
 	if cfg.Keys, err = auth.ParseKeys(web, phone); err != nil {
+		var keyErr *auth.KeyError
+		if errors.As(err, &keyErr) {
+			return Config{}, fmt.Errorf("config: %s: %w", keyEnvNames[keyErr.Kid], keyErr.Err)
+		}
 		return Config{}, fmt.Errorf("config: %w", err)
 	}
-	if cfg.Addr, err = stringEnv("ADDR", defaultAddr); err != nil {
+	if cfg.Addr, err = addrEnv(); err != nil {
 		return Config{}, err
 	}
-	if cfg.RateLimitPerMin, err = positiveIntEnv("RATE_LIMIT_PER_MIN", DefaultRateLimitPerMin, 0); err != nil {
+	if cfg.RateLimitPerMin, err = positiveIntEnv("RATE_LIMIT_PER_MIN", cfg.RateLimitPerMin, 0); err != nil {
 		return Config{}, err
 	}
-	if cfg.RateLimitPerKeyPerMin, err = positiveIntEnv("RATE_LIMIT_PER_KEY_PER_MIN", DefaultRateLimitPerKeyPerMin, 0); err != nil {
+	if cfg.RateLimitPerKeyPerMin, err = positiveIntEnv("RATE_LIMIT_PER_KEY_PER_MIN", cfg.RateLimitPerKeyPerMin, 0); err != nil {
 		return Config{}, err
 	}
-	timeout, err := positiveIntEnv("REQUEST_TIMEOUT_SECONDS", DefaultRequestTimeoutSeconds, maxRequestTimeoutSeconds)
+	timeout, err := positiveIntEnv("REQUEST_TIMEOUT_SECONDS", int(cfg.RequestTimeout/time.Second), maxRequestTimeoutSeconds)
 	if err != nil {
 		return Config{}, err
 	}
 	cfg.RequestTimeout = time.Duration(timeout) * time.Second
-	if cfg.MaxConcurrentBodyReads, err = positiveIntEnv("MAX_CONCURRENT_BODY_READS", DefaultMaxConcurrentBodyReads, 0); err != nil {
+	if cfg.MaxConcurrentBodyReads, err = positiveIntEnv("MAX_CONCURRENT_BODY_READS", cfg.MaxConcurrentBodyReads, 0); err != nil {
 		return Config{}, err
 	}
 	if cfg.TrustProxy, err = boolEnv("TRUST_PROXY", false); err != nil {
@@ -90,21 +107,38 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
-func requiredEnv(name string) (string, error) {
-	value, ok := os.LookupEnv(name)
-	if !ok || value == "" {
-		return "", fmt.Errorf("config: %s is required", name)
+func addrEnv() (string, error) {
+	value, ok := os.LookupEnv("ADDR")
+	if !ok {
+		return defaultAddr, nil
+	}
+	if value == "" {
+		return "", errors.New("config: ADDR must not be empty")
 	}
 	return value, nil
 }
 
-func stringEnv(name, def string) (string, error) {
-	value, ok := os.LookupEnv(name)
-	if !ok {
-		return def, nil
+// HealthURL returns the loopback /health URL for the port in ADDR. It reads
+// only ADDR, so it works without the server credentials.
+func HealthURL() (string, error) {
+	addr, err := addrEnv()
+	if err != nil {
+		return "", err
 	}
-	if value == "" {
-		return "", fmt.Errorf("config: %s must not be empty", name)
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", fmt.Errorf("config: ADDR is not host:port: %w", err)
+	}
+	if ip, err := netip.ParseAddr(host); host == "" || err == nil && ip.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port) + "/health", nil
+}
+
+func requiredEnv(name string) (string, error) {
+	value, ok := os.LookupEnv(name)
+	if !ok || value == "" {
+		return "", fmt.Errorf("config: %s is required", name)
 	}
 	return value, nil
 }

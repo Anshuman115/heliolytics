@@ -31,7 +31,9 @@ type Score struct {
 	UnmatchedReferences  []int
 }
 
-// ScoreIntervals matches predictions to references with temporal IoU >= 0.5.
+const iouThreshold = 0.5
+
+// ScoreIntervals matches predictions to references with temporal IoU >= iouThreshold.
 func ScoreIntervals(predictions, references []activity.Interval) Score {
 	score := Score{Predictions: len(predictions), References: len(references)}
 	score.Matches = maximumMatch(len(predictions), len(references), candidateEdges(predictions, references))
@@ -91,7 +93,7 @@ func candidateEdges(predictions, references []activity.Interval) []edge {
 				continue
 			}
 			union := spanSeconds(prediction) + spanSeconds(reference) - overlap
-			if union <= 0 || 2*overlap < union {
+			if union <= 0 || float64(overlap) < iouThreshold*float64(union) {
 				continue
 			}
 			micro := (overlap*2*iouScale + union) / (2 * union)

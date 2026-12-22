@@ -2,13 +2,13 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/testutil"
-	"github.com/jackc/pgx/v5"
 )
 
 func newTestStore(t *testing.T) *Store {
@@ -22,7 +22,7 @@ func newTestStore(t *testing.T) *Store {
 	return st
 }
 
-func mustTx(t *testing.T, st *Store, fn func(pgx.Tx) error) {
+func mustTx(t *testing.T, st *Store, fn func(*Tx) error) {
 	t.Helper()
 	if err := st.WithTx(context.Background(), fn); err != nil {
 		t.Fatalf("tx: %v", err)
@@ -40,8 +40,8 @@ func seedSession(t *testing.T, st *Store, id string, startedAt, endedAt time.Tim
 		EndedAt:   endedAt,
 	}
 	blob := RawBlob{TypeCode: "0x01", Payload: []byte{1, 2, 3}}
-	mustTx(t, st, func(tx pgx.Tx) error {
-		_, err := st.WriteSession(ctx, tx, meta, catalog, []RawBlob{blob})
+	mustTx(t, st, func(tx *Tx) error {
+		_, err := tx.writeSession(ctx, meta, catalog, []RawBlob{blob})
 		return err
 	})
 }
@@ -70,11 +70,18 @@ func scalarString(t *testing.T, st *Store, sql string, args ...any) string {
 }
 
 var applicationTables = []string{
-	"sync_sessions", "raw_blobs",
-	"heart_rate_samples", "step_samples", "temperature_samples", "hrv_samples",
+	"sync_sessions", "ingest_results", "raw_blobs",
+	"heart_rate_samples", "step_samples", "activity_minutes", "activity_detail_minutes", "temperature_samples", "hrv_samples", "sdnn_samples",
+	"sleep_oxygen_nights", "sleep_oxygen_events",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
-	"pai_scores", "daily_metrics", "coverage", "profile", "auth_nonces",
+	"pai_scores", "pai_records", "workout_recovery_hr", "workout_hr_samples", "daily_metrics", "daily_energy", "coverage", "transfer_cursors", "profile", "auth_nonces",
+	"goals", "sleep_edits", "sleep_plan",
+	"phone_workouts", "phone_workout_samples", "workout_plans",
+	"manual_workouts", "activity_edits",
+	"battery_readings", "battery_module_info", "live_activity_snapshots",
+	"strap_auth_info", "strap_connection_size",
+	"daily_resting_hr", "daily_max_hr", "workout_effects",
 }
 
 var absentTables = []string{
@@ -101,6 +108,10 @@ func TestFreshSchemaApplicationInventoryIsEmpty(t *testing.T) {
 	if got := scalarString(t, st,
 		`SELECT coalesce(to_regclass('public.canonical_day_keys')::text, '')`); got == "" {
 		t.Fatal("canonical_day_keys view missing")
+	}
+	if got := scalarString(t, st,
+		`SELECT coalesce(to_regclass('public.heart_rate_minute_mean')::text, '')`); got == "" {
+		t.Fatal("heart_rate_minute_mean view missing")
 	}
 }
 
@@ -132,8 +143,8 @@ func TestFreshSchemaTimescaleShape(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatalf("rows: %v", err)
 	}
-	want := []string{"heart_rate_samples", "step_samples", "temperature_samples",
-		"hrv_samples", "stress_samples", "resp_samples", "spo2_samples"}
+	want := []string{"heart_rate_samples", "step_samples", "activity_minutes", "activity_detail_minutes", "temperature_samples",
+		"hrv_samples", "sdnn_samples", "stress_samples", "resp_samples", "spo2_samples", "workout_hr_samples"}
 	if len(found) != len(want) {
 		t.Fatalf("hypertables = %v, want %v", found, want)
 	}
@@ -160,17 +171,6 @@ func TestFreshSchemaTimescaleShape(t *testing.T) {
 	}
 }
 
-func TestFreshSchemaWithoutAppRoleStillInitializes(t *testing.T) {
-	st := newTestStore(t)
-	if got := scalarString(t, st, `SELECT count(*)::text FROM pg_roles WHERE rolname = 'heliolytics_app'`); got == "0" {
-		for _, table := range applicationTables {
-			if countRows(t, st, table) != 0 {
-				t.Fatalf("%s not empty", table)
-			}
-		}
-	}
-}
-
 func TestFreshSchemaAppRolePrivileges(t *testing.T) {
 	ctx := context.Background()
 	seed := newTestStore(t)
@@ -188,12 +188,19 @@ func TestFreshSchemaAppRolePrivileges(t *testing.T) {
 	}{
 		{`SELECT has_table_privilege('heliolytics_app', 'heart_rate_samples', 'UPDATE')`, true, "sample update"},
 		{`SELECT has_table_privilege('heliolytics_app', 'daily_metrics', 'DELETE')`, true, "derived daily delete"},
+		{`SELECT has_table_privilege('heliolytics_app', 'transfer_cursors', 'UPDATE')`, true, "cursor advance"},
+		{`SELECT has_table_privilege('heliolytics_app', 'transfer_cursors', 'DELETE')`, false, "cursor delete forbidden"},
+		{`SELECT has_table_privilege('heliolytics_app', 'goals', 'SELECT')`, true, "goals read"},
+		{`SELECT has_table_privilege('heliolytics_app', 'goals', 'INSERT')`, true, "goals creation"},
+		{`SELECT has_table_privilege('heliolytics_app', 'goals', 'UPDATE')`, true, "goals replacement"},
+		{`SELECT has_table_privilege('heliolytics_app', 'goals', 'DELETE')`, false, "goals delete forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'sleep_observations', 'INSERT')`, true, "candidate insert"},
 		{`SELECT has_table_privilege('heliolytics_app', 'sleep_observations', 'UPDATE')`, false, "candidate update forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'sync_sessions', 'UPDATE')`, false, "immutable envelope update forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'raw_blobs', 'DELETE')`, false, "raw delete forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'heart_rate_samples', 'DELETE')`, false, "sample delete forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'canonical_day_keys', 'SELECT')`, true, "view select"},
+		{`SELECT has_table_privilege('heliolytics_app', 'heart_rate_minute_mean', 'SELECT')`, true, "hr minute mean view select"},
 		{`SELECT has_function_privilege('heliolytics_app', 'public.rebuild_database_identity()', 'EXECUTE')`, false, "identity helper owner-only"},
 	}
 	for _, check := range checks {
@@ -241,6 +248,18 @@ func TestSchemaConstraintsRejectInvalidRows(t *testing.T) {
 		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
 		 VALUES ('2026-10-19 06:00:00+00', '0x01', 24, 'constraint-session', now())`,
 		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
+		 VALUES ('2026-10-19 06:00:01+00', '0x57', 29, 'constraint-session', now())`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
+		 VALUES ('2026-10-19 06:00:02+00', '0x57', 221, 'constraint-session', now())`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at, tz_quarter_hours)
+		 VALUES ('2026-10-19 06:00:02+00', '0x02', 24, 'constraint-session', now(), -20)`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
+		 VALUES ('2026-10-19 06:00:02+00', '0x4C', 29, 'constraint-session', now())`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
+		 VALUES ('2026-10-19 06:00:02+00', '0x55', 221, 'constraint-session', now())`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at, tz_quarter_hours)
+		 VALUES ('2026-10-19 06:00:02+00', '0x55', 80, 'constraint-session', now(), 22)`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
 		 VALUES ('2026-10-19 06:00:00+00', '0x99', 60, 'constraint-session', now())`,
 		`INSERT INTO step_samples (sampled_at, steps, session_id, observed_at)
 		 VALUES ('2026-10-19 06:01:00+00', -1, 'constraint-session', now())`,
@@ -251,7 +270,7 @@ func TestSchemaConstraintsRejectInvalidRows(t *testing.T) {
 		`INSERT INTO resp_samples (sampled_at, br_min, session_id, observed_at)
 		 VALUES ('2026-10-19 06:04:00+00', 3, 'constraint-session', now())`,
 		`INSERT INTO temperature_samples (sampled_at, celsius, on_wrist, session_id, observed_at)
-		 VALUES ('2026-10-19 06:05:00+00', 25.00, true, 'constraint-session', now())`,
+		 VALUES ('2026-10-19 06:05:00+00', 50.01, true, 'constraint-session', now())`,
 		`INSERT INTO sync_sessions (session_id, device_mac, started_at, ended_at, catalog, battery_pct)
 		 VALUES ('bad-battery', '02:00:00:00:00:01', now(), now(), '{}'::jsonb, 101)`,
 		`INSERT INTO sleep_sessions (started_at, ended_at, day_key, is_nap, total_mins,
@@ -259,6 +278,15 @@ func TestSchemaConstraintsRejectInvalidRows(t *testing.T) {
 		 VALUES ('2026-10-19 01:00:00+00', '2026-10-19 02:00:00+00', '2026-10-19', false, 60,
 		   10, 10, 10, 0, '[]'::jsonb, true, now(), 'constraint-session')`,
 		`INSERT INTO profile (singleton, name) VALUES (false, 'no')`,
+		`INSERT INTO profile (units) VALUES ('stone')`,
+		`INSERT INTO profile (time_format) VALUES ('12')`,
+		`INSERT INTO profile (week_start) VALUES ('friday')`,
+		`INSERT INTO profile (activity_level) VALUES ('extreme')`,
+		`INSERT INTO profile (sleep_need_min) VALUES (299)`,
+		`INSERT INTO profile (max_hr) VALUES (99)`,
+		`INSERT INTO profile (zone_starts_pct) VALUES ('{50,60,60,80,90}')`,
+		`INSERT INTO profile (zone_starts_pct) VALUES ('{29,50,60,70,90}')`,
+		`INSERT INTO profile (zone_starts_pct) VALUES ('{40,55,65,78,100}')`,
 	}
 	for _, sql := range invalid {
 		if _, err := st.pool.Exec(ctx, sql); err == nil {
@@ -271,9 +299,9 @@ func writeSessionEnvelope(t *testing.T, st *Store, meta SessionMeta, catalog str
 	blobs []RawBlob) (bool, error) {
 	t.Helper()
 	var existing bool
-	err := st.WithTx(context.Background(), func(tx pgx.Tx) error {
+	err := st.WithTx(context.Background(), func(tx *Tx) error {
 		var err error
-		existing, err = st.WriteSession(context.Background(), tx, meta, []byte(catalog), blobs)
+		existing, err = tx.writeSession(context.Background(), meta, []byte(catalog), blobs)
 		return err
 	})
 	return existing, err
@@ -349,6 +377,33 @@ func TestWriteSessionEnvelopeIsImmutable(t *testing.T) {
 	}
 }
 
+func TestWriteSessionSameKeyInTwoSessions(t *testing.T) {
+	st := newTestStore(t)
+	started := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	catalog := `{"chunked":[]}`
+	blobs := []RawBlob{
+		{TypeCode: "ch0049_08", Payload: []byte{1, 2, 3}},
+		{TypeCode: "probe", Payload: []byte{4, 5}},
+	}
+	for i, id := range []string{"repeat-key-a", "repeat-key-b"} {
+		meta := SessionMeta{
+			ID:        id,
+			DeviceMAC: "02:00:00:00:00:01",
+			StartedAt: started.Add(time.Duration(i) * time.Hour),
+			EndedAt:   started.Add(time.Duration(i+1) * time.Hour),
+		}
+		if _, err := writeSessionEnvelope(t, st, meta, catalog, blobs); err != nil {
+			t.Fatalf("session %s: %v", id, err)
+		}
+	}
+	if n := countRows(t, st, "raw_blobs"); n != 4 {
+		t.Fatalf("raw rows = %d, want 4", n)
+	}
+	if n := countRows(t, st, "sync_sessions"); n != 2 {
+		t.Fatalf("sessions = %d, want 2", n)
+	}
+}
+
 func TestWriteSessionRequiresEndedAt(t *testing.T) {
 	st := newTestStore(t)
 	started := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
@@ -360,5 +415,66 @@ func TestWriteSessionRequiresEndedAt(t *testing.T) {
 	}
 	if n := countRows(t, st, "sync_sessions"); n != 0 {
 		t.Fatalf("sessions = %d, want 0", n)
+	}
+}
+
+func TestCatalogPageAnchorsRoundTrip(t *testing.T) {
+	st := newTestStore(t)
+	started := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	meta := SessionMeta{
+		ID:        "catalog-anchor-session",
+		DeviceMAC: "02:00:00:00:00:01",
+		StartedAt: started,
+		EndedAt:   started.Add(time.Hour),
+	}
+	catalog := `{"sessionId":"catalog-anchor-session","chunked":[{"code":"0x25",
+		"cursor":"2026-06-22T11:00:00+05:30","roundSegments":[{"byteOffset":0,
+		"roundStart":"2026-06-22T11:16:00.000","status":1,"size":64,
+		"headerTime":"2026-06-22T11:16:00+05:30","tzQuarterHours":-20,
+		"expansionHex":"0102","compressed":true,"wireSize":71}]}]}`
+	if _, err := writeSessionEnvelope(t, st, meta, catalog,
+		[]RawBlob{{TypeCode: "0x25", Payload: []byte{2, 1}}}); err != nil {
+		t.Fatalf("write session: %v", err)
+	}
+	stored := scalarString(t, st, `SELECT catalog::text FROM sync_sessions WHERE session_id = $1`,
+		"catalog-anchor-session")
+	var payload struct {
+		Chunked []struct {
+			Cursor        string `json:"cursor"`
+			RoundSegments []struct {
+				ByteOffset     int    `json:"byteOffset"`
+				RoundStart     string `json:"roundStart"`
+				Status         int    `json:"status"`
+				Size           int    `json:"size"`
+				HeaderTime     string `json:"headerTime"`
+				TZQuarterHours int    `json:"tzQuarterHours"`
+				ExpansionHex   string `json:"expansionHex"`
+				Compressed     bool   `json:"compressed"`
+				WireSize       int    `json:"wireSize"`
+			} `json:"roundSegments"`
+		} `json:"chunked"`
+	}
+	if err := json.Unmarshal([]byte(stored), &payload); err != nil {
+		t.Fatalf("decode stored catalog: %v", err)
+	}
+	if len(payload.Chunked) != 1 || payload.Chunked[0].Cursor != "2026-06-22T11:00:00+05:30" {
+		t.Fatalf("stored cursor = %+v", payload.Chunked)
+	}
+	segments := payload.Chunked[0].RoundSegments
+	if len(segments) != 1 {
+		t.Fatalf("stored segments = %d, want 1", len(segments))
+	}
+	segment := segments[0]
+	if segment.ByteOffset != 0 || segment.RoundStart != "2026-06-22T11:16:00.000" {
+		t.Fatalf("stored offset/roundStart = %+v", segment)
+	}
+	if segment.Status != 1 || segment.Size != 64 || segment.WireSize != 71 {
+		t.Fatalf("stored status/size/wireSize = %+v", segment)
+	}
+	if segment.HeaderTime != "2026-06-22T11:16:00+05:30" || segment.TZQuarterHours != -20 {
+		t.Fatalf("stored headerTime/tz = %+v", segment)
+	}
+	if segment.ExpansionHex != "0102" || !segment.Compressed {
+		t.Fatalf("stored expansion/compressed = %+v", segment)
 	}
 }

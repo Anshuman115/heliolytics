@@ -3,27 +3,22 @@ package store
 import (
 	"encoding/json"
 	"fmt"
-	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
-type SleepStagePoint struct {
-	Start time.Time `json:"start"`
-	End   time.Time `json:"end"`
-	Type  int       `json:"type"`
-}
-
-func encodeSleepStages(st []SleepStagePoint) ([]byte, error) {
+func encodeSleepStages(st []health.SleepStagePoint) ([]byte, error) {
 	if st == nil {
-		st = []SleepStagePoint{}
+		st = []health.SleepStagePoint{}
 	}
 	return json.Marshal(st)
 }
 
-func decodeSleepStages(raw []byte) ([]SleepStagePoint, error) {
+func decodeSleepStages(raw []byte) ([]health.SleepStagePoint, error) {
 	if len(raw) == 0 {
 		return nil, fmt.Errorf("sleep session stages missing")
 	}
-	var out []SleepStagePoint
+	var out []health.SleepStagePoint
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, fmt.Errorf("sleep session stages invalid: %w", err)
 	}

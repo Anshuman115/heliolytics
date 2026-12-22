@@ -26,13 +26,8 @@ func (s *Store) ListHealthSamplesCompact(ctx context.Context, from, to string) (
 	out := make([]SeriesDay, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, SeriesDay{
-			Metric: r.Metric,
-			CompactDay: CompactDay{
-				DayKey:    r.DayKey.Time.Format(dateLayout),
-				StartTime: r.StartTime.Time,
-				Offsets:   r.Offsets,
-				Values:    r.Values,
-			},
+			Metric:     r.Metric,
+			CompactDay: compactDay(r.DayKey, r.StartTime, r.Offsets, r.Values),
 		})
 	}
 	return out, nil

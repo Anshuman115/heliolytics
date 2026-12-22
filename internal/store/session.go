@@ -13,12 +13,35 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// WriteSession stores one immutable envelope with its complete raw set. It
-// returns true when an identical envelope already exists, which is a legal
-// retry and never permission to skip parsing.
-func (s *Store) WriteSession(ctx context.Context, tx pgx.Tx, meta SessionMeta,
+func (t *Tx) RetryResult(ctx context.Context, meta SessionMeta, catalog []byte, blobs []RawBlob) ([]byte, error) {
+	stored, err := t.q.GetIngestResult(ctx, meta.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	canonical, err := canonicalJSON(catalog)
+	if err != nil {
+		return nil, conflict("catalog changed")
+	}
+	normalized, err := normalizeBlobs(blobs)
+	if err != nil {
+		return nil, err
+	}
+	if err := compareStoredSession(ctx, t.q, stored.SyncSession, meta.Normalized(), canonical, normalized); err != nil {
+		return nil, err
+	}
+	return stored.Response, nil
+}
+
+func (t *Tx) SaveIngestResult(ctx context.Context, id string, response []byte) error {
+	return t.q.InsertIngestResult(ctx, db.InsertIngestResultParams{SessionID: id, Response: response})
+}
+
+func (t *Tx) writeSession(ctx context.Context, meta SessionMeta,
 	catalog []byte, blobs []RawBlob) (bool, error) {
-	if err := validateSessionMeta(meta); err != nil {
+	if err := meta.Validate(); err != nil {
 		return false, err
 	}
 	meta = meta.Normalized()
@@ -31,7 +54,7 @@ func (s *Store) WriteSession(ctx context.Context, tx pgx.Tx, meta SessionMeta,
 		return false, err
 	}
 
-	q := db.New(tx)
+	q := t.q
 	stored, err := q.GetSessionEnvelope(ctx, meta.ID)
 	switch {
 	case err == nil:
@@ -44,7 +67,12 @@ func (s *Store) WriteSession(ctx context.Context, tx pgx.Tx, meta SessionMeta,
 		return false, err
 	}
 
+	var receivedAt pgtype.Timestamptz
+	if !meta.ReceivedAt.IsZero() {
+		receivedAt = tsAt(meta.ReceivedAt)
+	}
 	if err := q.InsertSession(ctx, db.InsertSessionParams{
+		ReceivedAt: receivedAt,
 		SessionID:  meta.ID,
 		DeviceMac:  meta.DeviceMAC,
 		StartedAt:  tsAt(meta.StartedAt),

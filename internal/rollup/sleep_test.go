@@ -4,20 +4,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Anshuman115/heliolytics/internal/store"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
-var testDay = time.Date(2026, 10, 20, 0, 0, 0, 0, store.IST)
+var testDay = time.Date(2026, 10, 20, 0, 0, 0, 0, health.IST)
 
 func at(hour, minute int) time.Time {
 	return testDay.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
 }
 
-func testSleep(start, end time.Time, total, deep, rem, light, wake int, score int, nap bool) store.SleepRow {
-	return store.SleepRow{
+func testSleep(start, end time.Time, total, deep, rem, light, wake int, score int, nap bool) health.SleepRow {
+	return health.SleepRow{
 		StartedAt: start,
 		EndedAt:   end,
-		DayKey:    dayStart(testDay),
+		DayKey:    health.DayOf(testDay),
 		IsNap:     nap,
 		Score:     new(score),
 		TotalMins: total,
@@ -29,7 +29,7 @@ func testSleep(start, end time.Time, total, deep, rem, light, wake int, score in
 }
 
 func TestSleepUnionExcludesInterSessionGap(t *testing.T) {
-	rows := []store.SleepRow{
+	rows := []health.SleepRow{
 		testSleep(at(22, 0), at(25, 0), 120, 40, 30, 50, 10, 70, false),
 		testSleep(at(27, 0), at(30, 0), 100, 30, 30, 40, 5, 90, false),
 	}
@@ -46,7 +46,7 @@ func TestSleepUnionExcludesInterSessionGap(t *testing.T) {
 }
 
 func TestSleepScoreComesFromLongestSession(t *testing.T) {
-	rows := []store.SleepRow{
+	rows := []health.SleepRow{
 		testSleep(at(22, 0), at(25, 0), 120, 40, 30, 50, 10, 70, false),
 		testSleep(at(27, 0), at(30, 0), 100, 30, 30, 40, 5, 90, false),
 	}
@@ -72,7 +72,7 @@ func TestSleepScoreComesFromLongestSession(t *testing.T) {
 }
 
 func TestNapOnlyDayKeepsMainValuesNull(t *testing.T) {
-	rows := []store.SleepRow{
+	rows := []health.SleepRow{
 		testSleep(at(14, 0), at(15, 0), 60, 20, 20, 20, 0, 60, true),
 	}
 	got := summarizeSleep(rows, testDay)
@@ -88,22 +88,22 @@ func TestNapOnlyDayKeepsMainValuesNull(t *testing.T) {
 }
 
 func TestNightFloorBoundary(t *testing.T) {
-	short := []store.SleepRow{testSleep(at(1, 0), at(3, 59), 179, 60, 60, 59, 0, 60, false)}
+	short := []health.SleepRow{testSleep(at(1, 0), at(3, 59), 179, 60, 60, 59, 0, 60, false)}
 	if summarizeSleep(short, testDay).quality {
 		t.Fatal("179 minute union must stay below the night floor")
 	}
-	full := []store.SleepRow{testSleep(at(1, 0), at(4, 0), 180, 60, 60, 60, 0, 60, false)}
+	full := []health.SleepRow{testSleep(at(1, 0), at(4, 0), 180, 60, 60, 60, 0, 60, false)}
 	if !summarizeSleep(full, testDay).quality {
 		t.Fatal("180 minute union must clear the night floor")
 	}
 }
 
 func TestSleepSummaryIgnoresOtherDays(t *testing.T) {
-	rows := []store.SleepRow{
+	rows := []health.SleepRow{
 		testSleep(at(1, 0), at(4, 0), 180, 60, 60, 60, 0, 60, false),
 		{
 			StartedAt: at(1, 0), EndedAt: at(4, 0),
-			DayKey: dayStart(testDay.AddDate(0, 0, -1)),
+			DayKey: health.DayOf(testDay.AddDate(0, 0, -1)),
 			Score:  new(10), TotalMins: 180, DeepMins: 60, RemMins: 60, LightMins: 60,
 		},
 	}

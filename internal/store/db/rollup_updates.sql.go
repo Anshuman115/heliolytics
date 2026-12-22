@@ -11,6 +11,92 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const canonicalDayBounds = `-- name: CanonicalDayBounds :one
+SELECT min(b.day_key)::date AS first_day, max(b.day_key)::date AS last_day
+FROM (
+  (SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM step_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM step_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM temperature_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM temperature_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM hrv_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM hrv_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM sdnn_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM sdnn_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM stress_samples WHERE source = '0x13' AND NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM stress_samples WHERE source = '0x13' AND NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM resp_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM resp_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM spo2_samples WHERE NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM spo2_samples WHERE NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM sleep_sessions ORDER BY day_key ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM sleep_sessions ORDER BY day_key DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM activities ORDER BY day_key ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM activities ORDER BY day_key DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM manual_workouts ORDER BY day_key ASC LIMIT 1)
+  UNION ALL
+  (SELECT ((ended_at - interval '1 microsecond') AT TIME ZONE 'Asia/Kolkata')::date
+   FROM manual_workouts ORDER BY ended_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT ((edited_start AT TIME ZONE 'Asia/Kolkata')::date)
+   FROM activity_edits WHERE edited_start IS NOT NULL ORDER BY edited_start ASC LIMIT 1)
+  UNION ALL
+  (SELECT ((edited_end - interval '1 microsecond') AT TIME ZONE 'Asia/Kolkata')::date
+   FROM activity_edits WHERE edited_end IS NOT NULL ORDER BY edited_end DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM pai_scores ORDER BY day_key ASC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM pai_scores ORDER BY day_key DESC LIMIT 1)
+  UNION ALL
+  (SELECT day_key FROM phone_workouts WHERE state = 'finished' ORDER BY day_key ASC LIMIT 1)
+  UNION ALL
+  (SELECT ((ended_at - interval '1 microsecond') AT TIME ZONE 'Asia/Kolkata')::date
+   FROM phone_workouts WHERE state = 'finished' ORDER BY ended_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT ps.day_key FROM phone_workout_samples ps
+   JOIN phone_workouts pw ON pw.client_id = ps.client_id
+   WHERE pw.state = 'finished' ORDER BY ps.ts ASC LIMIT 1)
+  UNION ALL
+  (SELECT ps.day_key FROM phone_workout_samples ps
+   JOIN phone_workouts pw ON pw.client_id = ps.client_id
+   WHERE pw.state = 'finished' ORDER BY ps.ts DESC LIMIT 1)
+) AS b
+`
+
+type CanonicalDayBoundsRow struct {
+	FirstDay pgtype.Date `json:"first_day"`
+	LastDay  pgtype.Date `json:"last_day"`
+}
+
+// First and last supported day: each table contributes its two end probes.
+func (q *Queries) CanonicalDayBounds(ctx context.Context) (CanonicalDayBoundsRow, error) {
+	row := q.db.QueryRow(ctx, canonicalDayBounds)
+	var i CanonicalDayBoundsRow
+	err := row.Scan(&i.FirstDay, &i.LastDay)
+	return i, err
+}
+
 const deleteUnsupportedDailyRows = `-- name: DeleteUnsupportedDailyRows :many
 DELETE FROM daily_metrics
 WHERE day_key = ANY($1::date[])
@@ -64,22 +150,44 @@ WITH bounds AS (
 SELECT b.day::date AS day
 FROM bounds b
 WHERE EXISTS (SELECT 1 FROM heart_rate_samples s
-              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at)
+              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND s.source = '0x01'
+                AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM step_samples s
-              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at)
+              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM temperature_samples s
-              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at)
+              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM hrv_samples s
-              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at)
+              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND NOT s.out_of_range)
+   OR EXISTS (SELECT 1 FROM sdnn_samples s
+              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM stress_samples s
-              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at)
+              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND s.source = '0x13' AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM resp_samples s
-              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at)
+              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM spo2_samples s
-              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at)
+              WHERE s.sampled_at >= b.from_at AND s.sampled_at < b.to_at
+                AND NOT s.out_of_range)
    OR EXISTS (SELECT 1 FROM sleep_sessions ss WHERE ss.day_key = b.day)
    OR EXISTS (SELECT 1 FROM activities a WHERE a.day_key = b.day)
+   OR EXISTS (SELECT 1 FROM manual_workouts mw
+              WHERE mw.started_at < b.to_at AND mw.ended_at > b.from_at)
+   OR EXISTS (SELECT 1 FROM activity_edits ae
+              WHERE ae.edited_start IS NOT NULL
+                AND ae.edited_start < b.to_at AND ae.edited_end > b.from_at)
    OR EXISTS (SELECT 1 FROM pai_scores p WHERE p.day_key = b.day)
+   OR EXISTS (SELECT 1 FROM phone_workouts pw
+              WHERE pw.state = 'finished' AND pw.day_key <= b.day
+                AND ((pw.ended_at - interval '1 microsecond') AT TIME ZONE 'Asia/Kolkata')::date >= b.day)
+   OR EXISTS (SELECT 1 FROM phone_workout_samples ps
+              JOIN phone_workouts pw ON pw.client_id = ps.client_id
+              WHERE pw.state = 'finished' AND ps.day_key = b.day)
 ORDER BY b.day ASC
 `
 

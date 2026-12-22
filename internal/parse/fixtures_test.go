@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 const (
@@ -19,7 +21,7 @@ const (
 )
 
 func istLocation() *time.Location {
-	return time.FixedZone("IST", int(istOffsetSec))
+	return health.IST
 }
 
 func mustReadFixture(t testing.TB, name ...string) []byte {
@@ -76,15 +78,12 @@ func loadFixtureSession(t testing.TB) fixtureSession {
 func loadFixtureWindow(t testing.TB) Window {
 	t.Helper()
 	session := loadFixtureSession(t)
-	return Window{
-		StartedAt: mustParseFixtureTime(t, session.StartedAt),
-		EndedAt:   mustParseFixtureTime(t, session.EndedAt),
-	}
+	return Window{Now: mustParseFixtureTime(t, session.EndedAt)}
 }
 
 func loadFixtureCatalog(t testing.TB) Catalog {
 	t.Helper()
-	catalog, err := ParseCatalog(mustReadFixture(t, "catalog.json"))
+	catalog, err := ParseCatalog(mustReadFixture(t, "catalog.json"), "fixture-dumpp-2026-06-22")
 	if err != nil {
 		t.Fatalf("decode catalog.json: %v", err)
 	}
@@ -98,7 +97,7 @@ type expectedType struct {
 	Status           string   `json:"status"`
 	Rows             int      `json:"rows"`
 	Dropped          int      `json:"dropped"`
-	TrailingBytes    int      `json:"trailingBytes"`
+	Flagged          int      `json:"flagged"`
 	ProcessedThrough *string  `json:"processedThrough"`
 	Warnings         []string `json:"warnings"`
 }
@@ -185,7 +184,7 @@ type expectedFixture struct {
 		MaxHR         int    `json:"max_hr"`
 		MinHR         int    `json:"min_hr"`
 		HasDetail     bool   `json:"has_detail"`
-		DetailBlocks  int    `json:"detail_blocks"`
+		DetailSamples int    `json:"detail_samples"`
 		FirstDetailAt string `json:"first_detail_at"`
 		LastDetailAt  string `json:"last_detail_at"`
 	} `json:"workout"`
@@ -340,9 +339,9 @@ func segmentCatalog(code string, offsets []int) Catalog {
 	if len(offsets) == 0 {
 		return Catalog{}
 	}
-	segments := make([]RoundSegment, len(offsets))
+	segments := make([]roundSegment, len(offsets))
 	for i, offset := range offsets {
-		segments[i] = RoundSegment{ByteOffset: offset}
+		segments[i] = roundSegment{ByteOffset: offset}
 	}
-	return Catalog{Chunked: []CatalogEntry{{Code: code, RoundSegments: segments}}}
+	return Catalog{Chunked: []catalogEntry{{Code: code, RoundSegments: segments}}}
 }

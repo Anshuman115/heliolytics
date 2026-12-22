@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 type exportFile struct {
@@ -46,7 +48,7 @@ func writeExport(t *testing.T, files exportFile) Sources {
 
 func minuteRows(t *testing.T, date, start string, count, steps int) []string {
 	t.Helper()
-	begin, err := time.ParseInLocation("2006-01-02 15:04", date+" "+start, ist)
+	begin, err := time.ParseInLocation("2006-01-02 15:04", date+" "+start, health.IST)
 	if err != nil {
 		t.Fatalf("parse minute start: %v", err)
 	}

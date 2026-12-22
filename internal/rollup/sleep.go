@@ -5,7 +5,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/Anshuman115/heliolytics/internal/store"
+	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 const nightFloorMinutes = 180
@@ -64,10 +64,10 @@ type sleepDay struct {
 	efficiency *int
 }
 
-func summarizeSleep(rows []store.SleepRow, day time.Time) sleepDay {
+func summarizeSleep(rows []health.SleepRow, day time.Time) sleepDay {
 	var out sleepDay
 	spans := make([]span, 0, len(rows))
-	var best *store.SleepRow
+	var best *health.SleepRow
 	asleep, deep, rem, light, wake := 0, 0, 0, 0, 0
 	for i := range rows {
 		row := rows[i]

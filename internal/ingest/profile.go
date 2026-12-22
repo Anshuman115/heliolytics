@@ -6,51 +6,36 @@ import (
 
 	"github.com/Anshuman115/heliolytics/internal/rollup"
 	"github.com/Anshuman115/heliolytics/internal/store"
-	"github.com/jackc/pgx/v5"
 )
 
-// UpdateProfile replaces the singleton profile. A birth date or sex change
-// recomputes every historical load and readiness row in the same transaction.
-func UpdateProfile(ctx context.Context, st *store.Store, profile *store.Profile) error {
-	return st.WithTx(ctx, func(tx pgx.Tx) error {
-		if err := st.LockCanonical(ctx, tx); err != nil {
-			return err
-		}
-		view := store.NewTxView(tx)
-		before, err := view.GetProfile(ctx)
+// UpdateProfile merges patch onto the singleton profile without clearing
+// omitted fields. A formula or energy profile change recomputes every
+// historical daily row in the same transaction.
+func UpdateProfile(ctx context.Context, st *store.Store, patch store.ProfilePatch) error {
+	return st.WithTx(ctx, func(tx *store.Tx) error {
+		before, err := tx.GetProfile(ctx)
 		if err != nil {
 			return err
 		}
-		if err := view.PutProfile(ctx, *profile); err != nil {
+		after := before.Apply(patch)
+		if err := tx.PutProfile(ctx, after); err != nil {
 			return err
 		}
-		if !formulaChanged(before, *profile) {
-			_, err := view.NormalizeDailyDomainTx(ctx, nil)
-			return err
-		}
-
-		first, last, err := view.CanonicalDayBounds(ctx)
-		if err != nil {
-			return err
-		}
-		if first == nil || last == nil {
+		if !formulaChanged(before, after) {
 			return nil
 		}
-		now := time.Now().In(store.IST)
-		end := store.Day(now.Year(), now.Month(), now.Day())
-		if last.After(end) {
-			end = *last
+		first, _, err := tx.CanonicalDayBounds(ctx)
+		if err != nil || first == nil {
+			return err
 		}
-		days := make([]time.Time, 0, 64)
-		for day := *first; !day.After(end); day = day.AddDate(0, 0, 1) {
-			days = append(days, day)
-		}
-		return rollup.Run(ctx, st, tx, rollup.RunInput{TouchedDays: days})
+		return rollup.Run(ctx, tx, rollup.RunInput{TouchedDays: []time.Time{*first}})
 	})
 }
 
 func formulaChanged(before, after store.Profile) bool {
-	return !sameDate(before.BirthDate, after.BirthDate) || !sameText(before.Sex, after.Sex)
+	return !sameDate(before.BirthDate, after.BirthDate) || !sameText(before.Sex, after.Sex) ||
+		!sameFloat(before.WeightKg, after.WeightKg) || !sameFloat(before.HeightCm, after.HeightCm) ||
+		!sameInt(before.MaxHR, after.MaxHR)
 }
 
 func sameDate(a, b *time.Time) bool {
@@ -61,6 +46,20 @@ func sameDate(a, b *time.Time) bool {
 }
 
 func sameText(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+func sameFloat(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+func sameInt(a, b *int) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}

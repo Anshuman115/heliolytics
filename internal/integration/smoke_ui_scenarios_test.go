@@ -30,7 +30,7 @@ const (
 	uiNightEndHour   = 6
 	uiActivityCount  = 720
 	uiWorkoutSport   = 49
-	uiWorkoutName    = "High Intensity Interval Training"
+	uiWorkoutName    = "HIIT"
 )
 
 func TestSeedUIScenarios(t *testing.T) {
@@ -139,28 +139,6 @@ func uiStressBlob(count int, value byte) []byte {
 	out := make([]byte, count)
 	for i := range out {
 		out[i] = value
-	}
-	return out
-}
-
-type uiSpo2Sample struct {
-	at   time.Time
-	pct  int
-	auto bool
-}
-
-func uiSpo2Blob(samples []uiSpo2Sample) []byte {
-	out := make([]byte, 0, 1+len(samples)*65)
-	out = append(out, 0x02)
-	for _, sample := range samples {
-		record := make([]byte, 65)
-		binary.LittleEndian.PutUint32(record, uint32(sample.at.Unix()))
-		value := byte(sample.pct)
-		if sample.auto {
-			value |= 0x80
-		}
-		record[4] = value
-		out = append(out, record...)
 	}
 	return out
 }
@@ -718,14 +696,14 @@ func uiAssertNapOnly(t *testing.T, row uiDayRow, label string) {
 
 func uiAssertSplitNight(t *testing.T, row uiDayRow, label string) {
 	t.Helper()
-	uiWantInt(t, label+" sleepMins", row.SleepMins, 460)
-	uiWantInt(t, label+" sleepDeepMins", row.SleepDeepMins, 120)
+	uiWantInt(t, label+" sleepMins", row.SleepMins, 220)
+	uiWantInt(t, label+" sleepDeepMins", row.SleepDeepMins, 60)
 	uiWantInt(t, label+" sleepRemMins", row.SleepRemMins, 60)
-	uiWantInt(t, label+" sleepLightMins", row.SleepLightMins, 280)
+	uiWantInt(t, label+" sleepLightMins", row.SleepLightMins, 100)
 	uiWantInt(t, label+" sleepWakeMins", row.SleepWakeMins, 20)
-	uiWantInt(t, label+" timeInBedMins", row.TimeInBedMins, 480)
-	uiWantInt(t, label+" sleepEfficiencyPct", row.SleepEfficiencyPct, 96)
-	uiWantInt(t, label+" sleepScore", row.SleepScore, 80)
+	uiWantInt(t, label+" timeInBedMins", row.TimeInBedMins, 240)
+	uiWantInt(t, label+" sleepEfficiencyPct", row.SleepEfficiencyPct, 92)
+	uiWantInt(t, label+" sleepScore", row.SleepScore, 76)
 	uiWantCount(t, label+" napCount", row.NapCount, 0)
 }
 
@@ -883,7 +861,7 @@ func uiAssertSleepRoute(t *testing.T, client *smokeClient, today time.Time) {
 	if split.Main == nil {
 		t.Fatalf("split-night day reports no main session")
 	}
-	uiWantCount(t, "split-night main totalMins", split.Main.TotalMins, 240)
+	uiWantCount(t, "split-night main totalMins", split.Main.TotalMins, 220)
 	if split.Main.StagesTruncated {
 		t.Fatalf("split-night main stages report truncation")
 	}
@@ -1141,15 +1119,15 @@ func uiWriteManifest(t *testing.T, path string, today time.Time, uploads int,
 		"split-night": {
 			Date: uiDate(uiOffset(today, 18)),
 			Expected: map[string]any{
-				"sleepMins":          460,
-				"sleepDeepMins":      120,
+				"sleepMins":          220,
+				"sleepDeepMins":      60,
 				"sleepRemMins":       60,
-				"sleepLightMins":     280,
+				"sleepLightMins":     100,
 				"sleepWakeMins":      20,
-				"timeInBedMins":      480,
-				"sleepEfficiencyPct": 96,
-				"reportedMainMins":   240,
-				"sessions":           2,
+				"timeInBedMins":      240,
+				"sleepEfficiencyPct": 92,
+				"reportedMainMins":   220,
+				"sessions":           1,
 			},
 		},
 		"workout-and-auto": {
