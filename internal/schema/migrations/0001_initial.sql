@@ -1,4 +1,4 @@
--- Fresh database only; initialization must not seed health or profile rows.
+-- Must not seed health or profile rows.
 
 CREATE EXTENSION IF NOT EXISTS timescaledb;
 CREATE EXTENSION IF NOT EXISTS btree_gist;
@@ -681,13 +681,23 @@ CREATE TABLE phone_workout_samples (
 CREATE INDEX phone_workout_samples_time ON phone_workout_samples (ts);
 CREATE INDEX phone_workout_samples_day ON phone_workout_samples (day_key);
 
-CREATE TABLE auth_nonces (
-  kid         TEXT NOT NULL,
-  nonce       TEXT NOT NULL CHECK (nonce ~ '^[0-9a-f]{32}$'),
-  expires_at  TIMESTAMPTZ NOT NULL,
-  PRIMARY KEY (kid, nonce)
+-- One row. server_id names this database for good, so an app can tell a new
+-- sign-in on the same server from a different server.
+CREATE TABLE server_settings (
+  singleton      BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+  server_id      UUID NOT NULL DEFAULT gen_random_uuid(),
+  password_hash  TEXT
 );
-CREATE INDEX auth_nonces_expiry ON auth_nonces (expires_at);
+INSERT INTO server_settings DEFAULT VALUES;
+
+CREATE TABLE devices (
+  id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  name          TEXT NOT NULL,
+  client        TEXT NOT NULL CHECK (client IN ('app', 'dashboard')),
+  token_hash    BYTEA NOT NULL UNIQUE CHECK (octet_length(token_hash) = 32),
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_seen_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 
 CREATE VIEW canonical_day_keys AS
@@ -826,7 +836,7 @@ BEGIN
     sdnn_samples, daily_resting_hr, daily_max_hr, workout_effects, workout_hr_samples,
     sleep_oxygen_nights, sleep_oxygen_events,
     stress_samples, resp_samples, spo2_samples, sleep_sessions, activities,
-    pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, auth_nonces,
+    pai_scores, pai_records, workout_recovery_hr, daily_metrics, coverage, transfer_cursors, profile, devices,
     goals, check_ins, notes, sleep_edits, sleep_plan, workout_plans, daily_energy,
     phone_workouts, manual_workouts, activity_edits
     TO heliolytics_app;
@@ -840,10 +850,10 @@ BEGIN
   GRANT SELECT, INSERT ON phone_workout_samples TO heliolytics_app;
 
   GRANT DELETE ON
-    auth_nonces, sleep_sessions, activities, coverage, daily_metrics, sleep_edits, daily_energy,
+    devices, sleep_sessions, activities, coverage, daily_metrics, sleep_edits, daily_energy,
     phone_workout_samples, activity_edits
     TO heliolytics_app;
 
-  GRANT SELECT ON canonical_day_keys, heart_rate_minute_mean TO heliolytics_app;
+  GRANT SELECT ON server_settings, canonical_day_keys, heart_rate_minute_mean TO heliolytics_app;
 END
 $grants$;

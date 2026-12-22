@@ -88,7 +88,7 @@ func TestHRDetailDayFields(t *testing.T) {
 	s.uploadOK(t, sessionPart(t, "hr-detail", start, start.Add(time.Hour)), cat, blobs)
 
 	for _, db := range []*stack{s, replayIntoFreshDB(t, s)} {
-		response := db.get(t, webKid, "/api/metrics/hr", "from=2026-06-20&to=2026-06-20")
+		response := db.get(t, dashboardClient, "/api/metrics/hr", "from=2026-06-20&to=2026-06-20")
 		if response.Code != http.StatusOK {
 			t.Fatalf("hr status = %d: %s", response.Code, response.Body.String())
 		}
@@ -120,7 +120,7 @@ func TestHRDetailDayFields(t *testing.T) {
 		}
 
 		// Zero stress stays out of the 0x13 average.
-		daily := db.get(t, webKid, "/api/daily-metrics", "from=2026-06-20&to=2026-06-20")
+		daily := db.get(t, dashboardClient, "/api/daily-metrics", "from=2026-06-20&to=2026-06-20")
 		var dayBody struct {
 			Days []struct {
 				StressAvg *float64 `json:"stressAvg"`
@@ -159,7 +159,7 @@ func TestHRDetailWindow(t *testing.T) {
 	from := windowStart.Format(time.RFC3339)
 	to := windowStart.Add(10 * time.Minute).Format(time.RFC3339)
 	query := "from=2026-06-20&to=2026-06-20&detailFrom=" + from + "&detailTo=" + to
-	response := s.get(t, webKid, "/api/metrics/hr", query)
+	response := s.get(t, dashboardClient, "/api/metrics/hr", query)
 	if response.Code != http.StatusOK {
 		t.Fatalf("600 s window status = %d: %s", response.Code, response.Body.String())
 	}
@@ -197,7 +197,7 @@ func TestHRDetailWindow(t *testing.T) {
 	emptyFrom := windowStart.Add(20 * time.Minute)
 	emptyQuery := "from=2026-06-20&to=2026-06-20&detailFrom=" + emptyFrom.Format(time.RFC3339) +
 		"&detailTo=" + emptyFrom.Add(time.Minute).Format(time.RFC3339)
-	empty := decodeHRDetail(t, s.get(t, webKid, "/api/metrics/hr", emptyQuery).Result())
+	empty := decodeHRDetail(t, s.get(t, dashboardClient, "/api/metrics/hr", emptyQuery).Result())
 	if empty.SecondBySecond == nil || empty.SecondBySecond.Points == nil || len(empty.SecondBySecond.Points) != 0 ||
 		empty.SecondBySecond.MaxBPM != nil || empty.SecondBySecond.MinBPM != nil {
 		t.Fatalf("empty window = %+v, want points [] and null extrema", empty.SecondBySecond)
@@ -223,7 +223,7 @@ func TestHRDetailWindowRejections(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			response := s.get(t, webKid, "/api/metrics/hr", tc.query)
+			response := s.get(t, dashboardClient, "/api/metrics/hr", tc.query)
 			if response.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400: %s", response.Code, response.Body.String())
 			}
@@ -243,7 +243,7 @@ func TestHRDetailWindowRejections(t *testing.T) {
 
 	// The exclusive next midnight (18:30Z) is allowed as the window end.
 	end := "2026-06-20T18:30:00Z"
-	response := s.get(t, webKid, "/api/metrics/hr",
+	response := s.get(t, dashboardClient, "/api/metrics/hr",
 		"from=2026-06-20&to=2026-06-20&detailFrom=2026-06-20T18:25:00Z&detailTo="+end)
 	if response.Code != http.StatusOK {
 		t.Fatalf("window ending at next midnight status = %d: %s", response.Code, response.Body.String())
@@ -254,7 +254,7 @@ func TestHRDetailWindowRejections(t *testing.T) {
 // an empty list when searched and absent, and day fields are null with no data.
 func TestHRDetailSearchedButEmpty(t *testing.T) {
 	s := newStack(t)
-	response := s.get(t, webKid, "/api/metrics/hr", "from=2026-06-20&to=2026-06-20")
+	response := s.get(t, dashboardClient, "/api/metrics/hr", "from=2026-06-20&to=2026-06-20")
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", response.Code, response.Body.String())
 	}
@@ -269,7 +269,7 @@ func TestHRDetailSearchedButEmpty(t *testing.T) {
 		t.Fatalf("spotReadings = %v, want []", body.SpotReadings)
 	}
 
-	multi := s.get(t, webKid, "/api/metrics/hr", "from=2026-06-19&to=2026-06-20")
+	multi := s.get(t, dashboardClient, "/api/metrics/hr", "from=2026-06-19&to=2026-06-20")
 	multiBody := decodeHRDetail(t, multi.Result())
 	if multiBody.Latest != nil || multiBody.MinuteSummary != nil || multiBody.SpotReadings != nil || multiBody.SecondBySecond != nil {
 		t.Fatalf("multi-day body = %+v, want only days", multiBody)

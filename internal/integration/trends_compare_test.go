@@ -52,7 +52,7 @@ func mondayOf(day time.Time) time.Time {
 
 func getYearTrend(t *testing.T, s *stack, metric, query string) (*json.RawMessage, int, yearTrendBody) {
 	t.Helper()
-	recorder := s.get(t, webKid, "/api/metrics/"+metric+"/trend", query)
+	recorder := s.get(t, dashboardClient, "/api/metrics/"+metric+"/trend", query)
 	var body yearTrendBody
 	if recorder.Code == http.StatusOK {
 		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
@@ -65,7 +65,7 @@ func getYearTrend(t *testing.T, s *stack, metric, query string) (*json.RawMessag
 
 func getCompare(t *testing.T, s *stack, query string) (*json.RawMessage, int, compareBody) {
 	t.Helper()
-	recorder := s.get(t, webKid, "/api/compare", query)
+	recorder := s.get(t, dashboardClient, "/api/compare", query)
 	var body compareBody
 	if recorder.Code == http.StatusOK {
 		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
@@ -225,24 +225,24 @@ func TestYearTrendRouteContract(t *testing.T) {
 			{"hrv", "range=year&to=2026-13-01", "invalid_date"},
 			{"hrv", "range=year&to=2026-12-01&to=2026-12-01", "invalid_date"},
 		} {
-			recorder := s.get(t, webKid, "/api/metrics/"+path.metric+"/trend", path.query)
+			recorder := s.get(t, dashboardClient, "/api/metrics/"+path.metric+"/trend", path.query)
 			if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != path.code {
 				t.Fatalf("%s?%s = %d %s, want 400 %s", path.metric, path.query, recorder.Code, recorder.Body.String(), path.code)
 			}
 		}
 	})
 
-	t.Run("wrong method and unsigned", func(t *testing.T) {
+	t.Run("wrong method and no token", func(t *testing.T) {
 		s := newStack(t)
-		recorder := s.serve(s.newRequest(t, phoneKid, http.MethodPost, "/api/metrics/hrv/trend", "range=year", nil, ""))
+		recorder := s.serve(s.newRequest(t, appClient, http.MethodPost, "/api/metrics/hrv/trend", "range=year", nil, ""))
 		if recorder.Code != http.StatusMethodNotAllowed || errorCode(t, recorder) != "method_not_allowed" ||
 			recorder.Header().Get("Allow") != http.MethodGet {
 			t.Fatalf("wrong method = %d allow=%q body=%s", recorder.Code,
 				recorder.Header().Get("Allow"), recorder.Body.String())
 		}
-		unsigned := s.serve(mustNewRequest(t, http.MethodGet, "/api/metrics/hrv/trend?range=year"))
-		if unsigned.Code != http.StatusUnauthorized {
-			t.Fatalf("unsigned status = %d", unsigned.Code)
+		anonymous := s.serve(mustNewRequest(t, http.MethodGet, "/api/metrics/hrv/trend?range=year"))
+		if anonymous.Code != http.StatusUnauthorized {
+			t.Fatalf("anonymous status = %d", anonymous.Code)
 		}
 	})
 }
@@ -435,24 +435,24 @@ func TestCompareRouteContract(t *testing.T) {
 			{"metrics=hrv,readiness&range=", "invalid_range"},
 			{"metrics=hrv,readiness&range=month&range=month", "invalid_range"},
 		} {
-			recorder := s.get(t, webKid, "/api/compare", test.query)
+			recorder := s.get(t, dashboardClient, "/api/compare", test.query)
 			if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != test.code {
 				t.Fatalf("%q = %d %s, want 400 %s", test.query, recorder.Code, recorder.Body.String(), test.code)
 			}
 		}
 	})
 
-	t.Run("wrong method and unsigned", func(t *testing.T) {
+	t.Run("wrong method and no token", func(t *testing.T) {
 		s := newStack(t)
-		recorder := s.serve(s.newRequest(t, phoneKid, http.MethodPost, "/api/compare", "metrics=hrv,readiness&range=month", nil, ""))
+		recorder := s.serve(s.newRequest(t, appClient, http.MethodPost, "/api/compare", "metrics=hrv,readiness&range=month", nil, ""))
 		if recorder.Code != http.StatusMethodNotAllowed || errorCode(t, recorder) != "method_not_allowed" ||
 			recorder.Header().Get("Allow") != http.MethodGet {
 			t.Fatalf("wrong method = %d allow=%q body=%s", recorder.Code,
 				recorder.Header().Get("Allow"), recorder.Body.String())
 		}
-		unsigned := s.serve(mustNewRequest(t, http.MethodGet, "/api/compare?metrics=hrv,readiness&range=month"))
-		if unsigned.Code != http.StatusUnauthorized {
-			t.Fatalf("unsigned status = %d", unsigned.Code)
+		anonymous := s.serve(mustNewRequest(t, http.MethodGet, "/api/compare?metrics=hrv,readiness&range=month"))
+		if anonymous.Code != http.StatusUnauthorized {
+			t.Fatalf("anonymous status = %d", anonymous.Code)
 		}
 	})
 }
@@ -487,7 +487,7 @@ func TestCompareRejectsSameIdUnknownIdAndBadRange(t *testing.T) {
 		{"metrics=hrv,unknown&range=month", "invalid_metric"},
 		{"metrics=hrv,sleepScore&range=decade", "invalid_range"},
 	} {
-		recorder := s.get(t, webKid, "/api/compare", test.query)
+		recorder := s.get(t, dashboardClient, "/api/compare", test.query)
 		if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != test.code {
 			t.Fatalf("%q = %d %s, want 400 %s", test.query, recorder.Code, recorder.Body.String(), test.code)
 		}

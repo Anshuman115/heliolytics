@@ -6,20 +6,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/auth"
 	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
-func putProfileReq(t *testing.T, s *stack, kid, body string) *http.Response {
+func putProfileReq(t *testing.T, s *stack, client auth.Client, body string) *http.Response {
 	t.Helper()
-	rec := s.serve(s.newRequest(t, kid, http.MethodPut, "/api/profile", "", []byte(body), "application/json"))
+	rec := s.serve(s.newRequest(t, client, http.MethodPut, "/api/profile", "", []byte(body), "application/json"))
 	return rec.Result()
 }
 
-func getJSONMap(t *testing.T, s *stack, kid, path string) map[string]any {
+func getJSONMap(t *testing.T, s *stack, client auth.Client, path string) map[string]any {
 	t.Helper()
-	rec := s.get(t, kid, path, "")
+	rec := s.get(t, client, path, "")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET %s (%s) status = %d: %s", path, kid, rec.Code, rec.Body.String())
+		t.Fatalf("GET %s (%s) status = %d: %s", path, client, rec.Code, rec.Body.String())
 	}
 	var out map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
@@ -31,8 +32,8 @@ func getJSONMap(t *testing.T, s *stack, kid, path string) map[string]any {
 func TestProfileEmptyReadsAndAuthScopes(t *testing.T) {
 	s := newStack(t)
 
-	for _, kid := range []string{phoneKid, webKid} {
-		prof := getJSONMap(t, s, kid, "/api/profile")
+	for _, client := range []auth.Client{appClient, dashboardClient} {
+		prof := getJSONMap(t, s, client, "/api/profile")
 		wantKeys := []string{
 			"name", "birthDate", "sex", "heightCm", "weightKg",
 			"units", "timeFormat", "weekStart", "activityLevel",
@@ -40,7 +41,7 @@ func TestProfileEmptyReadsAndAuthScopes(t *testing.T) {
 			"sleepNeedMin", "sleepNeedSource", "sleepNeedAgeRangeMin", "sleepNeedAgeRangeMax",
 		}
 		if len(prof) != len(wantKeys) {
-			t.Fatalf("GET /api/profile (%s) keys = %d, want %d: %v", kid, len(prof), len(wantKeys), prof)
+			t.Fatalf("GET /api/profile (%s) keys = %d, want %d: %v", client, len(prof), len(wantKeys), prof)
 		}
 		for _, k := range wantKeys {
 			if val, ok := prof[k]; !ok || val != nil {
@@ -48,14 +49,14 @@ func TestProfileEmptyReadsAndAuthScopes(t *testing.T) {
 			}
 		}
 
-		zones := getJSONMap(t, s, kid, "/api/hr-zones")
+		zones := getJSONMap(t, s, client, "/api/hr-zones")
 		if len(zones) != 6 || zones["maxHrBpm"] != 190.0 || zones["source"] != "fallback" ||
 			zones["profileRevision"] != 0.0 || zones["modelVersion"] != "maxhr-1" {
-			t.Fatalf("empty hr-zones (%s) = %v, want fallback 190 at revision 0", kid, zones)
+			t.Fatalf("empty hr-zones (%s) = %v, want fallback 190 at revision 0", client, zones)
 		}
 	}
 
-	resp := putProfileReq(t, s, webKid, `{"units":"metric"}`)
+	resp := putProfileReq(t, s, dashboardClient, `{"units":"metric"}`)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("web PUT /api/profile status = %d, want 403", resp.StatusCode)
@@ -72,13 +73,13 @@ func TestProfilePartialUpdatesExplicitClearsAndHRZones(t *testing.T) {
 		`{"units":"imperial"}`,
 		`{"weightKg":74.5}`,
 	} {
-		rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "", []byte(body), "application/json"))
+		rec := s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "", []byte(body), "application/json"))
 		if rec.Code != http.StatusNoContent {
 			t.Fatalf("PUT %s status = %d: %s", body, rec.Code, rec.Body.String())
 		}
 	}
 
-	prof := getJSONMap(t, s, phoneKid, "/api/profile")
+	prof := getJSONMap(t, s, appClient, "/api/profile")
 	if prof["units"] != "imperial" || prof["weightKg"] != 74.5 || prof["name"] != nil || prof["birthDate"] != nil {
 		t.Fatalf("after partial updates = %v", prof)
 	}
@@ -90,13 +91,13 @@ func TestProfilePartialUpdatesExplicitClearsAndHRZones(t *testing.T) {
 		`{"activityLevel":"mid","onBetaBlockers":true,"pregnant":true,"sleepNeedMin":450}`,
 		`{"activityLevel":"high","onBetaBlockers":false,"pregnant":false,"sleepNeedMin":450}`,
 	} {
-		rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "", []byte(body), "application/json"))
+		rec := s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "", []byte(body), "application/json"))
 		if rec.Code != http.StatusNoContent {
 			t.Fatalf("PUT %s status = %d: %s", body, rec.Code, rec.Body.String())
 		}
 	}
 
-	prof = getJSONMap(t, s, webKid, "/api/profile")
+	prof = getJSONMap(t, s, dashboardClient, "/api/profile")
 	if prof["name"] != "Anshuman" || prof["birthDate"] != "1990-02-03" || prof["sex"] != "male" ||
 		prof["heightCm"] != 178.0 || prof["weightKg"] != 74.5 ||
 		prof["units"] != "metric" || prof["timeFormat"] != "24h" || prof["weekStart"] != "monday" ||
@@ -118,19 +119,19 @@ func TestProfilePartialUpdatesExplicitClearsAndHRZones(t *testing.T) {
 		{`{"maxHr":231}`, http.StatusUnprocessableEntity},
 		{`{"sleepNeedMin":0}`, http.StatusUnprocessableEntity},
 	} {
-		rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "", []byte(bad.body), "application/json"))
+		rec := s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "", []byte(bad.body), "application/json"))
 		if rec.Code != bad.status {
 			t.Fatalf("PUT %s status = %d, want %d", bad.body, rec.Code, bad.status)
 		}
 	}
 
 	// Explicit null clears sleepNeedMin and activityLevel while preserving weight and birthDate.
-	rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	rec := s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		[]byte(`{"sleepNeedMin":null,"activityLevel":null}`), "application/json"))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("clear extras status = %d: %s", rec.Code, rec.Body.String())
 	}
-	prof = getJSONMap(t, s, phoneKid, "/api/profile")
+	prof = getJSONMap(t, s, appClient, "/api/profile")
 	if prof["activityLevel"] != nil || prof["sleepNeedMin"] != 480.0 || prof["sleepNeedSource"] != "age" ||
 		prof["weightKg"] != 74.5 || prof["birthDate"] != "1990-02-03" ||
 		prof["onBetaBlockers"] != false || prof["pregnant"] != false {
@@ -142,43 +143,43 @@ func TestProfilePartialUpdatesExplicitClearsAndHRZones(t *testing.T) {
 	age := health.CompletedAge(health.DayOf(time.Now()), birth)
 	wantAgeMaxHR := float64((2080 - 7*age + 5) / 10)
 
-	zones := getJSONMap(t, s, webKid, "/api/hr-zones")
+	zones := getJSONMap(t, s, dashboardClient, "/api/hr-zones")
 	if zones["maxHrBpm"] != wantAgeMaxHR || zones["source"] != "age" {
 		t.Fatalf("age hr-zones = %v, want (%v, age)", zones, wantAgeMaxHR)
 	}
 
-	rec = s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	rec = s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		[]byte(`{"maxHr":185}`), "application/json"))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("set maxHr status = %d: %s", rec.Code, rec.Body.String())
 	}
-	zones = getJSONMap(t, s, phoneKid, "/api/hr-zones")
+	zones = getJSONMap(t, s, appClient, "/api/hr-zones")
 	if zones["maxHrBpm"] != 185.0 || zones["source"] != "manual" {
 		t.Fatalf("override hr-zones = %v, want (185, manual)", zones)
 	}
 
-	rec = s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	rec = s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		[]byte(`{"maxHr":null}`), "application/json"))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("clear maxHr status = %d: %s", rec.Code, rec.Body.String())
 	}
-	zones = getJSONMap(t, s, phoneKid, "/api/hr-zones")
+	zones = getJSONMap(t, s, appClient, "/api/hr-zones")
 	if zones["maxHrBpm"] != wantAgeMaxHR || zones["source"] != "age" {
 		t.Fatalf("reverted hr-zones = %v, want (%v, age)", zones, wantAgeMaxHR)
 	}
 
 	// Clearing birthDate removes both age sleep guideline and age HR estimate.
-	rec = s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	rec = s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		[]byte(`{"birthDate":null}`), "application/json"))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("clear birthDate status = %d: %s", rec.Code, rec.Body.String())
 	}
-	prof = getJSONMap(t, s, phoneKid, "/api/profile")
+	prof = getJSONMap(t, s, appClient, "/api/profile")
 	if prof["birthDate"] != nil || prof["sleepNeedMin"] != nil || prof["sleepNeedSource"] != nil ||
 		prof["sleepNeedAgeRangeMin"] != nil || prof["sleepNeedAgeRangeMax"] != nil || prof["weightKg"] != 74.5 {
 		t.Fatalf("after clearing birthDate = %v", prof)
 	}
-	zones = getJSONMap(t, s, phoneKid, "/api/hr-zones")
+	zones = getJSONMap(t, s, appClient, "/api/hr-zones")
 	if zones["maxHrBpm"] != 190.0 || zones["source"] != "fallback" {
 		t.Fatalf("no-birthDate hr-zones = %v, want (190, fallback)", zones)
 	}
@@ -191,22 +192,22 @@ func TestProfilePreferencesAndMaxHRSurviveReplay(t *testing.T) {
 		body,
 		`{"units":"metric"}`,
 	} {
-		rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "", []byte(body), "application/json"))
+		rec := s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "", []byte(body), "application/json"))
 		if rec.Code != http.StatusNoContent {
 			t.Fatalf("PUT profile %s status = %d: %s", body, rec.Code, rec.Body.String())
 		}
 	}
 
 	replayed := replayIntoFreshDB(t, s)
-	wantProf := getJSONMap(t, s, webKid, "/api/profile")
-	gotProf := getJSONMap(t, replayed, webKid, "/api/profile")
+	wantProf := getJSONMap(t, s, dashboardClient, "/api/profile")
+	gotProf := getJSONMap(t, replayed, dashboardClient, "/api/profile")
 	for k, wantVal := range wantProf {
 		if gotProf[k] != wantVal {
 			t.Fatalf("replayed profile %s = %v, want %v", k, gotProf[k], wantVal)
 		}
 	}
-	wantZones := getJSONMap(t, s, webKid, "/api/hr-zones")
-	gotZones := getJSONMap(t, replayed, webKid, "/api/hr-zones")
+	wantZones := getJSONMap(t, s, dashboardClient, "/api/hr-zones")
+	gotZones := getJSONMap(t, replayed, dashboardClient, "/api/hr-zones")
 	if wantZones["profileRevision"] != 2.0 {
 		t.Fatalf("source profileRevision = %v, want 2", wantZones["profileRevision"])
 	}

@@ -6,11 +6,13 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/auth"
 )
 
 func putProfileOK(t *testing.T, s *stack, body string, want int) {
 	t.Helper()
-	resp := putProfileReq(t, s, phoneKid, body)
+	resp := putProfileReq(t, s, appClient, body)
 	resp.Body.Close()
 	if resp.StatusCode != want {
 		t.Fatalf("PUT %s status = %d, want %d", body, resp.StatusCode, want)
@@ -21,7 +23,7 @@ func TestHRZonesRevisionAndMaxHrBounds(t *testing.T) {
 	s := newStack(t)
 
 	before := time.Now().UTC().Truncate(time.Second)
-	zones := getJSONMap(t, s, webKid, "/api/hr-zones")
+	zones := getJSONMap(t, s, dashboardClient, "/api/hr-zones")
 	resolved, err := time.Parse(time.RFC3339, zones["resolvedAt"].(string))
 	if err != nil || resolved.Before(before) || resolved.After(time.Now().UTC()) {
 		t.Fatalf("resolvedAt = %v (%v), want server time", zones["resolvedAt"], err)
@@ -43,7 +45,7 @@ func TestHRZonesRevisionAndMaxHrBounds(t *testing.T) {
 	} {
 		putProfileOK(t, s, tc.body, tc.status)
 		for range 2 {
-			zones = getJSONMap(t, s, webKid, "/api/hr-zones")
+			zones = getJSONMap(t, s, dashboardClient, "/api/hr-zones")
 			if zones["profileRevision"] != tc.revision {
 				t.Fatalf("after %s profileRevision = %v, want %v", tc.body, zones["profileRevision"], tc.revision)
 			}
@@ -79,7 +81,7 @@ func TestHRZonesLearnedRaiseFromStoredReadings(t *testing.T) {
 
 	assertZones := func(label string, bpm float64, source string) {
 		t.Helper()
-		zones := getJSONMap(t, s, webKid, "/api/hr-zones")
+		zones := getJSONMap(t, s, dashboardClient, "/api/hr-zones")
 		if zones["maxHrBpm"] != bpm || zones["source"] != source {
 			t.Fatalf("%s: hr-zones = %v, want (%v, %s)", label, zones, bpm, source)
 		}
@@ -99,9 +101,9 @@ func TestHRZonesLearnedRaiseFromStoredReadings(t *testing.T) {
 	assertZones("manual never raised", 185, "manual")
 }
 
-func putHRZonesRequest(t *testing.T, s *stack, kid, body string) int {
+func putHRZonesRequest(t *testing.T, s *stack, client auth.Client, body string) int {
 	t.Helper()
-	rec := s.serve(s.newRequest(t, kid, http.MethodPut, "/api/hr-zones", "", []byte(body), "application/json"))
+	rec := s.serve(s.newRequest(t, client, http.MethodPut, "/api/hr-zones", "", []byte(body), "application/json"))
 	return rec.Code
 }
 
@@ -122,14 +124,14 @@ func TestHRZonesPutStoresStartsAndManualMax(t *testing.T) {
 	s := newStack(t)
 	custom := [5]int{40, 55, 65, 78, 92}
 
-	zones := getJSONMap(t, s, webKid, "/api/hr-zones")
+	zones := getJSONMap(t, s, dashboardClient, "/api/hr-zones")
 	if zones["maxHrBpm"] != 190.0 || zones["source"] != "fallback" || zones["profileRevision"] != 0.0 ||
 		hrZonesStarts(t, zones) != [5]int{50, 60, 70, 80, 90} {
 		t.Fatalf("initial hr-zones = %v", zones)
 	}
 
 	body := `{"maxHrBpm":185,"zoneStartsPct":[40,55,65,78,92]}`
-	rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/hr-zones", "", []byte(body), "application/json"))
+	rec := s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/hr-zones", "", []byte(body), "application/json"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT hr-zones status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -141,13 +143,13 @@ func TestHRZonesPutStoresStartsAndManualMax(t *testing.T) {
 		hrZonesStarts(t, reply) != custom {
 		t.Fatalf("PUT hr-zones reply = %+v", reply)
 	}
-	zones = getJSONMap(t, s, webKid, "/api/hr-zones")
+	zones = getJSONMap(t, s, dashboardClient, "/api/hr-zones")
 	if zones["maxHrBpm"] != 185.0 || zones["source"] != "manual" || zones["profileRevision"] != 1.0 ||
 		hrZonesStarts(t, zones) != custom {
 		t.Fatalf("GET after PUT hr-zones = %v", zones)
 	}
 
-	forbidden := s.serve(s.newRequest(t, webKid, http.MethodPut, "/api/hr-zones", "", []byte(body), "application/json"))
+	forbidden := s.serve(s.newRequest(t, dashboardClient, http.MethodPut, "/api/hr-zones", "", []byte(body), "application/json"))
 	if forbidden.Code != http.StatusForbidden || errorCode(t, forbidden) != "forbidden" {
 		t.Fatalf("web PUT hr-zones status=%d code=%q", forbidden.Code, errorCode(t, forbidden))
 	}
@@ -160,7 +162,7 @@ func TestHRZonesPutStoresStartsAndManualMax(t *testing.T) {
 		`{"maxHrBpm":231,"zoneStartsPct":[40,55,65,78,92]}`,
 	}
 	for _, invalidBody := range invalid {
-		rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/hr-zones", "", []byte(invalidBody), "application/json"))
+		rec := s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/hr-zones", "", []byte(invalidBody), "application/json"))
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("PUT %s status %d: %s", invalidBody, rec.Code, rec.Body.String())
 		}
@@ -176,33 +178,33 @@ func TestHRZonesPutStoresStartsAndManualMax(t *testing.T) {
 		if envelope.Error.Code == "" || envelope.Error.Message == "" {
 			t.Fatalf("PUT %s error = %+v, want code and message", invalidBody, envelope.Error)
 		}
-		zones = getJSONMap(t, s, webKid, "/api/hr-zones")
+		zones = getJSONMap(t, s, dashboardClient, "/api/hr-zones")
 		if zones["maxHrBpm"] != 185.0 || zones["source"] != "manual" || zones["profileRevision"] != 1.0 ||
 			hrZonesStarts(t, zones) != custom {
 			t.Fatalf("after invalid %s hr-zones = %v", invalidBody, zones)
 		}
 	}
 
-	if status := putHRZonesRequest(t, s, phoneKid, `{"maxHrBpm":null,"zoneStartsPct":[40,55,65,78,92]}`); status != http.StatusOK {
+	if status := putHRZonesRequest(t, s, appClient, `{"maxHrBpm":null,"zoneStartsPct":[40,55,65,78,92]}`); status != http.StatusOK {
 		t.Fatalf("clear maxHr status = %d", status)
 	}
-	zones = getJSONMap(t, s, webKid, "/api/hr-zones")
+	zones = getJSONMap(t, s, dashboardClient, "/api/hr-zones")
 	if zones["maxHrBpm"] != 190.0 || zones["source"] != "fallback" || zones["profileRevision"] != 2.0 ||
 		hrZonesStarts(t, zones) != custom {
 		t.Fatalf("cleared maxHr hr-zones = %v", zones)
 	}
 
 	rebuilt := replayIntoFreshDB(t, s)
-	rebuiltZones := getJSONMap(t, rebuilt, webKid, "/api/hr-zones")
+	rebuiltZones := getJSONMap(t, rebuilt, dashboardClient, "/api/hr-zones")
 	if rebuiltZones["maxHrBpm"] != zones["maxHrBpm"] || rebuiltZones["source"] != zones["source"] ||
 		rebuiltZones["profileRevision"] != zones["profileRevision"] || hrZonesStarts(t, rebuiltZones) != custom {
 		t.Fatalf("replayed hr-zones = %v, want %v", rebuiltZones, zones)
 	}
 
-	if status := putHRZonesRequest(t, s, phoneKid, `{"maxHrBpm":null,"zoneStartsPct":null}`); status != http.StatusOK {
+	if status := putHRZonesRequest(t, s, appClient, `{"maxHrBpm":null,"zoneStartsPct":null}`); status != http.StatusOK {
 		t.Fatalf("clear starts status = %d", status)
 	}
-	zones = getJSONMap(t, s, webKid, "/api/hr-zones")
+	zones = getJSONMap(t, s, dashboardClient, "/api/hr-zones")
 	if zones["maxHrBpm"] != 190.0 || zones["source"] != "fallback" || zones["profileRevision"] != 3.0 ||
 		hrZonesStarts(t, zones) != [5]int{50, 60, 70, 80, 90} {
 		t.Fatalf("cleared starts hr-zones = %v", zones)

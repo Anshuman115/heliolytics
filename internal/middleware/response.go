@@ -29,6 +29,8 @@ const (
 	CodePayloadTooLarge    = "payload_too_large"
 	CodeUnauthorized       = "unauthorized"
 	CodeForbidden          = "forbidden"
+	CodeWrongPassword      = "wrong_password"
+	CodeNotSetUp           = "not_set_up"
 	CodeRateLimited        = "rate_limited"
 	CodeNotFound           = "not_found"
 	CodeRestoreExpired     = "restore_expired"
@@ -61,8 +63,10 @@ var errorMessages = map[string]string{
 	CodeActivityNotAuto:    "only an auto activity can be kept as a workout",
 	CodeSessionConflict:    "the session was already stored with different content",
 	CodePayloadTooLarge:    "the request body is too large",
-	CodeUnauthorized:       "authentication failed",
-	CodeForbidden:          "this credential cannot write",
+	CodeUnauthorized:       "sign in again",
+	CodeForbidden:          "this sign-in can only read",
+	CodeWrongPassword:      "the password is wrong",
+	CodeNotSetUp:           "no password is set on this server yet",
 	CodeRateLimited:        "too many requests",
 	CodeNotFound:           "no such route",
 	CodeRestoreExpired:     "the restore window has passed",

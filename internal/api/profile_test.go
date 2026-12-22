@@ -15,29 +15,28 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
-func profileMux(t *testing.T, keys auth.KeySet, nonces *fakeNonces, profile *stubProfile) http.Handler {
+func profileMux(t *testing.T, profile *stubProfile) http.Handler {
 	t.Helper()
-	return newMux(offlineStore(t), testConfig(keys), (&stubIngest{}).run, profile.update, nonces)
+	return newMux(offlineStore(t), testConfig(), (&stubIngest{}).run, profile.update, fakeDevices{})
 }
 
-func putProfile(t *testing.T, handler http.Handler, keys auth.KeySet, body []byte) *httptest.ResponseRecorder {
+func putProfile(t *testing.T, handler http.Handler, body []byte) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPut, "/api/profile", strings.NewReader(string(body)))
 	req.Header.Set("Content-Type", "application/json")
-	signRequest(t, keys, "phone", req, body)
+	authorize(req, auth.ClientApp)
 	return serve(handler, req)
 }
 
-func putHRZones(t *testing.T, handler http.Handler, keys auth.KeySet, kid string, body []byte) *httptest.ResponseRecorder {
+func putHRZones(t *testing.T, handler http.Handler, client auth.Client, body []byte) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPut, "/api/hr-zones", strings.NewReader(string(body)))
 	req.Header.Set("Content-Type", "application/json")
-	signRequest(t, keys, kid, req, body)
+	authorize(req, client)
 	return serve(handler, req)
 }
 
 func TestHRZonesPutStructuralAndSemanticFailuresAre400(t *testing.T) {
-	keys := testKeys()
 	cases := map[string]string{
 		"empty body":        ``,
 		"missing starts":    `{"maxHrBpm":185}`,
@@ -56,10 +55,9 @@ func TestHRZonesPutStructuralAndSemanticFailuresAre400(t *testing.T) {
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
-			nonces := newFakeNonces()
 			profile := &stubProfile{}
-			handler := profileMux(t, keys, nonces, profile)
-			recorder := putHRZones(t, handler, keys, "phone", []byte(body))
+			handler := profileMux(t, profile)
+			recorder := putHRZones(t, handler, auth.ClientApp, []byte(body))
 			if recorder.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 			}
@@ -74,13 +72,11 @@ func TestHRZonesPutStructuralAndSemanticFailuresAre400(t *testing.T) {
 }
 
 func TestProfileFullReplacementCallsCallbackOnce(t *testing.T) {
-	keys := testKeys()
-	nonces := newFakeNonces()
 	profile := &stubProfile{}
-	handler := profileMux(t, keys, nonces, profile)
+	handler := profileMux(t, profile)
 	body := []byte(`{"name":"Anshuman","birthDate":"1995-04-12","sex":"male","heightCm":178.0,"weightKg":74.5}`)
 
-	recorder := putProfile(t, handler, keys, body)
+	recorder := putProfile(t, handler, body)
 	if recorder.Code != http.StatusNoContent {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -108,18 +104,14 @@ func TestProfileFullReplacementCallsCallbackOnce(t *testing.T) {
 		got.OnBetaBlockers.Set || got.Pregnant.Set || got.SleepNeedMin.Set || got.MaxHR.Set {
 		t.Fatalf("omitted preferences marked Set: %+v", got)
 	}
-	if nonces.consumeCount() != 1 {
-		t.Fatalf("nonce consumed %d times", nonces.consumeCount())
-	}
 }
 
 func TestProfileNullsClearOnlySuppliedFields(t *testing.T) {
-	keys := testKeys()
 	profile := &stubProfile{}
-	handler := profileMux(t, keys, newFakeNonces(), profile)
+	handler := profileMux(t, profile)
 	body := []byte(`{"name":null,"birthDate":null,"sex":null,"heightCm":null,"weightKg":null}`)
 
-	recorder := putProfile(t, handler, keys, body)
+	recorder := putProfile(t, handler, body)
 	if recorder.Code != http.StatusNoContent {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -137,12 +129,11 @@ func TestProfileNullsClearOnlySuppliedFields(t *testing.T) {
 }
 
 func TestProfilePartialUpdatesAndExplicitClears(t *testing.T) {
-	keys := testKeys()
 
 	t.Run("units only", func(t *testing.T) {
 		profile := &stubProfile{}
-		handler := profileMux(t, keys, newFakeNonces(), profile)
-		recorder := putProfile(t, handler, keys, []byte(`{"units":"imperial"}`))
+		handler := profileMux(t, profile)
+		recorder := putProfile(t, handler, []byte(`{"units":"imperial"}`))
 		if recorder.Code != http.StatusNoContent {
 			t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 		}
@@ -156,8 +147,8 @@ func TestProfilePartialUpdatesAndExplicitClears(t *testing.T) {
 
 	t.Run("false booleans preserved", func(t *testing.T) {
 		profile := &stubProfile{}
-		handler := profileMux(t, keys, newFakeNonces(), profile)
-		recorder := putProfile(t, handler, keys, []byte(`{"onBetaBlockers":false,"pregnant":false}`))
+		handler := profileMux(t, profile)
+		recorder := putProfile(t, handler, []byte(`{"onBetaBlockers":false,"pregnant":false}`))
 		if recorder.Code != http.StatusNoContent {
 			t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 		}
@@ -171,8 +162,8 @@ func TestProfilePartialUpdatesAndExplicitClears(t *testing.T) {
 
 	t.Run("explicit null clears extras", func(t *testing.T) {
 		profile := &stubProfile{}
-		handler := profileMux(t, keys, newFakeNonces(), profile)
-		recorder := putProfile(t, handler, keys, []byte(`{"activityLevel":null,"sleepNeedMin":null,"maxHr":null}`))
+		handler := profileMux(t, profile)
+		recorder := putProfile(t, handler, []byte(`{"activityLevel":null,"sleepNeedMin":null,"maxHr":null}`))
 		if recorder.Code != http.StatusNoContent {
 			t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 		}
@@ -192,7 +183,6 @@ func TestProfilePartialUpdatesAndExplicitClears(t *testing.T) {
 }
 
 func TestProfileStructuralFailuresAre400(t *testing.T) {
-	keys := testKeys()
 	cases := map[string]string{
 		"empty body":                     ``,
 		"empty object":                   `{}`,
@@ -217,10 +207,9 @@ func TestProfileStructuralFailuresAre400(t *testing.T) {
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
-			nonces := newFakeNonces()
 			profile := &stubProfile{}
-			handler := profileMux(t, keys, nonces, profile)
-			recorder := putProfile(t, handler, keys, []byte(body))
+			handler := profileMux(t, profile)
+			recorder := putProfile(t, handler, []byte(body))
 			if recorder.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 			}
@@ -230,15 +219,11 @@ func TestProfileStructuralFailuresAre400(t *testing.T) {
 			if profile.calls != 0 {
 				t.Fatalf("callback called %d times", profile.calls)
 			}
-			if nonces.consumeCount() != 0 {
-				t.Fatalf("structural failure consumed a nonce")
-			}
 		})
 	}
 }
 
 func TestProfileSemanticFailuresAre422(t *testing.T) {
-	keys := testKeys()
 	longName := strings.Repeat("a", 101)
 	cases := map[string]string{
 		"future birth date":       `{"name":null,"birthDate":"2999-01-01","sex":null,"heightCm":null,"weightKg":null}`,
@@ -267,10 +252,9 @@ func TestProfileSemanticFailuresAre422(t *testing.T) {
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
-			nonces := newFakeNonces()
 			profile := &stubProfile{}
-			handler := profileMux(t, keys, nonces, profile)
-			recorder := putProfile(t, handler, keys, []byte(body))
+			handler := profileMux(t, profile)
+			recorder := putProfile(t, handler, []byte(body))
 			if recorder.Code != http.StatusUnprocessableEntity {
 				t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 			}
@@ -280,15 +264,11 @@ func TestProfileSemanticFailuresAre422(t *testing.T) {
 			if profile.calls != 0 {
 				t.Fatalf("callback called %d times", profile.calls)
 			}
-			if nonces.consumeCount() != 1 {
-				t.Fatalf("semantic failure consumed %d nonces, want 1", nonces.consumeCount())
-			}
 		})
 	}
 }
 
 func TestProfileSemanticBoundaryValuesAccepted(t *testing.T) {
-	keys := testKeys()
 	cases := []string{
 		`{"units":"metric","timeFormat":"24h","weekStart":"monday","activityLevel":"none","sleepNeedMin":300,"maxHr":120}`,
 		`{"units":"imperial","timeFormat":"12h","weekStart":"sunday","activityLevel":"light","sleepNeedMin":720,"maxHr":230}`,
@@ -298,8 +278,8 @@ func TestProfileSemanticBoundaryValuesAccepted(t *testing.T) {
 	}
 	for _, body := range cases {
 		profile := &stubProfile{}
-		handler := profileMux(t, keys, newFakeNonces(), profile)
-		recorder := putProfile(t, handler, keys, []byte(body))
+		handler := profileMux(t, profile)
+		recorder := putProfile(t, handler, []byte(body))
 		if recorder.Code != http.StatusNoContent {
 			t.Fatalf("%s status = %d body = %s", body, recorder.Code, recorder.Body.String())
 		}
@@ -310,26 +290,23 @@ func TestProfileSemanticBoundaryValuesAccepted(t *testing.T) {
 }
 
 func TestProfileOversizeIs413(t *testing.T) {
-	keys := testKeys()
-	nonces := newFakeNonces()
 	profile := &stubProfile{}
-	handler := profileMux(t, keys, nonces, profile)
+	handler := profileMux(t, profile)
 	body := []byte(strings.Repeat("a", int(maxProfileBody)+1))
 
-	recorder := putProfile(t, handler, keys, body)
+	recorder := putProfile(t, handler, body)
 	if recorder.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d", recorder.Code)
 	}
 	if code := errorCode(t, recorder); code != "payload_too_large" {
 		t.Fatalf("code = %q", code)
 	}
-	if profile.calls != 0 || nonces.consumeCount() != 0 {
-		t.Fatalf("oversize request reached the service or the nonce")
+	if profile.calls != 0 {
+		t.Fatalf("oversize request reached the service")
 	}
 }
 
 func TestProfileCallbackFailureIsNot204(t *testing.T) {
-	keys := testKeys()
 	body := []byte(`{"name":null,"birthDate":null,"sex":null,"heightCm":null,"weightKg":null}`)
 	cases := []struct {
 		name   string
@@ -345,8 +322,8 @@ func TestProfileCallbackFailureIsNot204(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			profile := &stubProfile{err: tc.err}
-			handler := profileMux(t, keys, newFakeNonces(), profile)
-			recorder := putProfile(t, handler, keys, body)
+			handler := profileMux(t, profile)
+			recorder := putProfile(t, handler, body)
 			if recorder.Code != tc.status {
 				t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 			}
@@ -386,10 +363,9 @@ func TestHRZonesPutClearsAndStoresValues(t *testing.T) {
 }
 
 func TestHRZonesPutWebKeyIsForbidden(t *testing.T) {
-	keys := testKeys()
 	profile := &stubProfile{}
-	handler := profileMux(t, keys, newFakeNonces(), profile)
-	recorder := putHRZones(t, handler, keys, "web", []byte(`{"maxHrBpm":185,"zoneStartsPct":[50,60,70,80,90]}`))
+	handler := profileMux(t, profile)
+	recorder := putHRZones(t, handler, auth.ClientDashboard, []byte(`{"maxHrBpm":185,"zoneStartsPct":[50,60,70,80,90]}`))
 	if recorder.Code != http.StatusForbidden {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 	}

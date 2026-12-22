@@ -10,31 +10,26 @@ import (
 
 // Reasons recorded on Outcome and written to the access log.
 const (
-	ReasonAuthMalformed    = "auth_malformed"
-	ReasonAuthMissing      = "auth_missing"
-	ReasonAuthReplay       = "auth_replay"
-	ReasonAuthSignature    = "auth_signature"
-	ReasonAuthTime         = "auth_time"
-	ReasonAuthUnknownKey   = "auth_unknown_key"
-	ReasonBodyBusy         = "body_busy"
-	ReasonBodyHash         = "body_hash"
-	ReasonBodyInvalid      = "body_invalid"
-	ReasonForbiddenWrite   = "forbidden_write"
-	ReasonInternal         = "internal"
-	ReasonMethodNotAllowed = "method_not_allowed"
-	ReasonNonceError       = "nonce_error"
-	ReasonNotFound         = "not_found"
-	ReasonPanic            = "panic"
-	ReasonProxyHeader      = "proxy_header"
-	ReasonRateLimitedIP    = "rate_limited_ip"
-	ReasonRateLimitedKey   = "rate_limited_key"
-	ReasonRequestTimeout   = "request_timeout"
+	ReasonAuthMissing       = "auth_missing"
+	ReasonAuthUnknownToken  = "auth_unknown_token"
+	ReasonBodyBusy          = "body_busy"
+	ReasonBodyInvalid       = "body_invalid"
+	ReasonForbiddenWrite    = "forbidden_write"
+	ReasonInternal          = "internal"
+	ReasonMethodNotAllowed  = "method_not_allowed"
+	ReasonNotFound          = "not_found"
+	ReasonPanic             = "panic"
+	ReasonProxyHeader       = "proxy_header"
+	ReasonRateLimitedIP     = "rate_limited_ip"
+	ReasonRateLimitedDevice = "rate_limited_device"
+	ReasonRequestTimeout    = "request_timeout"
+	ReasonWrongPassword     = "wrong_password"
 )
 
 type Outcome struct {
 	mu     sync.Mutex
 	route  string
-	kid    string
+	device string
 	reason string
 	client string
 }
@@ -45,9 +40,9 @@ func (o *Outcome) SetRoute(route string) {
 	o.mu.Unlock()
 }
 
-func (o *Outcome) SetKid(kid string) {
+func (o *Outcome) SetDevice(device string) {
 	o.mu.Lock()
-	o.kid = kid
+	o.device = device
 	o.mu.Unlock()
 }
 
@@ -63,11 +58,11 @@ func (o *Outcome) SetClient(client string) {
 	o.mu.Unlock()
 }
 
-// snapshot returns route, kid, reason and client, with "-" for unset fields.
-func (o *Outcome) snapshot() (route, kid, reason, client string) {
+// snapshot returns route, device, reason and client, with "-" for unset fields.
+func (o *Outcome) snapshot() (route, device, reason, client string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return orDash(o.route), orDash(o.kid), orDash(o.reason), orDash(o.client)
+	return orDash(o.route), orDash(o.device), orDash(o.reason), orDash(o.client)
 }
 
 func orDash(s string) string {
@@ -108,10 +103,10 @@ func RequestLog(logger *log.Logger) func(http.Handler) http.Handler {
 			if status == 0 {
 				status = http.StatusOK
 			}
-			route, kid, reason, client := outcome.snapshot()
+			route, device, reason, client := outcome.snapshot()
 			logger.Printf(
-				"access method=%s route=%s status=%d bytes=%d duration=%s client=%s kid=%s reason=%s",
-				r.Method, route, status, bytes, time.Since(start).Round(time.Microsecond), client, kid, reason,
+				"access method=%s route=%s status=%d bytes=%d duration=%s client=%s device=%s reason=%s",
+				r.Method, route, status, bytes, time.Since(start).Round(time.Microsecond), client, device, reason,
 			)
 		})
 	}

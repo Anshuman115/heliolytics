@@ -114,7 +114,7 @@ type recoveryActivity struct {
 // be compared byte for byte.
 func recoveryList(t *testing.T, s *stack) ([]recoveryActivity, string) {
 	t.Helper()
-	recorder := s.get(t, webKid, "/api/activities", "from=2026-12-01&to=2026-12-03")
+	recorder := s.get(t, dashboardClient, "/api/activities", "from=2026-12-01&to=2026-12-03")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("activities status %d: %s", recorder.Code, recorder.Body.String())
 	}
@@ -129,7 +129,7 @@ func recoveryList(t *testing.T, s *stack) ([]recoveryActivity, string) {
 
 func recoveryDetail(t *testing.T, s *stack, id string) (activityDetailBody, string) {
 	t.Helper()
-	recorder := s.get(t, webKid, "/api/activities/"+id, "")
+	recorder := s.get(t, dashboardClient, "/api/activities/"+id, "")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("activity detail %s status %d: %s", id, recorder.Code, recorder.Body.String())
 	}
@@ -257,7 +257,7 @@ func TestWorkoutHRRecoveryByRetransfer(t *testing.T) {
 		t.Fatalf("exact retry receipt = %+v, want %+v", retry, resB)
 	}
 
-	dailyB := s.get(t, webKid, "/api/daily-metrics", "from=2026-12-01&to=2026-12-03").Body.String()
+	dailyB := s.get(t, dashboardClient, "/api/daily-metrics", "from=2026-12-01&to=2026-12-03").Body.String()
 	detailsB := make([]string, len(f.starts))
 	for i, start := range f.starts {
 		_, detailsB[i] = recoveryDetail(t, s, f.activityID(start))
@@ -279,7 +279,7 @@ func TestWorkoutHRRecoveryByRetransfer(t *testing.T) {
 			t.Fatalf("third sync changed detail %s:\nB %s\nC %s", start, detailsB[i], body)
 		}
 	}
-	if dailyC := s.get(t, webKid, "/api/daily-metrics", "from=2026-12-01&to=2026-12-03").Body.String(); dailyC != dailyB {
+	if dailyC := s.get(t, dashboardClient, "/api/daily-metrics", "from=2026-12-01&to=2026-12-03").Body.String(); dailyC != dailyB {
 		t.Fatalf("third sync changed daily rows:\nB %s\nC %s", dailyB, dailyC)
 	}
 }

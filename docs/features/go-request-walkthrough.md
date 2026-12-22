@@ -38,8 +38,7 @@ The request looks like this:
 
 ```text
 GET /api/daily-metrics?from=2026-09-01&to=2026-09-01
-X-Heliolytics-Auth: phone.<ts>.<nonce>.<mac>
-X-Heliolytics-Content-SHA256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+Authorization: Bearer hlt_<token>
 ```
 
 The query after `?` supplies the parameters. It is not part of the path. A handler reads the request (`r`) and writes the response (`w`). See the [HTTP package](https://pkg.go.dev/net/http).
@@ -103,7 +102,7 @@ A `daily_metrics` row exists only while a canonical row supports that day. An em
 
 ## 6. A write uses a different path
 
-`POST /api/ingest` reads a multipart body. The guard runs `ingestHandler.prepare` before it consumes the nonce. The handler then calls the injected callback, which is `ingest.Run`. `ingest.Run` does this inside one transaction:
+`POST /api/ingest` reads a multipart body. The guard checks the token, reads the body and runs `ingestHandler.prepare`. The handler then calls the injected callback, which is `ingest.Run`. `ingest.Run` does this inside one transaction:
 
 1. It takes the canonical lock.
 2. It parses the catalog, then every submitted type.

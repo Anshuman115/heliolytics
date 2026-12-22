@@ -8,16 +8,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/auth"
 	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
 func TestCoverageCarriesEveryMeasuredType(t *testing.T) {
-	keys := testKeys()
-	mux := newMux(testStore(t), testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(testStore(t), testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/metrics/coverage", nil)
-	signRequest(t, keys, "web", req, nil)
+	authorize(req, auth.ClientDashboard)
 	recorder := serve(mux, req)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
@@ -60,8 +60,7 @@ func TestCoverageCarriesEveryMeasuredType(t *testing.T) {
 
 func TestCoverageReportsStoredWatermark(t *testing.T) {
 	st := testStore(t)
-	keys := testKeys()
-	mux := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 
 	seed(t, st, `INSERT INTO sync_sessions (session_id, device_mac, started_at, ended_at, catalog)
 		VALUES ('coverage-session', '02:00:00:00:00:01', '2026-10-01T00:00:00Z', '2026-10-01T01:00:00Z',
@@ -70,7 +69,7 @@ func TestCoverageReportsStoredWatermark(t *testing.T) {
 		VALUES ('0x01', '2026-10-01T00:55:00Z')`)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/metrics/coverage", nil)
-	signRequest(t, keys, "web", req, nil)
+	authorize(req, auth.ClientDashboard)
 	recorder := serve(mux, req)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d", recorder.Code)

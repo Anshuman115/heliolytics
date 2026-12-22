@@ -79,22 +79,20 @@ func validUpload(t *testing.T) ([]byte, string) {
 	})
 }
 
-func ingestMux(t *testing.T, keys auth.KeySet, nonces *fakeNonces, ingest *stubIngest) http.Handler {
+func ingestMux(t *testing.T, ingest *stubIngest) http.Handler {
 	t.Helper()
-	return newMux(offlineStore(t), testConfig(keys), ingest.run, (&stubProfile{}).update, nonces)
+	return newMux(offlineStore(t), testConfig(), ingest.run, (&stubProfile{}).update, fakeDevices{})
 }
 
-func postIngest(t *testing.T, handler http.Handler, keys auth.KeySet, body []byte, contentType string) *httptest.ResponseRecorder {
+func postIngest(t *testing.T, handler http.Handler, body []byte, contentType string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/api/ingest", bytes.NewReader(body))
 	req.Header.Set("Content-Type", contentType)
-	signRequest(t, keys, "phone", req, body)
+	authorize(req, auth.ClientApp)
 	return serve(handler, req)
 }
 
 func TestIngestAcceptsValidUpload(t *testing.T) {
-	keys := testKeys()
-	nonces := newFakeNonces()
 	ingest := &stubIngest{result: ingest.Result{
 		SessionID: "session-1",
 		Complete:  true,
@@ -102,10 +100,10 @@ func TestIngestAcceptsValidUpload(t *testing.T) {
 			"0x01": {Status: "accepted", Rows: 3},
 		},
 	}}
-	handler := ingestMux(t, keys, nonces, ingest)
+	handler := ingestMux(t, ingest)
 	body, contentType := validUpload(t)
 
-	recorder := postIngest(t, handler, keys, body, contentType)
+	recorder := postIngest(t, handler, body, contentType)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -143,13 +141,13 @@ func TestIngestAcceptsValidUpload(t *testing.T) {
 	}
 }
 
-func realIngestMux(t *testing.T, keys auth.KeySet, st *store.Store) http.Handler {
+func realIngestMux(t *testing.T, st *store.Store) http.Handler {
 	t.Helper()
 	run := func(ctx context.Context, meta store.SessionMeta, catalog []byte,
 		blobs map[string][]byte) (ingest.Result, error) {
 		return ingest.Run(ctx, st, meta, catalog, blobs)
 	}
-	return newMux(st, testConfig(keys), run, (&stubProfile{}).update, newFakeNonces())
+	return newMux(st, testConfig(), run, (&stubProfile{}).update, fakeDevices{})
 }
 
 type ingestResponse struct {
@@ -169,9 +167,8 @@ func decodeIngestResponse(t *testing.T, recorder *httptest.ResponseRecorder) ing
 }
 
 func TestIngestStoresEveryRawPartKey(t *testing.T) {
-	keys := testKeys()
 	st := testStore(t)
-	handler := realIngestMux(t, keys, st)
+	handler := realIngestMux(t, st)
 
 	payloads := map[string]string{
 		"0x07":      "activity-bytes",
@@ -190,7 +187,7 @@ func TestIngestStoresEveryRawPartKey(t *testing.T) {
 	}
 
 	body, contentType := buildUpload(t, parts)
-	recorder := postIngest(t, handler, keys, body, contentType)
+	recorder := postIngest(t, handler, body, contentType)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -234,16 +231,15 @@ func TestIngestStoresEveryRawPartKey(t *testing.T) {
 }
 
 func TestIngestStoresUnknownWellFormedPart(t *testing.T) {
-	keys := testKeys()
 	st := testStore(t)
-	handler := realIngestMux(t, keys, st)
+	handler := realIngestMux(t, st)
 
 	body, contentType := buildUpload(t, []part{
 		{name: "session", body: validSessionJSON},
 		{name: "catalog", body: validCatalogJSON},
 		{name: "0x5A_raw.bin", body: "new-firmware-bytes"},
 	})
-	recorder := postIngest(t, handler, keys, body, contentType)
+	recorder := postIngest(t, handler, body, contentType)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -303,7 +299,6 @@ func sizedUpload(t *testing.T, parts []part, pad int, size int64) ([]byte, strin
 }
 
 func TestIngestSizeCaps(t *testing.T) {
-	keys := testKeys()
 	session := part{name: "session", body: validSessionJSON}
 	catalog := part{name: "catalog", body: validCatalogJSON}
 	small := part{name: "0x01_raw.bin", body: "x"}
@@ -332,16 +327,15 @@ func TestIngestSizeCaps(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			nonces := newFakeNonces()
 			ingest := &stubIngest{}
-			handler := ingestMux(t, keys, nonces, ingest)
+			handler := ingestMux(t, ingest)
 			body, contentType := sizedUpload(t, tc.parts, tc.pad, tc.size)
 			if int64(len(body)) != tc.size {
 				t.Fatalf("body = %d bytes, want %d", len(body), tc.size)
 			}
-			recorder := postIngest(t, handler, keys, body, contentType)
+			recorder := postIngest(t, handler, body, contentType)
 			if tc.code == "" {
-				if recorder.Code != http.StatusOK || ingest.calls != 1 || nonces.consumeCount() != 1 {
+				if recorder.Code != http.StatusOK || ingest.calls != 1 {
 					t.Fatalf("status = %d calls = %d body = %s", recorder.Code, ingest.calls, recorder.Body.String())
 				}
 				return
@@ -349,15 +343,14 @@ func TestIngestSizeCaps(t *testing.T) {
 			if recorder.Code != http.StatusRequestEntityTooLarge || errorCode(t, recorder) != tc.code {
 				t.Fatalf("status = %d body = %s, want 413 %s", recorder.Code, recorder.Body.String(), tc.code)
 			}
-			if ingest.calls != 0 || nonces.consumeCount() != 0 {
-				t.Fatalf("rejected upload reached the service (%d) or the nonce (%d)", ingest.calls, nonces.consumeCount())
+			if ingest.calls != 0 {
+				t.Fatalf("rejected upload reached the service %d times", ingest.calls)
 			}
 		})
 	}
 }
 
 func TestIngestPartCountCeilingIncludesMetadata(t *testing.T) {
-	keys := testKeys()
 	build := func(raw int) []part {
 		parts := []part{{name: "session", body: validSessionJSON}, {name: "catalog", body: validCatalogJSON}}
 		for i := range raw {
@@ -374,16 +367,15 @@ func TestIngestPartCountCeilingIncludesMetadata(t *testing.T) {
 		{"forty one parts", maxIngestParts - 1, http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			nonces := newFakeNonces()
 			ingest := &stubIngest{}
-			handler := ingestMux(t, keys, nonces, ingest)
+			handler := ingestMux(t, ingest)
 			body, contentType := buildUpload(t, build(tc.raw))
-			recorder := postIngest(t, handler, keys, body, contentType)
+			recorder := postIngest(t, handler, body, contentType)
 			if recorder.Code != tc.status {
 				t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 			}
-			if tc.status != http.StatusOK && (ingest.calls != 0 || nonces.consumeCount() != 0) {
-				t.Fatal("rejected upload reached the service or the nonce")
+			if tc.status != http.StatusOK && ingest.calls != 0 {
+				t.Fatal("rejected upload reached the service")
 			}
 		})
 	}
@@ -391,9 +383,8 @@ func TestIngestPartCountCeilingIncludesMetadata(t *testing.T) {
 
 // A large type is split on page boundaries across uploads, each under the cap.
 func TestIngestSplitPagesFitSeparateUploads(t *testing.T) {
-	keys := testKeys()
 	ingest := &stubIngest{}
-	handler := ingestMux(t, keys, newFakeNonces(), ingest)
+	handler := ingestMux(t, ingest)
 	page := strings.Repeat("a", int(maxIngestBody)/2)
 	for range 2 {
 		body, contentType := buildUpload(t, []part{
@@ -401,7 +392,7 @@ func TestIngestSplitPagesFitSeparateUploads(t *testing.T) {
 			{name: "catalog", body: validCatalogJSON},
 			{name: "0x4C_raw.bin", body: page},
 		})
-		if recorder := postIngest(t, handler, keys, body, contentType); recorder.Code != http.StatusOK {
+		if recorder := postIngest(t, handler, body, contentType); recorder.Code != http.StatusOK {
 			t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 		}
 	}
@@ -411,16 +402,15 @@ func TestIngestSplitPagesFitSeparateUploads(t *testing.T) {
 }
 
 func TestIngestOversizePartStoresNothing(t *testing.T) {
-	keys := testKeys()
 	st := testStore(t)
-	handler := realIngestMux(t, keys, st)
+	handler := realIngestMux(t, st)
 
 	body, contentType := buildUpload(t, []part{
 		{name: "session", body: validSessionJSON},
 		{name: "catalog", body: validCatalogJSON},
 		{name: "0x4C_raw.bin", body: strings.Repeat("a", int(maxIngestBody)+1)},
 	})
-	recorder := postIngest(t, handler, keys, body, contentType)
+	recorder := postIngest(t, handler, body, contentType)
 	if recorder.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -436,7 +426,6 @@ func TestIngestOversizePartStoresNothing(t *testing.T) {
 }
 
 func TestIngestNormalizesEmptyWarnings(t *testing.T) {
-	keys := testKeys()
 	ingest := &stubIngest{result: ingest.Result{
 		SessionID: "session-1",
 		Complete:  true,
@@ -445,9 +434,9 @@ func TestIngestNormalizesEmptyWarnings(t *testing.T) {
 		},
 		Warnings: nil,
 	}}
-	handler := ingestMux(t, keys, newFakeNonces(), ingest)
+	handler := ingestMux(t, ingest)
 	body, contentType := validUpload(t)
-	recorder := postIngest(t, handler, keys, body, contentType)
+	recorder := postIngest(t, handler, body, contentType)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d", recorder.Code)
 	}
@@ -475,7 +464,6 @@ func TestIngestNormalizesEmptyWarnings(t *testing.T) {
 }
 
 func TestIngestStructuralFailures(t *testing.T) {
-	keys := testKeys()
 	session := part{name: "session", filename: "session.json", body: validSessionJSON}
 	catalog := part{name: "catalog", filename: "catalog.json", body: validCatalogJSON}
 	raw := part{name: "0x01_raw.bin", filename: "0x01_raw.bin", body: "raw-bytes"}
@@ -516,11 +504,10 @@ func TestIngestStructuralFailures(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			nonces := newFakeNonces()
 			ingest := &stubIngest{}
-			handler := ingestMux(t, keys, nonces, ingest)
+			handler := ingestMux(t, ingest)
 			body, contentType := buildUpload(t, tc.parts)
-			recorder := postIngest(t, handler, keys, body, contentType)
+			recorder := postIngest(t, handler, body, contentType)
 			if recorder.Code != tc.status {
 				t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 			}
@@ -530,15 +517,11 @@ func TestIngestStructuralFailures(t *testing.T) {
 			if ingest.calls != 0 {
 				t.Fatalf("service called %d times", ingest.calls)
 			}
-			if nonces.consumeCount() != 0 {
-				t.Fatalf("structural failure consumed a nonce")
-			}
 		})
 	}
 }
 
 func TestIngestSessionSemantics(t *testing.T) {
-	keys := testKeys()
 	cases := map[string]string{
 		"garbage endedAt": `{"sessionId":"s-1","startedAt":"2026-10-01T00:00:00Z",` +
 			`"endedAt":"tomorrow","deviceMac":"02:00:00:00:00:01"}`,
@@ -559,15 +542,14 @@ func TestIngestSessionSemantics(t *testing.T) {
 	}
 	for name, sessionJSON := range cases {
 		t.Run(name, func(t *testing.T) {
-			nonces := newFakeNonces()
 			ingest := &stubIngest{}
-			handler := ingestMux(t, keys, nonces, ingest)
+			handler := ingestMux(t, ingest)
 			body, contentType := buildUpload(t, []part{
 				{name: "session", filename: "session.json", body: sessionJSON},
 				{name: "catalog", filename: "catalog.json", body: validCatalogJSON},
 				{name: "0x01_raw.bin", filename: "0x01_raw.bin", body: "raw-bytes"},
 			})
-			recorder := postIngest(t, handler, keys, body, contentType)
+			recorder := postIngest(t, handler, body, contentType)
 			if recorder.Code != http.StatusUnprocessableEntity {
 				t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 			}
@@ -577,15 +559,11 @@ func TestIngestSessionSemantics(t *testing.T) {
 			if ingest.calls != 0 {
 				t.Fatalf("service called %d times", ingest.calls)
 			}
-			if nonces.consumeCount() != 1 {
-				t.Fatalf("semantic failure consumed %d nonces, want 1", nonces.consumeCount())
-			}
 		})
 	}
 }
 
 func TestIngestMalformedSessionJSONIs400(t *testing.T) {
-	keys := testKeys()
 	cases := map[string]string{
 		"not json":       `{`,
 		"missing ended":  `{"sessionId":"s-1","startedAt":"2026-10-01T00:00:00Z","deviceMac":"02:00:00:00:00:01"}`,
@@ -595,30 +573,28 @@ func TestIngestMalformedSessionJSONIs400(t *testing.T) {
 	}
 	for name, sessionJSON := range cases {
 		t.Run(name, func(t *testing.T) {
-			nonces := newFakeNonces()
 			ingest := &stubIngest{}
-			handler := ingestMux(t, keys, nonces, ingest)
+			handler := ingestMux(t, ingest)
 			body, contentType := buildUpload(t, []part{
 				{name: "session", body: sessionJSON},
 				{name: "catalog", body: validCatalogJSON},
 				{name: "0x01_raw.bin", body: "raw-bytes"},
 			})
-			recorder := postIngest(t, handler, keys, body, contentType)
+			recorder := postIngest(t, handler, body, contentType)
 			if recorder.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 			}
 			if code := errorCode(t, recorder); code != "invalid_body" {
 				t.Fatalf("code = %q", code)
 			}
-			if ingest.calls != 0 || nonces.consumeCount() != 0 {
-				t.Fatalf("malformed session reached the service or the nonce")
+			if ingest.calls != 0 {
+				t.Fatalf("malformed session reached the service")
 			}
 		})
 	}
 }
 
 func TestIngestServiceErrorMapping(t *testing.T) {
-	keys := testKeys()
 	cases := []struct {
 		name   string
 		err    error
@@ -643,9 +619,9 @@ func TestIngestServiceErrorMapping(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ingest := &stubIngest{err: tc.err}
-			handler := ingestMux(t, keys, newFakeNonces(), ingest)
+			handler := ingestMux(t, ingest)
 			body, contentType := validUpload(t)
-			recorder := postIngest(t, handler, keys, body, contentType)
+			recorder := postIngest(t, handler, body, contentType)
 			if recorder.Code != tc.status {
 				t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 			}
@@ -657,32 +633,29 @@ func TestIngestServiceErrorMapping(t *testing.T) {
 }
 
 func TestIngestOversizeIs413(t *testing.T) {
-	keys := testKeys()
-	nonces := newFakeNonces()
 	ingest := &stubIngest{}
-	handler := ingestMux(t, keys, nonces, ingest)
+	handler := ingestMux(t, ingest)
 	body := bytes.Repeat([]byte("a"), int(maxIngestBody)+1)
 
-	recorder := postIngest(t, handler, keys, body, "multipart/form-data; boundary="+testBoundary)
+	recorder := postIngest(t, handler, body, "multipart/form-data; boundary="+testBoundary)
 	if recorder.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d", recorder.Code)
 	}
 	if code := errorCode(t, recorder); code != "payload_too_large" {
 		t.Fatalf("code = %q", code)
 	}
-	if ingest.calls != 0 || nonces.consumeCount() != 0 {
-		t.Fatal("oversize request reached the service or the nonce")
+	if ingest.calls != 0 {
+		t.Fatal("oversize request reached the service")
 	}
 }
 
 func TestIngestRejectedTypeReturns200AndKeepsRawBlobs(t *testing.T) {
 	st := testStore(t)
-	keys := testKeys()
 	run := func(ctx context.Context, meta store.SessionMeta, catalog []byte,
 		blobs map[string][]byte) (ingest.Result, error) {
 		return ingest.Run(ctx, st, meta, catalog, blobs)
 	}
-	mux := newMux(st, testConfig(keys), run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(st, testConfig(), run, (&stubProfile{}).update, fakeDevices{})
 
 	at := time.Date(2026, 10, 1, 0, 30, 0, 0, time.UTC)
 	respiration := make([]byte, 8)
@@ -695,7 +668,7 @@ func TestIngestRejectedTypeReturns200AndKeepsRawBlobs(t *testing.T) {
 		{name: "0x38_raw.bin", filename: "0x38_raw.bin", body: string(respiration)},
 		{name: "0x49_raw.bin", filename: "0x49_raw.bin", body: "\x01\x02\x03"},
 	})
-	recorder := postIngest(t, mux, keys, body, contentType)
+	recorder := postIngest(t, mux, body, contentType)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s, want 200", recorder.Code, recorder.Body.String())
 	}

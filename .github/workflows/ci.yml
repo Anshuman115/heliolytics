@@ -31,3 +31,16 @@ jobs:
 
       - name: Backend gate
         run: bash .github/ci/backend.sh
+
+  selfhost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the scripts
+        run: shellcheck selfhost/heliolytics selfhost/*.sh
+
+      - name: Install, update, back up, restore and go back
+        run: bash selfhost/test.sh

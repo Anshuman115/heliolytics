@@ -14,10 +14,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/auth"
+	"github.com/Anshuman115/heliolytics/internal/store"
 	"github.com/Anshuman115/heliolytics/internal/testutil"
 )
 
-func (s *stack) newRequestTo(t *testing.T, base, kid, method, path, query string,
+func newRequestTo(t *testing.T, base string, client auth.Client, method, path, query string,
 	body []byte, contentType string) *http.Request {
 	t.Helper()
 	target := base + path
@@ -31,11 +33,11 @@ func (s *stack) newRequestTo(t *testing.T, base, kid, method, path, query string
 	if contentType != "" {
 		request.Header.Set("Content-Type", contentType)
 	}
-	s.sign(t, kid, request, body, freshNonce(t), time.Now().Unix())
+	authorize(request, client)
 	return request
 }
 
-func TestStackServesSignedRequestsOverTCP(t *testing.T) {
+func TestStackServesRequestsOverTCP(t *testing.T) {
 	s := newStack(t)
 	server := httptest.NewServer(s.handler)
 	t.Cleanup(server.Close)
@@ -71,7 +73,7 @@ func TestStackServesSignedRequestsOverTCP(t *testing.T) {
 	uploadBody, contentType := multipartBody(t, session,
 		catalogPart(t, catalogEntry{Code: "0x01", RoundStart: istWallClock(minute)}),
 		map[string][]byte{"0x01": activityMinute(88, 30)})
-	request := s.newRequestTo(t, server.URL, phoneKid, http.MethodPost, "/api/ingest", "",
+	request := newRequestTo(t, server.URL, appClient, http.MethodPost, "/api/ingest", "",
 		uploadBody, contentType)
 	response, err := client.Do(request)
 	if err != nil {
@@ -85,7 +87,7 @@ func TestStackServesSignedRequestsOverTCP(t *testing.T) {
 		t.Fatalf("ingest = %d %s", response.StatusCode, ingestBody)
 	}
 
-	request = s.newRequestTo(t, server.URL, phoneKid, http.MethodGet,
+	request = newRequestTo(t, server.URL, appClient, http.MethodGet,
 		"/api/daily-metrics", "from=2026-09-24&to=2026-09-24", nil, "")
 	response, err = client.Do(request)
 	if err != nil {
@@ -109,7 +111,7 @@ func TestStackLivenessWithoutDatabase(t *testing.T) {
 	t.Cleanup(server.Close)
 	client := server.Client()
 
-	request := s.newRequestTo(t, server.URL, phoneKid, http.MethodGet,
+	request := newRequestTo(t, server.URL, appClient, http.MethodGet,
 		"/api/metrics/coverage", "", nil, "")
 	response, err := client.Do(request)
 	if err != nil {
@@ -198,28 +200,22 @@ func TestCompiledServerLifecycle(t *testing.T) {
 		t.Fatalf("go build: %v\n%s", err, buildLog.String())
 	}
 
-	keys := testKeys()
-	phoneKey, err := keys.Lookup(phoneKid)
-	if err != nil {
-		t.Fatalf("lookup phone: %v", err)
-	}
-	webKey, err := keys.Lookup(webKid)
-	if err != nil {
-		t.Fatalf("lookup web: %v", err)
-	}
-
 	address := freeLoopbackAddress(t)
 	base := "http://" + address
 	dsn := testutil.NewDB(t)
+	db, err := store.New(t.Context(), dsn)
+	if err != nil {
+		t.Fatalf("store.New: %v", err)
+	}
+	signInTestDevices(t, db)
+	db.Close()
 
 	var output lockedBuffer
 	command := exec.Command(binary)
 	command.Env = processEnv(map[string]string{
-		"ADDR":                      address,
-		"DATABASE_URL":              dsn,
-		"HELIOLYTICS_WEB_API_KEY":   "web." + webKey.SecretHex(),
-		"HELIOLYTICS_PHONE_API_KEY": "phone." + phoneKey.SecretHex(),
-		"TRUST_PROXY":               "false",
+		"ADDR":         address,
+		"DATABASE_URL": dsn,
+		"TRUST_PROXY":  "false",
 	})
 	command.Stdout, command.Stderr = &output, &output
 	if err := command.Start(); err != nil {
@@ -281,13 +277,12 @@ func TestCompiledServerLifecycle(t *testing.T) {
 		t.Fatalf("version = %s", versionBody)
 	}
 
-	signer := &stack{keys: keys}
 	minute := time.Date(2026, time.September, 27, 1, 0, 0, 0, time.UTC)
 	session := sessionPart(t, "subprocess-2026-09-27", minute, minute.Add(10*time.Minute))
 	uploadBody, contentType := multipartBody(t, session,
 		catalogPart(t, catalogEntry{Code: "0x01", RoundStart: istWallClock(minute)}),
 		map[string][]byte{"0x01": activityMinute(75, 40)})
-	request := signer.newRequestTo(t, base, phoneKid, http.MethodPost, "/api/ingest", "",
+	request := newRequestTo(t, base, appClient, http.MethodPost, "/api/ingest", "",
 		uploadBody, contentType)
 
 	writeClient := &http.Client{Timeout: 30 * time.Second}
@@ -303,7 +298,7 @@ func TestCompiledServerLifecycle(t *testing.T) {
 		t.Fatalf("ingest = %d %s", response.StatusCode, ingestBody)
 	}
 
-	request = signer.newRequestTo(t, base, phoneKid, http.MethodGet,
+	request = newRequestTo(t, base, appClient, http.MethodGet,
 		"/api/daily-metrics", "from=2026-09-27&to=2026-09-27", nil, "")
 	response, err = writeClient.Do(request)
 	if err != nil {

@@ -11,26 +11,25 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
-func checkInsMux(t *testing.T, keys auth.KeySet) (http.Handler, *store.Store) {
+func checkInsMux(t *testing.T) (http.Handler, *store.Store) {
 	t.Helper()
 	st := testStore(t)
-	handler := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	handler := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	return handler, st
 }
 
-func getCheckIn(t *testing.T, handler http.Handler, keys auth.KeySet, target string) *httptest.ResponseRecorder {
+func getCheckIn(t *testing.T, handler http.Handler, target string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, target, nil)
-	signRequest(t, keys, "web", req, nil)
+	authorize(req, auth.ClientDashboard)
 	return serve(handler, req)
 }
 
-func putCheckIn(t *testing.T, handler http.Handler, keys auth.KeySet, kid, target, body string) *httptest.ResponseRecorder {
+func putCheckIn(t *testing.T, handler http.Handler, client auth.Client, target, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	raw := []byte(body)
 	req := httptest.NewRequest(http.MethodPut, target, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	signRequest(t, keys, kid, req, raw)
+	authorize(req, client)
 	return serve(handler, req)
 }
 
@@ -41,10 +40,9 @@ type checkInBody struct {
 }
 
 func TestCheckInsUnansweredSaveAndEdit(t *testing.T) {
-	keys := testKeys()
-	handler, _ := checkInsMux(t, keys)
+	handler, _ := checkInsMux(t)
 
-	recorder := getCheckIn(t, handler, keys, "/api/check-ins?date=2026-12-06")
+	recorder := getCheckIn(t, handler, "/api/check-ins?date=2026-12-06")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("empty status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -54,12 +52,12 @@ func TestCheckInsUnansweredSaveAndEdit(t *testing.T) {
 		t.Fatalf("unanswered body = %v, want only dayKey", raw)
 	}
 
-	recorder = putCheckIn(t, handler, keys, "phone", "/api/check-ins/2026-12-06", `{"score":3}`)
+	recorder = putCheckIn(t, handler, auth.ClientApp, "/api/check-ins/2026-12-06", `{"score":3}`)
 	if recorder.Code != http.StatusNoContent || recorder.Body.Len() != 0 {
 		t.Fatalf("save status = %d body = %q", recorder.Code, recorder.Body.String())
 	}
 
-	recorder = getCheckIn(t, handler, keys, "/api/check-ins?date=2026-12-06")
+	recorder = getCheckIn(t, handler, "/api/check-ins?date=2026-12-06")
 	var first checkInBody
 	decodeJSON(t, recorder, &first)
 	if first.DayKey != "2026-12-06" || first.Score == nil || *first.Score != 3 || first.AnsweredAt == nil {
@@ -70,11 +68,11 @@ func TestCheckInsUnansweredSaveAndEdit(t *testing.T) {
 		t.Fatalf("answeredAt = %q, want RFC3339 UTC", *first.AnsweredAt)
 	}
 
-	recorder = putCheckIn(t, handler, keys, "phone", "/api/check-ins/2026-12-06", `{"score":3}`)
+	recorder = putCheckIn(t, handler, auth.ClientApp, "/api/check-ins/2026-12-06", `{"score":3}`)
 	if recorder.Code != http.StatusNoContent {
 		t.Fatalf("repeat status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
-	recorder = getCheckIn(t, handler, keys, "/api/check-ins?date=2026-12-06")
+	recorder = getCheckIn(t, handler, "/api/check-ins?date=2026-12-06")
 	var repeated checkInBody
 	decodeJSON(t, recorder, &repeated)
 	if repeated.Score == nil || *repeated.Score != 3 || repeated.AnsweredAt == nil ||
@@ -83,18 +81,18 @@ func TestCheckInsUnansweredSaveAndEdit(t *testing.T) {
 	}
 
 	time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(1100 * time.Millisecond)))
-	recorder = putCheckIn(t, handler, keys, "phone", "/api/check-ins/2026-12-06", `{"score":4}`)
+	recorder = putCheckIn(t, handler, auth.ClientApp, "/api/check-ins/2026-12-06", `{"score":4}`)
 	if recorder.Code != http.StatusNoContent {
 		t.Fatalf("edit status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
-	recorder = getCheckIn(t, handler, keys, "/api/check-ins?date=2026-12-06")
+	recorder = getCheckIn(t, handler, "/api/check-ins?date=2026-12-06")
 	var edited checkInBody
 	decodeJSON(t, recorder, &edited)
 	if edited.Score == nil || *edited.Score != 4 || edited.AnsweredAt == nil || *edited.AnsweredAt == *first.AnsweredAt {
 		t.Fatalf("edited check-in = %+v, want score 4 and a new answeredAt", edited)
 	}
 
-	recorder = getCheckIn(t, handler, keys, "/api/check-ins?date=2026-12-07")
+	recorder = getCheckIn(t, handler, "/api/check-ins?date=2026-12-07")
 	raw = nil
 	decodeJSON(t, recorder, &raw)
 	if len(raw) != 1 || raw["dayKey"] != "2026-12-07" {
@@ -103,14 +101,13 @@ func TestCheckInsUnansweredSaveAndEdit(t *testing.T) {
 }
 
 func TestCheckInsRejectBadScoresDatesAndWebWrites(t *testing.T) {
-	keys := testKeys()
-	handler, _ := checkInsMux(t, keys)
+	handler, _ := checkInsMux(t)
 
-	recorder := putCheckIn(t, handler, keys, "phone", "/api/check-ins/2026-12-06", `{"score":3}`)
+	recorder := putCheckIn(t, handler, auth.ClientApp, "/api/check-ins/2026-12-06", `{"score":3}`)
 	if recorder.Code != http.StatusNoContent {
 		t.Fatalf("seed status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
-	recorder = getCheckIn(t, handler, keys, "/api/check-ins?date=2026-12-06")
+	recorder = getCheckIn(t, handler, "/api/check-ins?date=2026-12-06")
 	var before checkInBody
 	decodeJSON(t, recorder, &before)
 	if before.AnsweredAt == nil {
@@ -127,7 +124,7 @@ func TestCheckInsRejectBadScoresDatesAndWebWrites(t *testing.T) {
 		`{"score":3,"extra":1}`,
 		`not json`,
 	} {
-		recorder = putCheckIn(t, handler, keys, "phone", "/api/check-ins/2026-12-06", body)
+		recorder = putCheckIn(t, handler, auth.ClientApp, "/api/check-ins/2026-12-06", body)
 		if recorder.Code != http.StatusBadRequest {
 			t.Fatalf("%s status = %d body = %s", body, recorder.Code, recorder.Body.String())
 		}
@@ -141,7 +138,7 @@ func TestCheckInsRejectBadScoresDatesAndWebWrites(t *testing.T) {
 		"/api/check-ins/2026-12-6",
 		"/api/check-ins/nope",
 	} {
-		recorder = putCheckIn(t, handler, keys, "phone", target, `{"score":5}`)
+		recorder = putCheckIn(t, handler, auth.ClientApp, target, `{"score":5}`)
 		if recorder.Code != http.StatusBadRequest {
 			t.Fatalf("%s status = %d body = %s", target, recorder.Code, recorder.Body.String())
 		}
@@ -154,7 +151,7 @@ func TestCheckInsRejectBadScoresDatesAndWebWrites(t *testing.T) {
 		"/api/check-ins?date=nope",
 		"/api/check-ins?date=2026-12-06&date=2026-12-07",
 	} {
-		recorder = getCheckIn(t, handler, keys, target)
+		recorder = getCheckIn(t, handler, target)
 		if recorder.Code != http.StatusBadRequest {
 			t.Fatalf("%s status = %d body = %s", target, recorder.Code, recorder.Body.String())
 		}
@@ -163,7 +160,7 @@ func TestCheckInsRejectBadScoresDatesAndWebWrites(t *testing.T) {
 		}
 	}
 
-	recorder = putCheckIn(t, handler, keys, "web", "/api/check-ins/2026-12-08", `{"score":5}`)
+	recorder = putCheckIn(t, handler, auth.ClientDashboard, "/api/check-ins/2026-12-08", `{"score":5}`)
 	if recorder.Code != http.StatusForbidden {
 		t.Fatalf("web write status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -171,13 +168,13 @@ func TestCheckInsRejectBadScoresDatesAndWebWrites(t *testing.T) {
 		t.Fatalf("web write code = %q", code)
 	}
 
-	recorder = getCheckIn(t, handler, keys, "/api/check-ins?date=2026-12-06")
+	recorder = getCheckIn(t, handler, "/api/check-ins?date=2026-12-06")
 	var after checkInBody
 	decodeJSON(t, recorder, &after)
 	if after.Score == nil || *after.Score != 3 || after.AnsweredAt == nil || *after.AnsweredAt != *before.AnsweredAt {
 		t.Fatalf("rejected writes changed the saved check-in: %+v", after)
 	}
-	recorder = getCheckIn(t, handler, keys, "/api/check-ins?date=2026-12-08")
+	recorder = getCheckIn(t, handler, "/api/check-ins?date=2026-12-08")
 	var webDay map[string]any
 	decodeJSON(t, recorder, &webDay)
 	if len(webDay) != 1 {

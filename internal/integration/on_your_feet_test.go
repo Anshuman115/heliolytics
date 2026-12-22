@@ -50,7 +50,7 @@ type onFeetBody struct {
 func decodeOnFeet(t *testing.T, s *stack, query string) onFeetBody {
 	t.Helper()
 	var body onFeetBody
-	decodeRouteBody(t, s.get(t, webKid, "/api/on-your-feet", query), &body)
+	decodeRouteBody(t, s.get(t, dashboardClient, "/api/on-your-feet", query), &body)
 	return body
 }
 
@@ -132,7 +132,7 @@ func TestOnYourFeetRoutePopulatedAndOffWrist(t *testing.T) {
 
 func TestOnYourFeetRouteEmptyDay(t *testing.T) {
 	s := newStack(t)
-	rec := s.get(t, webKid, "/api/on-your-feet", "date=2026-11-30")
+	rec := s.get(t, dashboardClient, "/api/on-your-feet", "date=2026-11-30")
 	var raw map[string]json.RawMessage
 	decodeRouteBody(t, rec, &raw)
 	if string(raw["totals"]) != "null" || string(raw["offWrist"]) != "[]" || string(raw["hourly"]) != "[]" {
@@ -154,17 +154,17 @@ func TestOnYourFeetRouteEmptyDay(t *testing.T) {
 func TestOnYourFeetRouteValidationAndAuth(t *testing.T) {
 	s := newStack(t)
 	for _, query := range []string{"date=2026-13-01", "date=nope", "date=2026-11-30&date=2026-11-29"} {
-		rec := s.get(t, webKid, "/api/on-your-feet", query)
+		rec := s.get(t, dashboardClient, "/api/on-your-feet", query)
 		if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "invalid_date" {
 			t.Fatalf("bad query %q = %d %s", query, rec.Code, rec.Body.String())
 		}
 	}
-	wrong := s.serve(s.newRequest(t, phoneKid, http.MethodPost, "/api/on-your-feet", "", nil, ""))
+	wrong := s.serve(s.newRequest(t, appClient, http.MethodPost, "/api/on-your-feet", "", nil, ""))
 	if wrong.Code != http.StatusMethodNotAllowed || wrong.Header().Get("Allow") != http.MethodGet {
 		t.Fatalf("wrong method = %d allow=%q", wrong.Code, wrong.Header().Get("Allow"))
 	}
-	unsigned := s.serve(mustNewRequest(t, http.MethodGet, "/api/on-your-feet?date=2026-11-30"))
-	if unsigned.Code != http.StatusUnauthorized {
-		t.Fatalf("unsigned status = %d", unsigned.Code)
+	anonymous := s.serve(mustNewRequest(t, http.MethodGet, "/api/on-your-feet?date=2026-11-30"))
+	if anonymous.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous status = %d", anonymous.Code)
 	}
 }

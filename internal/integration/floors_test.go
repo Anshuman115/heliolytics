@@ -86,7 +86,7 @@ func TestFloorsRunningTotalBackfillAndGoalMetAt(t *testing.T) {
 		t.Fatalf("upload result = %+v", res)
 	}
 
-	coverage := s.get(t, webKid, "/api/metrics/coverage", "")
+	coverage := s.get(t, dashboardClient, "/api/metrics/coverage", "")
 	var cov struct {
 		Types   map[string]*string `json:"types"`
 		Cursors map[string]string  `json:"cursors"`
@@ -99,7 +99,7 @@ func TestFloorsRunningTotalBackfillAndGoalMetAt(t *testing.T) {
 		t.Fatal("0x58 must not be a measured coverage key")
 	}
 
-	body := decodeFloorsRoute(t, s.get(t, webKid, "/api/floors", "date=2026-11-30"))
+	body := decodeFloorsRoute(t, s.get(t, dashboardClient, "/api/floors", "date=2026-11-30"))
 	if body.DayKey != "2026-11-30" || body.Goal != 10 || body.Total == nil || *body.Total != 12 {
 		t.Fatalf("first body = %+v", body)
 	}
@@ -116,7 +116,7 @@ func TestFloorsRunningTotalBackfillAndGoalMetAt(t *testing.T) {
 		"", floorsMinuteRecord(1))
 
 	for _, target := range []*stack{s, replayIntoFreshDB(t, s)} {
-		got := decodeFloorsRoute(t, target.get(t, webKid, "/api/floors", "date=2026-11-30"))
+		got := decodeFloorsRoute(t, target.get(t, dashboardClient, "/api/floors", "date=2026-11-30"))
 		if got.Total == nil || *got.Total != 13 {
 			t.Fatalf("backfilled total = %+v", got)
 		}
@@ -140,7 +140,7 @@ func TestFloorsBlankMinuteAndRejectedPage(t *testing.T) {
 		header := day.Add(7 * time.Hour)
 		uploadFloors(t, s, "floors-blank", header, header.Add(time.Hour), "",
 			floorsMinuteRecord(5), floorsBlankRecord())
-		body := decodeFloorsRoute(t, s.get(t, webKid, "/api/floors", "date=2026-11-30"))
+		body := decodeFloorsRoute(t, s.get(t, dashboardClient, "/api/floors", "date=2026-11-30"))
 		if body.Total == nil || *body.Total != 5 || body.AsOfAt == nil || *body.AsOfAt != "2026-11-30T01:30:00Z" {
 			t.Fatalf("blank day = %+v", body)
 		}
@@ -194,7 +194,7 @@ func TestFloorsObservationPrecedence(t *testing.T) {
 	uploadFloors(t, s, "floors-c", header.Add(time.Minute), time.Date(2026, 11, 30, 1, 30, 0, 0, time.UTC), "",
 		floorsMinuteRecord(99))
 
-	body := decodeFloorsRoute(t, s.get(t, webKid, "/api/floors", "date=2026-11-30"))
+	body := decodeFloorsRoute(t, s.get(t, dashboardClient, "/api/floors", "date=2026-11-30"))
 	if body.Total == nil || *body.Total != 12 || body.AsOfAt == nil || *body.AsOfAt != "2026-11-30T01:31:00Z" {
 		t.Fatalf("precedence body = %+v", body)
 	}
@@ -211,7 +211,7 @@ func TestFloorsObservationPrecedence(t *testing.T) {
 
 func TestFloorsISTMidnightSplitAndNoData(t *testing.T) {
 	s := newStack(t)
-	empty := decodeFloorsRoute(t, s.get(t, webKid, "/api/floors", "date=2026-11-30"))
+	empty := decodeFloorsRoute(t, s.get(t, dashboardClient, "/api/floors", "date=2026-11-30"))
 	if empty.DayKey != "2026-11-30" || empty.Goal != 10 || empty.Total != nil ||
 		empty.GoalMetAt != nil || empty.AsOfAt != nil ||
 		empty.Hourly == nil || len(empty.Hourly) != 0 ||
@@ -225,13 +225,13 @@ func TestFloorsISTMidnightSplitAndNoData(t *testing.T) {
 		floorsMinuteRecord(1), floorsMinuteRecord(2), floorsMinuteRecord(3), floorsMinuteRecord(4))
 
 	for _, target := range []*stack{s, replayIntoFreshDB(t, s)} {
-		before := decodeFloorsRoute(t, target.get(t, webKid, "/api/floors", "date=2026-11-29"))
+		before := decodeFloorsRoute(t, target.get(t, dashboardClient, "/api/floors", "date=2026-11-29"))
 		if before.Total == nil || *before.Total != 3 || before.AsOfAt == nil ||
 			*before.AsOfAt != "2026-11-29T18:29:00Z" || len(before.Hourly) != 24 ||
 			before.Hourly[23].Floors != 3 {
 			t.Fatalf("29 November body = %+v", before)
 		}
-		after := decodeFloorsRoute(t, target.get(t, webKid, "/api/floors", "date=2026-11-30"))
+		after := decodeFloorsRoute(t, target.get(t, dashboardClient, "/api/floors", "date=2026-11-30"))
 		if after.Total == nil || *after.Total != 7 || after.AsOfAt == nil ||
 			*after.AsOfAt != "2026-11-29T18:31:00Z" || len(after.Hourly) != 24 ||
 			after.Hourly[0].Floors != 7 {
@@ -267,7 +267,7 @@ func TestFloorsTotals30ClassificationAndWindow(t *testing.T) {
 		}
 		uploadFloors(t, s, fmt.Sprintf("floors-day-%d", i), header, header.Add(time.Hour), "", records...)
 	}
-	body := decodeFloorsRoute(t, s.get(t, webKid, "/api/floors", "date=2026-11-30"))
+	body := decodeFloorsRoute(t, s.get(t, dashboardClient, "/api/floors", "date=2026-11-30"))
 	want := []floorsRouteTotal{
 		{DayKey: "2026-11-01", Floors: 14, Classification: "met"},
 		{DayKey: "2026-11-02", Floors: 9, Classification: "close"},
@@ -282,17 +282,17 @@ func TestFloorsTotals30ClassificationAndWindow(t *testing.T) {
 func TestFloorsRouteValidationAndAuth(t *testing.T) {
 	s := newStack(t)
 	for _, query := range []string{"date=2026-13-01", "date=nope", "date=2026-11-30&date=2026-11-29"} {
-		rec := s.get(t, webKid, "/api/floors", query)
+		rec := s.get(t, dashboardClient, "/api/floors", query)
 		if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "invalid_date" {
 			t.Fatalf("bad query %q = %d %s", query, rec.Code, rec.Body.String())
 		}
 	}
-	wrong := s.serve(s.newRequest(t, phoneKid, http.MethodPost, "/api/floors", "", nil, ""))
+	wrong := s.serve(s.newRequest(t, appClient, http.MethodPost, "/api/floors", "", nil, ""))
 	if wrong.Code != http.StatusMethodNotAllowed || wrong.Header().Get("Allow") != http.MethodGet {
 		t.Fatalf("wrong method = %d allow=%q", wrong.Code, wrong.Header().Get("Allow"))
 	}
-	unsigned := s.serve(mustNewRequest(t, http.MethodGet, "/api/floors?date=2026-11-30"))
-	if unsigned.Code != http.StatusUnauthorized {
-		t.Fatalf("unsigned status = %d", unsigned.Code)
+	anonymous := s.serve(mustNewRequest(t, http.MethodGet, "/api/floors?date=2026-11-30"))
+	if anonymous.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous status = %d", anonymous.Code)
 	}
 }

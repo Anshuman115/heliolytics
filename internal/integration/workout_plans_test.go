@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/Anshuman115/heliolytics/internal/auth"
 )
 
 type workoutPlanBody struct {
@@ -26,13 +28,13 @@ type workoutPlansBody struct {
 
 var workoutPlanIDPattern = regexp.MustCompile(`^wp_[0-9a-f]{16}$`)
 
-func postWorkoutPlan(t *testing.T, s *stack, kid string, plan workoutPlanBody) *httptest.ResponseRecorder {
+func postWorkoutPlan(t *testing.T, s *stack, client auth.Client, plan workoutPlanBody) *httptest.ResponseRecorder {
 	t.Helper()
 	body, err := json.Marshal(plan)
 	if err != nil {
 		t.Fatalf("marshal plan: %v", err)
 	}
-	return s.serve(s.newRequest(t, kid, http.MethodPost, "/api/workout-plans", "",
+	return s.serve(s.newRequest(t, client, http.MethodPost, "/api/workout-plans", "",
 		body, "application/json"))
 }
 
@@ -45,9 +47,9 @@ func decodeWorkoutPlan(t *testing.T, rec *httptest.ResponseRecorder) workoutPlan
 	return plan
 }
 
-func listWorkoutPlans(t *testing.T, s *stack, kid string) workoutPlansBody {
+func listWorkoutPlans(t *testing.T, s *stack, client auth.Client) workoutPlansBody {
 	t.Helper()
-	rec := s.get(t, kid, "/api/workout-plans", "")
+	rec := s.get(t, client, "/api/workout-plans", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET workout-plans status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -64,7 +66,7 @@ func listWorkoutPlans(t *testing.T, s *stack, kid string) workoutPlansBody {
 func TestWorkoutPlansEmptyCreateAndNewestFirst(t *testing.T) {
 	s := newStack(t)
 
-	empty := listWorkoutPlans(t, s, webKid)
+	empty := listWorkoutPlans(t, s, dashboardClient)
 	if len(empty.Plans) != 0 {
 		t.Fatalf("empty plans = %+v, want []", empty.Plans)
 	}
@@ -72,7 +74,7 @@ func TestWorkoutPlansEmptyCreateAndNewestFirst(t *testing.T) {
 	firstInput := workoutPlanBody{
 		Name: "Six 400 m repeats", Reps: 6, RepDistanceM: new(400), RestSec: 90, SportID: "run",
 	}
-	res := postWorkoutPlan(t, s, phoneKid, firstInput)
+	res := postWorkoutPlan(t, s, appClient, firstInput)
 	if res.Code != http.StatusOK {
 		t.Fatalf("POST status = %d: %s", res.Code, res.Body.String())
 	}
@@ -85,7 +87,7 @@ func TestWorkoutPlansEmptyCreateAndNewestFirst(t *testing.T) {
 		t.Fatalf("stored plan = %+v", first)
 	}
 
-	listed := listWorkoutPlans(t, s, webKid)
+	listed := listWorkoutPlans(t, s, dashboardClient)
 	if len(listed.Plans) != 1 || listed.Plans[0].ID != first.ID {
 		t.Fatalf("listed plans = %+v, want first plan only", listed.Plans)
 	}
@@ -93,13 +95,13 @@ func TestWorkoutPlansEmptyCreateAndNewestFirst(t *testing.T) {
 	secondInput := workoutPlanBody{
 		Name: "Hill reps", Reps: 8, RepDistanceM: new(200), RestSec: 120, SportID: "run",
 	}
-	res = postWorkoutPlan(t, s, phoneKid, secondInput)
+	res = postWorkoutPlan(t, s, appClient, secondInput)
 	if res.Code != http.StatusOK {
 		t.Fatalf("second POST status = %d: %s", res.Code, res.Body.String())
 	}
 	second := decodeWorkoutPlan(t, res)
 
-	listed = listWorkoutPlans(t, s, phoneKid)
+	listed = listWorkoutPlans(t, s, appClient)
 	if len(listed.Plans) != 2 || listed.Plans[0].ID != second.ID || listed.Plans[1].ID != first.ID {
 		t.Fatalf("plans order = %+v, want newest first %s then %s", listed.Plans, second.ID, first.ID)
 	}
@@ -145,7 +147,7 @@ func TestWorkoutPlansRejectInvalidFields(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			res := postWorkoutPlan(t, s, phoneKid, tc.plan)
+			res := postWorkoutPlan(t, s, appClient, tc.plan)
 			if res.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d: %s", res.Code, res.Body.String())
 			}
@@ -177,17 +179,17 @@ func TestWorkoutPlansDedupeLimitAndWebWrite(t *testing.T) {
 	planA := workoutPlanBody{
 		Name: "A", Reps: 6, RepDistanceM: new(400), RestSec: 90, SportID: "run",
 	}
-	res := postWorkoutPlan(t, s, webKid, planA)
+	res := postWorkoutPlan(t, s, dashboardClient, planA)
 	if res.Code != http.StatusForbidden || errorCode(t, res) != "forbidden" {
 		t.Fatalf("web POST status = %d body = %s, want 403 forbidden", res.Code, res.Body.String())
 	}
 
-	res = postWorkoutPlan(t, s, phoneKid, planA)
+	res = postWorkoutPlan(t, s, appClient, planA)
 	if res.Code != http.StatusOK {
 		t.Fatalf("first POST status = %d: %s", res.Code, res.Body.String())
 	}
 	first := decodeWorkoutPlan(t, res)
-	res = postWorkoutPlan(t, s, phoneKid, planA)
+	res = postWorkoutPlan(t, s, appClient, planA)
 	if res.Code != http.StatusOK {
 		t.Fatalf("duplicate POST status = %d: %s", res.Code, res.Body.String())
 	}
@@ -204,7 +206,7 @@ func TestWorkoutPlansDedupeLimitAndWebWrite(t *testing.T) {
 			Name: fmt.Sprintf("Plan %d", i), Reps: i + 1, RepDistanceM: new(400),
 			RestSec: 60, SportID: "run",
 		}
-		res = postWorkoutPlan(t, s, phoneKid, plan)
+		res = postWorkoutPlan(t, s, appClient, plan)
 		if res.Code != http.StatusOK {
 			t.Fatalf("plan %d status = %d: %s", i, res.Code, res.Body.String())
 		}
@@ -216,7 +218,7 @@ func TestWorkoutPlansDedupeLimitAndWebWrite(t *testing.T) {
 	eleventh := workoutPlanBody{
 		Name: "Eleventh", Reps: 5, RepSec: new(60), RestSec: 30, SportID: "run",
 	}
-	res = postWorkoutPlan(t, s, phoneKid, eleventh)
+	res = postWorkoutPlan(t, s, appClient, eleventh)
 	if res.Code != http.StatusUnprocessableEntity || errorCode(t, res) != "workout_plan_limit" {
 		t.Fatalf("eleventh POST status = %d body = %s, want 422 workout_plan_limit", res.Code, res.Body.String())
 	}
@@ -224,7 +226,7 @@ func TestWorkoutPlansDedupeLimitAndWebWrite(t *testing.T) {
 		t.Fatalf("workout_plans rows = %d after limit refusal, want 10", n)
 	}
 
-	res = postWorkoutPlan(t, s, phoneKid, planA)
+	res = postWorkoutPlan(t, s, appClient, planA)
 	if res.Code != http.StatusOK {
 		t.Fatalf("duplicate at limit status = %d: %s", res.Code, res.Body.String())
 	}
@@ -238,7 +240,7 @@ func TestWorkoutPlansDedupeLimitAndWebWrite(t *testing.T) {
 
 func TestWorkoutPlansWrongMethod(t *testing.T) {
 	s := newStack(t)
-	rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/workout-plans", "", nil, ""))
+	rec := s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/workout-plans", "", nil, ""))
 	if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != "GET, POST" ||
 		errorCode(t, rec) != "method_not_allowed" {
 		t.Fatalf("PUT workout-plans = %d Allow %q body %s",

@@ -11,17 +11,17 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
-func stepsMux(t *testing.T, keys auth.KeySet) (http.Handler, *store.Store) {
+func stepsMux(t *testing.T) (http.Handler, *store.Store) {
 	t.Helper()
 	st := testStore(t)
-	handler := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	handler := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	return handler, st
 }
 
-func getSteps(t *testing.T, handler http.Handler, keys auth.KeySet, target string) *httptest.ResponseRecorder {
+func getSteps(t *testing.T, handler http.Handler, target string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, target, nil)
-	signRequest(t, keys, "web", req, nil)
+	authorize(req, auth.ClientDashboard)
 	return serve(handler, req)
 }
 
@@ -55,9 +55,8 @@ func seedStepsGoal(t *testing.T, st *store.Store, steps int) {
 }
 
 func TestStepsEmptyDay(t *testing.T) {
-	keys := testKeys()
-	handler, _ := stepsMux(t, keys)
-	recorder := getSteps(t, handler, keys, "/api/steps?date=2026-11-05")
+	handler, _ := stepsMux(t)
+	recorder := getSteps(t, handler, "/api/steps?date=2026-11-05")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -78,8 +77,7 @@ func TestStepsEmptyDay(t *testing.T) {
 }
 
 func TestStepsPopulatedDay(t *testing.T) {
-	keys := testKeys()
-	handler, st := stepsMux(t, keys)
+	handler, st := stepsMux(t)
 	seedStepsGoal(t, st, 1000)
 	seedSteps(t, st, "steps-day", map[time.Time]int{
 		time.Date(2026, time.November, 4, 9, 0, 0, 0, health.IST):  400,
@@ -87,7 +85,7 @@ func TestStepsPopulatedDay(t *testing.T) {
 		time.Date(2026, time.November, 5, 6, 20, 0, 0, health.IST): 400,
 		time.Date(2026, time.November, 5, 9, 0, 0, 0, health.IST):  350,
 	})
-	recorder := getSteps(t, handler, keys, "/api/steps?date=2026-11-05")
+	recorder := getSteps(t, handler, "/api/steps?date=2026-11-05")
 	var body stepsBody
 	decodeJSON(t, recorder, &body)
 	if body.Goal == nil || *body.Goal != 1000 {
@@ -114,32 +112,30 @@ func TestStepsPopulatedDay(t *testing.T) {
 }
 
 func TestStepsCorrectionBelowGoalClearsGoalMetAt(t *testing.T) {
-	keys := testKeys()
-	handler, st := stepsMux(t, keys)
+	handler, st := stepsMux(t)
 	seedStepsGoal(t, st, 1000)
 	minute := time.Date(2026, time.November, 5, 7, 0, 0, 0, health.IST)
 	seedSteps(t, st, "steps-met", map[time.Time]int{minute: 400, minute.Add(time.Minute): 400, minute.Add(2 * time.Minute): 400})
 	var body stepsBody
-	decodeJSON(t, getSteps(t, handler, keys, "/api/steps?date=2026-11-05"), &body)
+	decodeJSON(t, getSteps(t, handler, "/api/steps?date=2026-11-05"), &body)
 	if body.GoalMetAt == nil {
 		t.Fatal("goalMetAt is null above the goal")
 	}
 	seed(t, st, `UPDATE step_samples SET steps = 50 WHERE sampled_at = $1`, minute)
-	decodeJSON(t, getSteps(t, handler, keys, "/api/steps?date=2026-11-05"), &body)
+	decodeJSON(t, getSteps(t, handler, "/api/steps?date=2026-11-05"), &body)
 	if body.GoalMetAt != nil {
 		t.Fatalf("goalMetAt = %v, want null after the correction", *body.GoalMetAt)
 	}
 }
 
 func TestStepsInvalidDate(t *testing.T) {
-	keys := testKeys()
-	handler, _ := stepsMux(t, keys)
+	handler, _ := stepsMux(t)
 	for _, target := range []string{
 		"/api/steps?date=2026-13-01",
 		"/api/steps?date=nope",
 		"/api/steps?date=2026-11-05&date=2026-11-06",
 	} {
-		recorder := getSteps(t, handler, keys, target)
+		recorder := getSteps(t, handler, target)
 		if recorder.Code != http.StatusBadRequest {
 			t.Fatalf("%s status = %d", target, recorder.Code)
 		}
@@ -150,7 +146,7 @@ func TestStepsInvalidDate(t *testing.T) {
 }
 
 func TestStepsRejectsUnsignedAndWrongMethod(t *testing.T) {
-	handler, _ := stepsMux(t, testKeys())
+	handler, _ := stepsMux(t)
 	unsigned := serve(handler, httptest.NewRequest(http.MethodGet, "/api/steps", nil))
 	if unsigned.Code != http.StatusUnauthorized {
 		t.Fatalf("unsigned status = %d", unsigned.Code)

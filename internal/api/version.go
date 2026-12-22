@@ -2,18 +2,19 @@ package api
 
 import "net/http"
 
-type versionHandler struct {
-	commit  *string
-	builtAt *string
-}
+// apiVersion changes only when an older app can no longer use this server.
+const apiVersion = 1
 
 type versionResponse struct {
-	Commit  *string `json:"commit"`
-	BuiltAt *string `json:"builtAt"`
+	Product    string  `json:"product"`
+	Version    *string `json:"version"`
+	APIVersion int     `json:"apiVersion"`
+	Commit     *string `json:"commit"`
+	BuiltAt    *string `json:"builtAt"`
 }
 
-func (h *versionHandler) serve(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, versionResponse{Commit: h.commit, BuiltAt: h.builtAt})
+func (v versionResponse) serve(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, v)
 }
 
 func optionalString(value string) *string {

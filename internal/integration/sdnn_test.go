@@ -78,7 +78,7 @@ func TestSDNNRangeFlaggedRowsAndSeries(t *testing.T) {
 		t.Fatalf("upload result = %+v", res)
 	}
 
-	cov := s.get(t, webKid, "/api/metrics/coverage", "")
+	cov := s.get(t, dashboardClient, "/api/metrics/coverage", "")
 	var coverage struct {
 		Types   map[string]*string `json:"types"`
 		Cursors map[string]string  `json:"cursors"`
@@ -98,7 +98,7 @@ func TestSDNNRangeFlaggedRowsAndSeries(t *testing.T) {
 		if got != want {
 			t.Fatalf("stored = %s, want %s", got, want)
 		}
-		series := target.get(t, webKid, "/api/metrics/series", "metric=sdnn&from=2026-10-01&to=2026-10-01")
+		series := target.get(t, dashboardClient, "/api/metrics/series", "metric=sdnn&from=2026-10-01&to=2026-10-01")
 		var compact struct {
 			Days []struct {
 				Metric  string    `json:"metric"`
@@ -120,7 +120,7 @@ func TestSDNNRangeFlaggedRowsAndSeries(t *testing.T) {
 		if !found {
 			t.Fatalf("sdnn series missing: %s", series.Body.String())
 		}
-		daily := target.get(t, webKid, "/api/daily-metrics", "from=2026-10-01&to=2026-10-01")
+		daily := target.get(t, dashboardClient, "/api/daily-metrics", "from=2026-10-01&to=2026-10-01")
 		var days sdnnDailyBody
 		decodeRouteBody(t, daily, &days)
 		if len(days.Days) != 1 || days.Days[0].HrvRmssd != nil || days.Days[0].HrvSdnn == nil ||
@@ -143,7 +143,7 @@ func TestSDNNSeriesAndDailySummary(t *testing.T) {
 		t.Fatalf("upload = %+v", res)
 	}
 
-	series := s.get(t, webKid, "/api/metrics/series", "from=2026-10-01&to=2026-10-01")
+	series := s.get(t, dashboardClient, "/api/metrics/series", "from=2026-10-01&to=2026-10-01")
 	var compact struct {
 		Days []struct {
 			Metric  string    `json:"metric"`
@@ -171,7 +171,7 @@ func TestSDNNSeriesAndDailySummary(t *testing.T) {
 		t.Fatalf("SDNN changed the hrv series: %+v", metrics)
 	}
 
-	daily := s.get(t, webKid, "/api/daily-metrics", "from=2026-10-01&to=2026-10-01")
+	daily := s.get(t, dashboardClient, "/api/daily-metrics", "from=2026-10-01&to=2026-10-01")
 	var days sdnnDailyBody
 	decodeRouteBody(t, daily, &days)
 	if len(days.Days) != 1 {
@@ -217,13 +217,13 @@ func TestSDNNBandAndPageFragment(t *testing.T) {
 			insert(i, (i+1)*1000)
 		}
 		var body sdnnDailyBody
-		decodeRouteBody(t, s.get(t, webKid, "/api/daily-metrics", "from=2026-11-30&to=2026-11-30"), &body)
+		decodeRouteBody(t, s.get(t, dashboardClient, "/api/daily-metrics", "from=2026-11-30&to=2026-11-30"), &body)
 		if body.Days[0].HrvSdnn == nil || body.Days[0].HrvSdnn.UsualLow7Ms != nil || *body.Days[0].HrvSdnn.Days7 != 4 {
 			t.Fatalf("4 of 7 = %+v", body.Days[0].HrvSdnn)
 		}
 		insert(4, 5000)
 		body = sdnnDailyBody{}
-		decodeRouteBody(t, s.get(t, webKid, "/api/daily-metrics", "from=2026-11-30&to=2026-11-30"), &body)
+		decodeRouteBody(t, s.get(t, dashboardClient, "/api/daily-metrics", "from=2026-11-30&to=2026-11-30"), &body)
 		if body.Days[0].HrvSdnn == nil || body.Days[0].HrvSdnn.UsualLow7Ms == nil || body.Days[0].HrvSdnn.UsualHigh7Ms == nil {
 			t.Fatalf("5 of 7 = %+v", body.Days[0].HrvSdnn)
 		}

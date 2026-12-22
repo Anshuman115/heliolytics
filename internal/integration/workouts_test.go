@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/auth"
 	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
@@ -23,7 +24,7 @@ func workoutBody(t *testing.T, fields map[string]any) []byte {
 
 func workoutReply(t *testing.T, s *stack, body []byte, clientID string) map[string]any {
 	t.Helper()
-	recorder := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/workouts/"+clientID, "", body, "application/json"))
+	recorder := s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/workouts/"+clientID, "", body, "application/json"))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("workout PUT status %d: %s", recorder.Code, recorder.Body.String())
 	}
@@ -34,9 +35,9 @@ func workoutReply(t *testing.T, s *stack, body []byte, clientID string) map[stri
 	return out
 }
 
-func workoutStatus(t *testing.T, s *stack, kid, method, path string, body []byte) (int, string, string) {
+func workoutStatus(t *testing.T, s *stack, client auth.Client, method, path string, body []byte) (int, string, string) {
 	t.Helper()
-	recorder := s.serve(s.newRequest(t, kid, method, path, "", body, "application/json"))
+	recorder := s.serve(s.newRequest(t, client, method, path, "", body, "application/json"))
 	code := ""
 	if recorder.Code >= http.StatusBadRequest {
 		code = errorCode(t, recorder)
@@ -86,7 +87,7 @@ func TestPhoneWorkoutUploadLifecycleAndActivityListing(t *testing.T) {
 	if s.count(t, "phone_workouts") != 1 || s.queryText(t, `SELECT count(*)::text FROM phone_workout_samples WHERE client_id = $1`, clientID) != "1" {
 		t.Fatal("progress did not replace samples or kept one row")
 	}
-	if rec := s.get(t, webKid, "/api/activities", "from=2026-12-06&to=2026-12-06"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"activities":[]`) {
+	if rec := s.get(t, dashboardClient, "/api/activities", "from=2026-12-06&to=2026-12-06"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"activities":[]`) {
 		t.Fatalf("unfinished activity listing = %d %s", rec.Code, rec.Body.String())
 	}
 
@@ -129,7 +130,7 @@ func TestPhoneWorkoutUploadLifecycleAndActivityListing(t *testing.T) {
 	}
 	updatedAt := s.queryText(t, `SELECT updated_at::text FROM phone_workouts WHERE client_id = $1`, clientID)
 
-	rec := s.get(t, webKid, "/api/activities", "from=2026-12-06&to=2026-12-06")
+	rec := s.get(t, dashboardClient, "/api/activities", "from=2026-12-06&to=2026-12-06")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("activities status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -219,7 +220,7 @@ func TestPhoneWorkoutUploadRejectsInvalidBodyAndWebKey(t *testing.T) {
 	}
 	for _, tc := range invalidBodies {
 		t.Run(tc.name, func(t *testing.T) {
-			status, code, body := workoutStatus(t, s, phoneKid, http.MethodPut, "/api/workouts/"+clientID, tc.body)
+			status, code, body := workoutStatus(t, s, appClient, http.MethodPut, "/api/workouts/"+clientID, tc.body)
 			if status != http.StatusBadRequest || code != "invalid_body" {
 				t.Fatalf("status=%d code=%q body=%s", status, code, body)
 			}
@@ -233,7 +234,7 @@ func TestPhoneWorkoutUploadRejectsInvalidBodyAndWebKey(t *testing.T) {
 	}
 
 	finish := workoutBody(t, map[string]any{"clientId": clientID, "sportId": "run", "state": "finished", "startedAt": started, "endedAt": "2026-12-06T05:00:00Z"})
-	status, code, _ := workoutStatus(t, s, webKid, http.MethodPut, "/api/workouts/"+clientID, finish)
+	status, code, _ := workoutStatus(t, s, dashboardClient, http.MethodPut, "/api/workouts/"+clientID, finish)
 	if status != http.StatusForbidden || code != "forbidden" {
 		t.Fatalf("web PUT status=%d code=%q", status, code)
 	}
@@ -242,12 +243,12 @@ func TestPhoneWorkoutUploadRejectsInvalidBodyAndWebKey(t *testing.T) {
 	}
 
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		status, code, _ := workoutStatus(t, s, phoneKid, method, "/api/workouts/"+clientID, nil)
+		status, code, _ := workoutStatus(t, s, appClient, method, "/api/workouts/"+clientID, nil)
 		if status != http.StatusMethodNotAllowed || code != "method_not_allowed" {
 			t.Fatalf("%s status=%d code=%q", method, status, code)
 		}
 	}
-	status, code, _ = workoutStatus(t, s, phoneKid, http.MethodPut, "/api/workouts/", startBodyFor(clientID, started))
+	status, code, _ = workoutStatus(t, s, appClient, http.MethodPut, "/api/workouts/", startBodyFor(clientID, started))
 	if status != http.StatusNotFound || code != "not_found" {
 		t.Fatalf("empty client id status=%d code=%q", status, code)
 	}
@@ -259,7 +260,7 @@ func startBodyFor(clientID, started string) []byte {
 
 func seedWorkoutProfileAndRest(t *testing.T, s *stack, day time.Time) {
 	t.Helper()
-	rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	rec := s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		[]byte(`{"birthDate":"1996-01-01","sex":"male","heightCm":175,"weightKg":70}`), "application/json"))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("PUT profile status %d: %s", rec.Code, rec.Body.String())
@@ -367,7 +368,7 @@ func TestRebuildKeepsPhoneWorkoutAndCalories(t *testing.T) {
 	if got := dailyCalories(t, target, dayKey, dayKey)[dayKey]; got == nil || *got != *sourceCalories {
 		t.Fatalf("target calories = %v, want %d", got, *sourceCalories)
 	}
-	rec := target.get(t, webKid, "/api/activities", "from="+dayKey+"&to="+dayKey)
+	rec := target.get(t, dashboardClient, "/api/activities", "from="+dayKey+"&to="+dayKey)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("target activities status %d: %s", rec.Code, rec.Body.String())
 	}
