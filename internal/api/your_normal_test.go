@@ -11,17 +11,17 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
-func yourNormalMux(t *testing.T, keys auth.KeySet) (http.Handler, *store.Store) {
+func yourNormalMux(t *testing.T) (http.Handler, *store.Store) {
 	t.Helper()
 	st := testStore(t)
-	handler := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	handler := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	return handler, st
 }
 
-func getYourNormal(t *testing.T, handler http.Handler, keys auth.KeySet, target string) *httptest.ResponseRecorder {
+func getYourNormal(t *testing.T, handler http.Handler, target string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, target, nil)
-	signRequest(t, keys, "web", req, nil)
+	authorize(req, auth.ClientDashboard)
 	return serve(handler, req)
 }
 
@@ -76,10 +76,9 @@ func containsString(values []string, target string) bool {
 }
 
 func TestYourNormalEmptyAndInvalidDate(t *testing.T) {
-	keys := testKeys()
-	handler, _ := yourNormalMux(t, keys)
+	handler, _ := yourNormalMux(t)
 
-	recorder := getYourNormal(t, handler, keys, "/api/your-normal?date=2026-11-30")
+	recorder := getYourNormal(t, handler, "/api/your-normal?date=2026-11-30")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -105,7 +104,7 @@ func TestYourNormalEmptyAndInvalidDate(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			recorder := getYourNormal(t, handler, keys, tc.target)
+			recorder := getYourNormal(t, handler, tc.target)
 			if recorder.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 			}
@@ -117,8 +116,7 @@ func TestYourNormalEmptyAndInvalidDate(t *testing.T) {
 }
 
 func TestYourNormalBandNeeds14Nights(t *testing.T) {
-	keys := testKeys()
-	handler, st := yourNormalMux(t, keys)
+	handler, st := yourNormalMux(t)
 
 	seedNights := func(date time.Time, count int) {
 		for i := range count {
@@ -129,7 +127,7 @@ func TestYourNormalBandNeeds14Nights(t *testing.T) {
 
 	seedNights(time.Date(2026, time.November, 30, 0, 0, 0, 0, health.IST), 13)
 	var body yourNormalBody
-	decodeJSON(t, getYourNormal(t, handler, keys, "/api/your-normal?date=2026-11-30"), &body)
+	decodeJSON(t, getYourNormal(t, handler, "/api/your-normal?date=2026-11-30"), &body)
 	if len(body.Signals) != 1 || body.Signals[0].ID != "hrv" {
 		t.Fatalf("signals with 13 nights = %+v", body.Signals)
 	}
@@ -143,7 +141,7 @@ func TestYourNormalBandNeeds14Nights(t *testing.T) {
 
 	seed(t, st, `INSERT INTO daily_metrics (day_key, hrv_rmssd_ms) VALUES ('2026-11-16', 14)`)
 	body = yourNormalBody{}
-	decodeJSON(t, getYourNormal(t, handler, keys, "/api/your-normal?date=2026-11-30"), &body)
+	decodeJSON(t, getYourNormal(t, handler, "/api/your-normal?date=2026-11-30"), &body)
 	if len(body.Signals) != 1 || body.Signals[0].Low == nil || body.Signals[0].High == nil {
 		t.Fatalf("14 nights did not form a band: %+v", body.Signals)
 	}
@@ -153,8 +151,7 @@ func TestYourNormalBandNeeds14Nights(t *testing.T) {
 }
 
 func TestYourNormalTargetAndLaterNightsDoNotChangeBand(t *testing.T) {
-	keys := testKeys()
-	handler, st := yourNormalMux(t, keys)
+	handler, st := yourNormalMux(t)
 	for i := range 14 {
 		day := formatDay(time.Date(2026, time.November, 29-i, 0, 0, 0, 0, health.IST))
 		seed(t, st, `INSERT INTO daily_metrics (day_key, hrv_rmssd_ms) VALUES ($1, $2)`, day, 50+i)
@@ -162,7 +159,7 @@ func TestYourNormalTargetAndLaterNightsDoNotChangeBand(t *testing.T) {
 	seed(t, st, `INSERT INTO daily_metrics (day_key, hrv_rmssd_ms) VALUES ('2026-11-30', 55)`)
 
 	var before yourNormalBody
-	decodeJSON(t, getYourNormal(t, handler, keys, "/api/your-normal?date=2026-11-30"), &before)
+	decodeJSON(t, getYourNormal(t, handler, "/api/your-normal?date=2026-11-30"), &before)
 	if len(before.Signals) != 1 || before.Signals[0].Today == nil || *before.Signals[0].Today != 55 {
 		t.Fatalf("initial signal = %+v", before.Signals)
 	}
@@ -173,7 +170,7 @@ func TestYourNormalTargetAndLaterNightsDoNotChangeBand(t *testing.T) {
 	seed(t, st, `UPDATE daily_metrics SET hrv_rmssd_ms = 299 WHERE day_key = '2026-11-30'`)
 	seed(t, st, `INSERT INTO daily_metrics (day_key, hrv_rmssd_ms) VALUES ('2026-12-01', 250)`)
 	var after yourNormalBody
-	decodeJSON(t, getYourNormal(t, handler, keys, "/api/your-normal?date=2026-11-30"), &after)
+	decodeJSON(t, getYourNormal(t, handler, "/api/your-normal?date=2026-11-30"), &after)
 	if len(after.Signals) != 1 || after.Signals[0].Today == nil || *after.Signals[0].Today != 299 {
 		t.Fatalf("target value did not change today: %+v", after.Signals)
 	}
@@ -188,8 +185,7 @@ func TestYourNormalTargetAndLaterNightsDoNotChangeBand(t *testing.T) {
 }
 
 func TestYourNormalSignalsPartialNightsAndTemperatureDeviation(t *testing.T) {
-	keys := testKeys()
-	handler, st := yourNormalMux(t, keys)
+	handler, st := yourNormalMux(t)
 	seedYourNormalSleep(t, st, "yn-sleep",
 		[]string{"2026-11-29", "2026-11-28", "2026-11-27"}, []string{"2026-11-26"})
 	seed(t, st, `INSERT INTO daily_metrics
@@ -200,7 +196,7 @@ func TestYourNormalSignalsPartialNightsAndTemperatureDeviation(t *testing.T) {
 		('2026-11-27', 52, 62, NULL, 36.0, -0.3),
 		('2026-11-30', 53, 63, 14.1, 36.5, 0.4)`)
 
-	recorder := getYourNormal(t, handler, keys, "/api/your-normal?date=2026-11-30")
+	recorder := getYourNormal(t, handler, "/api/your-normal?date=2026-11-30")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -235,11 +231,10 @@ func TestYourNormalSignalsPartialNightsAndTemperatureDeviation(t *testing.T) {
 }
 
 func TestYourNormalKeepsSignalWithOnlyPreviousValues(t *testing.T) {
-	keys := testKeys()
-	handler, st := yourNormalMux(t, keys)
+	handler, st := yourNormalMux(t)
 	seed(t, st, `INSERT INTO daily_metrics (day_key, resp_rate) VALUES ('2026-10-31', 15)`)
 	var body yourNormalBody
-	decodeJSON(t, getYourNormal(t, handler, keys, "/api/your-normal?date=2026-11-30"), &body)
+	decodeJSON(t, getYourNormal(t, handler, "/api/your-normal?date=2026-11-30"), &body)
 	if len(body.Signals) != 1 || body.Signals[0].ID != "breath" {
 		t.Fatalf("signals = %+v, want breath from previous window", body.Signals)
 	}

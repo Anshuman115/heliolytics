@@ -59,7 +59,7 @@ type envelope struct {
 	blobs       map[string][]byte
 }
 
-// Reject structural envelope errors before consuming the nonce.
+// prepare rejects structural envelope errors.
 func (h *ingestHandler) prepare(r *http.Request, body []byte) (any, error) {
 	_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil {

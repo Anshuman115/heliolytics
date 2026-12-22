@@ -50,12 +50,10 @@ func syncCanonicalCounts(t *testing.T, s *stack) map[string]int {
 	return out
 }
 
-// syncStateCounts covers every table a conflicting retry could touch. The
-// nonce table is omitted because every signed request appends to it.
+// syncStateCounts covers every table a conflicting retry could touch.
 func syncStateCounts(t *testing.T, s *stack) map[string]int {
 	t.Helper()
 	counts := s.tabulated(t)
-	delete(counts, "auth_nonces")
 	return counts
 }
 
@@ -73,7 +71,7 @@ func syncNormalizedDayBody(t *testing.T, s *stack, day string) string {
 	var body struct {
 		Days []map[string]any `json:"days"`
 	}
-	decodeRouteBody(t, s.get(t, webKid, "/api/daily-metrics", "from="+day+"&to="+day), &body)
+	decodeRouteBody(t, s.get(t, dashboardClient, "/api/daily-metrics", "from="+day+"&to="+day), &body)
 	for i := range body.Days {
 		delete(body.Days[i], "updatedAt")
 	}
@@ -86,7 +84,7 @@ func syncNormalizedDayBody(t *testing.T, s *stack, day string) string {
 
 func syncSeriesBody(t *testing.T, s *stack, day string) string {
 	t.Helper()
-	recorder := s.get(t, webKid, "/api/metrics/series", "from="+day+"&to="+day)
+	recorder := s.get(t, dashboardClient, "/api/metrics/series", "from="+day+"&to="+day)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("series status %d: %s", recorder.Code, recorder.Body.String())
 	}
@@ -172,13 +170,13 @@ func TestSyncDeltaRetryIsByteIdenticalAndConflictLeavesState(t *testing.T) {
 		"0x49": append(binary.LittleEndian.AppendUint32(nil,
 			uint32(start.Add(90*time.Minute).Unix())), 22, 50, 9),
 	}
-	first := s.upload(t, phoneKid, session, catalog, blobs)
+	first := s.upload(t, appClient, session, catalog, blobs)
 	if first.Code != http.StatusOK {
 		t.Fatalf("first upload %d: %s", first.Code, first.Body.String())
 	}
 	firstBody := bytes.Clone(first.Body.Bytes())
 
-	retry := s.upload(t, phoneKid, session, catalog, blobs)
+	retry := s.upload(t, appClient, session, catalog, blobs)
 	if retry.Code != http.StatusOK || !bytes.Equal(firstBody, retry.Body.Bytes()) {
 		t.Fatalf("exact retry = %d %s, want the saved receipt %s",
 			retry.Code, retry.Body.String(), firstBody)
@@ -194,7 +192,7 @@ func TestSyncDeltaRetryIsByteIdenticalAndConflictLeavesState(t *testing.T) {
 	}
 	changed["0x01"][3] ^= 0xff
 
-	conflict := s.upload(t, phoneKid, session, catalog, changed)
+	conflict := s.upload(t, appClient, session, catalog, changed)
 	if conflict.Code != http.StatusConflict {
 		t.Fatalf("changed byte status %d, want 409: %s", conflict.Code, conflict.Body.String())
 	}
@@ -247,7 +245,7 @@ func TestSyncDeltaInterruptedSyncMatchesCleanUpload(t *testing.T) {
 	s := newStack(t)
 	session1 := sessionPart(t, "sync-delta-s1", start.Add(-time.Minute), start.Add(10*time.Minute))
 	halfParts := map[string][]byte{"0x01": firstHalf}
-	firstS1 := s.upload(t, phoneKid, session1, halfCatalog, halfParts)
+	firstS1 := s.upload(t, appClient, session1, halfCatalog, halfParts)
 	if firstS1.Code != http.StatusOK {
 		t.Fatalf("S1 status %d: %s", firstS1.Code, firstS1.Body.String())
 	}
@@ -261,7 +259,7 @@ func TestSyncDeltaInterruptedSyncMatchesCleanUpload(t *testing.T) {
 	beforeRetryDay := syncNormalizedDayBody(t, s, day)
 	beforeRetrySeries := syncSeriesBody(t, s, day)
 
-	resumedRetry := s.upload(t, phoneKid, session1, halfCatalog, halfParts)
+	resumedRetry := s.upload(t, appClient, session1, halfCatalog, halfParts)
 	if resumedRetry.Code != http.StatusOK || !bytes.Equal(s1Receipt, resumedRetry.Body.Bytes()) {
 		t.Fatalf("lost S1 receipt retry = %d %s, want %s",
 			resumedRetry.Code, resumedRetry.Body.String(), s1Receipt)
@@ -380,7 +378,7 @@ func TestSyncDeltaOldClientCatalogKeepsWorking(t *testing.T) {
 			Steps  *int   `json:"steps"`
 		} `json:"days"`
 	}
-	decodeRouteBody(t, s.get(t, webKid, "/api/daily-metrics", "from="+day+"&to="+day), &daily)
+	decodeRouteBody(t, s.get(t, dashboardClient, "/api/daily-metrics", "from="+day+"&to="+day), &daily)
 	if len(daily.Days) != 1 || daily.Days[0].DayKey != day ||
 		daily.Days[0].Steps == nil || *daily.Days[0].Steps != 7 {
 		t.Fatalf("daily = %+v, want %s steps 7", daily.Days, day)

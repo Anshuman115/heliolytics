@@ -4,11 +4,11 @@ PostgreSQL stores the data. TimescaleDB partitions the sample tables by time.
 
 Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` from it. Three places hold hand-written SQL instead:
 
-- `schema.sql` defines the schema.
+- `internal/schema/migrations/*.sql` defines the schema.
 - `databaseIdentitySQL` in `internal/store/replay.go` reads the rebuild identity from `public.rebuild_database_identity()`.
 - `internal/testutil` creates, drops and inspects disposable test databases. This includes the `pg_control_system()` query in `internal/testutil/disposable`.
 
-`schema.sql` is the entire schema. It runs once on an empty database. It is not an upgrade script. The project has no migrations, no compatibility views and no seed rows. The file creates the extensions, tables, indexes, constraints, the `canonical_day_keys` and `heart_rate_minute_mean` views, the identity function and the grants.
+The files in `internal/schema/migrations` are compiled into the server. The `migrate` command runs each new file once, in order, each in its own transaction, and records it in `schema_versions`. Never edit a released file: add the next number. `0001_initial.sql` creates the extensions, tables, indexes, constraints, the `canonical_day_keys` and `heart_rate_minute_mean` views, the identity function and the grants.
 
 ## Tables
 
@@ -49,7 +49,8 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 | `live_activity_snapshots` | Decoded live-activity replies and pushes, one row per probe entry, keyed by session and entry index |
 | `strap_auth_info` | Decoded auth-info replies: status, fixed fields, an optional bound-app list and tail flags |
 | `strap_connection_size` | Decoded connection-size replies |
-| `auth_nonces` | Consumed request nonces |
+| `server_settings` | One row: the password hash and the server ID |
+| `devices` | Signed-in devices: name, client kind, token hash and last use |
 
 The sample tables are hypertables on `sampled_at` with 90-day chunks. A policy compresses chunks older than 30 days. Compression is segmented by `source` for heart rate and SpO2 only. The other tables are not hypertables and are not compressed.
 
@@ -115,7 +116,7 @@ A watermark helps the phone plan what to fetch. It does not prove that every ear
 
 ## Identity and rebuilds
 
-`public.rebuild_database_identity()` is a `SECURITY DEFINER` function with a fixed `search_path`. It returns `system_identifier`, the database OID and the database name. `schema.sql` revokes execute from PUBLIC and grants nothing to the application role, so only the owner can call it.
+`public.rebuild_database_identity()` is a `SECURITY DEFINER` function with a fixed `search_path`. It returns `system_identifier`, the database OID and the database name. The schema revokes execute from PUBLIC and grants nothing to the application role, so only the owner can call it.
 
 `Store.Identity` maps that row to `DatabaseIdentity`. `rebuild.All` validates the source and the target before it changes anything. It also checks the container, project label, volume, loopback host and port. It refuses a database in these cases:
 
@@ -129,6 +130,6 @@ Rebuild copies the saved profile and goals before replaying uploads. It is test-
 
 ## Grants
 
-`schema.sql` grants the application role `SELECT, INSERT, UPDATE` on the sample tables, `sleep_sessions`, `activities`, `pai_scores`, `pai_records`, `daily_metrics`, `coverage`, `transfer_cursors`, `profile`, `goals` and `auth_nonces`. It grants `SELECT, INSERT` on `sync_sessions`, `ingest_results`, `raw_blobs`, `sleep_observations` and `workout_observations`. It grants `DELETE` only on `auth_nonces`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The role can only select from `canonical_day_keys` and `heart_rate_minute_mean`, and it cannot call the identity function.
+The schema grants the application role `SELECT, INSERT, UPDATE` on the sample tables, `sleep_sessions`, `activities`, `pai_scores`, `pai_records`, `daily_metrics`, `coverage`, `transfer_cursors`, `profile`, `goals` and `devices`. It grants `SELECT, INSERT` on `sync_sessions`, `ingest_results`, `raw_blobs`, `sleep_observations` and `workout_observations`. It grants only `SELECT` on `server_settings`. It grants `DELETE` only on `devices`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The role can only select from `canonical_day_keys` and `heart_rate_minute_mean`, and it cannot call the identity function.
 
-The grants run only when the `heliolytics_app` role exists, so a test database without that role still initializes. The deployment role script creates the role and its password.
+The grants run only when the `heliolytics_app` role exists, so a test database without that role still initializes. `migrate` creates the role with `APP_DB_PASSWORD` before it runs the files.

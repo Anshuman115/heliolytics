@@ -1,0 +1,150 @@
+# Heliolytics server. Settings live in .env next to this file.
+# Put your own changes in compose.override.yaml: updates replace this file.
+name: heliolytics
+
+x-defaults: &defaults
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+x-database-image: &database-image timescale/timescaledb:2.30.2-pg16@sha256:6f139d56042989bd35f50ba5986e492cd32e35cc6778c50be2659add298dc09f
+x-api-image: &api-image ${HELIOLYTICS_IMAGE:-ghcr.io/anshuman115/heliolytics-api}:0.0.0-dev
+
+services:
+  db:
+    <<: *defaults
+    image: *database-image
+    command:
+      - postgres
+      - -cshared_buffers=256MB
+      - -ceffective_cache_size=1GB
+      - -cmaintenance_work_mem=128MB
+      - -cmax_connections=40
+      - -cpassword_encryption=scram-sha-256
+      - -ctimescaledb.telemetry_level=off
+      - -clog_parameter_max_length=0
+      - -clog_parameter_max_length_on_error=0
+      - -ctimezone=UTC
+    environment:
+      POSTGRES_USER: heliolytics
+      POSTGRES_DB: heliolytics
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./heliolytics setup}
+      NO_TS_TUNE: "true"
+    volumes: [pgdata:/var/lib/postgresql/data]
+    networks: [data]
+    stop_grace_period: 1m
+    shm_size: 256m
+    mem_limit: 2g
+    healthcheck:
+      # Over TCP, because the first-start setup server only listens on the socket.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, heliolytics, -d, heliolytics]
+      interval: 5s
+      timeout: 5s
+      start_period: 1m
+      retries: 10
+
+  # Runs before every start: creates the API role and updates the schema.
+  migrate:
+    <<: *defaults
+    restart: "no"
+    image: *api-image
+    command: [migrate]
+    environment:
+      DATABASE_URL: postgres://heliolytics:${POSTGRES_PASSWORD}@db:5432/heliolytics?sslmode=disable
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?run ./heliolytics setup}
+    depends_on: { db: { condition: service_healthy } }
+    networks: [data]
+    read_only: true
+    cap_drop: [ALL]
+    healthcheck: { disable: true }
+
+  api:
+    <<: *defaults
+    image: *api-image
+    environment:
+      DATABASE_URL: postgres://heliolytics_app:${APP_DB_PASSWORD}@db:5432/heliolytics?sslmode=disable
+      # Only the proxy next to this container can reach it, so its address header is trusted.
+      TRUST_PROXY: "true"
+      TRUSTED_PROXY_CIDRS: 127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    ports: ["127.0.0.1:${API_PORT:-8080}:8080"]
+    networks: [data, edge]
+    stop_grace_period: 35s
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 512m
+
+  backup:
+    <<: *defaults
+    image: *database-image
+    user: ${BACKUP_USER:-0:0}
+    environment:
+      PGHOST: db
+      PGUSER: heliolytics
+      PGDATABASE: heliolytics
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_DAYS: ${BACKUP_DAYS:-7}
+    entrypoint:
+      - sh
+      - -c
+      - |
+        trap 'exit 0' TERM INT
+        cd /backups || exit 1
+        while :; do
+          if [ -z "$$(find . -name 'heliolytics-*.dump' -mmin -1380)" ]; then
+            name="heliolytics-$$(date -u +%Y%m%d-%H%M%S).dump"
+            if pg_dump -Fc -f "$$name.partial" && mv "$$name.partial" "$$name"; then
+              echo "saved $$name"
+              find . -name 'heliolytics-*.dump*' -mtime "+$$BACKUP_DAYS" -delete
+            else
+              rm -f "$$name.partial"
+              echo "backup failed" >&2
+            fi
+          fi
+          sleep 900 & wait $$!
+        done
+    volumes: [./backups:/backups]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    networks: [data]
+    cap_drop: [ALL]
+    mem_limit: 512m
+    healthcheck:
+      test: [CMD-SHELL, "find /backups -name 'heliolytics-*.dump' -mmin -1560 | grep -q ."]
+      interval: 5m
+      start_period: 5m
+
+  # Reach option 1: Cloudflare Tunnel.
+  tunnel:
+    <<: *defaults
+    profiles: [cloudflare]
+    image: cloudflare/cloudflared:2026.10.5@sha256:1b1d34d0a9c0bfca9de72db8460d328db3f19edd2b96169114e3e893a97bbe53
+    command: [tunnel, --no-autoupdate, run]
+    environment: { TUNNEL_TOKEN: "${TUNNEL_TOKEN:-}" }
+    networks: [edge]
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 256m
+
+  # Reach option 2: your own domain. Caddy gets and renews the certificate.
+  caddy:
+    <<: *defaults
+    profiles: [domain]
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    command: [caddy, reverse-proxy, --from, "${DOMAIN:-localhost}", --to, "api:8080"]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: [caddy:/data]
+    networks: [edge]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 256m
+
+volumes:
+  pgdata:
+  caddy:
+
+networks:
+  data:
+    internal: true
+  edge:

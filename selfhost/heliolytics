@@ -1,0 +1,627 @@
+#!/usr/bin/env bash
+# Runs a Heliolytics server. Start with: ./heliolytics help
+set -euo pipefail
+
+VERSION='0.0.0-dev'
+RELEASES="${HELIOLYTICS_RELEASES:-https://github.com/Anshuman115/heliolytics/releases}"
+NETWORK_NOTE='# Written by ./heliolytics setup to join your proxy network.'
+
+cd "$(dirname "$0")"
+umask 077
+
+bold='' dim='' red='' green='' plain=''
+if [ -t 1 ]; then
+  bold=$'\033[1m' dim=$'\033[2m' red=$'\033[31m' green=$'\033[32m' plain=$'\033[0m'
+fi
+
+say() { printf '%s\n' "$*"; }
+title() { printf '\n%s%s%s\n' "$bold" "$*" "$plain"; }
+note() { printf '%s%s%s\n' "$dim" "$*" "$plain"; }
+good() { printf '%s✓%s %s\n' "$green" "$plain" "$*"; }
+bad() { printf '%s✗%s %s\n' "$red" "$plain" "$*" >&2; }
+die() { bad "$*"; exit 1; }
+
+# quietly runs a command and shows its messages only when it fails.
+quietly() {
+  local messages rc=0
+  messages=$("$@" 2>&1) || rc=$?
+  if [ "$rc" -ne 0 ]; then printf '%s\n' "$messages" >&2; fi
+  return "$rc"
+}
+
+usage() {
+  cat <<'EOF'
+Usage: ./heliolytics COMMAND
+
+  setup            install, or change how this server is reached
+  status           show the address, the version, the containers and the last backup
+  update           back up, then move to the latest version
+  password         set a new password and sign out every device
+  devices          list signed-in devices
+  revoke ID        sign one device out
+  backup           save a backup now
+  restore FILE     replace all data with a backup
+  start, stop      start or stop the server
+  logs [SERVICE]   follow the logs
+  uninstall        remove the server
+EOF
+}
+
+# ---- input
+
+# HELIOLYTICS_PASSWORD in the environment turns every question off, for scripts.
+unattended() { [ -n "${HELIOLYTICS_PASSWORD:-}" ]; }
+
+read_line() { # read_line VARIABLE PROMPT [-s]
+  printf '%s' "$2" >/dev/tty
+  # shellcheck disable=SC2229 # the caller names the variable
+  if [ "${3:-}" = -s ]; then
+    IFS= read -rs "$1" </dev/tty
+    printf '\n' >/dev/tty
+  else
+    IFS= read -r "$1" </dev/tty
+  fi
+}
+
+confirm() { # confirm QUESTION [n]: Enter means yes unless n is given
+  local answer hint='[Y/n]'
+  if unattended; then return 0; fi
+  if [ "${2:-}" = n ]; then hint='[y/N]'; fi
+  while :; do
+    read_line answer "$1 $hint "
+    case "${answer:-${2:-y}}" in
+      [Yy]*) return 0 ;;
+      [Nn]*) return 1 ;;
+    esac
+  done
+}
+
+password=''
+ask_password() {
+  local again
+  if unattended; then
+    password=$HELIOLYTICS_PASSWORD
+    return
+  fi
+  while :; do
+    read_line password 'New password: ' -s
+    if [ "${#password}" -lt 12 ]; then
+      bad 'Use at least 12 characters. A few random words work well.'
+      continue
+    fi
+    read_line again 'Type it again: ' -s
+    if [ "$password" = "$again" ]; then return; fi
+    bad 'The two passwords are different. Try again.'
+  done
+}
+
+# ---- settings
+
+setting() { # setting NAME [DEFAULT]
+  local value=''
+  if [ -f .env ]; then value=$(sed -n "s/^$1=//p" .env | tail -n 1); fi
+  printf '%s' "${value:-${2:-}}"
+}
+
+random_secret() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
+
+port_in_use() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+
+free_port() {
+  local port=8080
+  while port_in_use "$port"; do port=$((port + 1)); done
+  printf '%s' "$port"
+}
+
+need_install() { [ -f .env ] || die 'This server is not set up yet. Run: ./heliolytics setup'; }
+
+need_docker() {
+  command -v curl >/dev/null || die 'curl is missing. Install it and try again.'
+  command -v docker >/dev/null || die 'Docker is missing. Install it with: curl -fsSL https://get.docker.com | sh'
+  docker info >/dev/null 2>&1 || die "Docker is not running, or $(id -un) may not use it. On Linux run: sudo usermod -aG docker $(id -un), then sign in again."
+  docker compose version >/dev/null 2>&1 || die 'Docker Compose is missing. See https://docs.docker.com/compose/install/'
+  docker compose config --quiet 2>/dev/null || [ ! -f .env ] ||
+    die "Docker Compose cannot read compose.yaml. Update Docker, or run 'docker compose config' to see why."
+}
+
+# ---- server
+
+api_url() { printf 'http://127.0.0.1:%s' "$(setting API_PORT 8080)"; }
+
+admin() { docker compose --progress quiet run --rm -T --no-deps migrate "$@"; }
+
+is_heliolytics() { curl -fsS --max-time 10 "$1/version" 2>/dev/null | grep -q '"product":"heliolytics"'; }
+
+start_server() {
+  local tries=0
+  if ! quietly docker compose up -d --remove-orphans; then
+    docker compose logs --tail 30 db migrate api >&2 || true
+    return 1
+  fi
+  until is_heliolytics "$(api_url)"; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 45 ]; then
+      docker compose logs --tail 30 api >&2 || true
+      return 1
+    fi
+    sleep 2
+  done
+}
+
+save_backup() { # prints the file
+  local file
+  file="backups/heliolytics-$(date -u +%Y%m%d-%H%M%S).dump"
+  mkdir -p backups
+  # pg_dump always warns about TimescaleDB's own tables, so its messages wait in a file.
+  if ! docker compose exec -T db pg_dump -U heliolytics -Fc heliolytics >"$file.partial" 2>"$file.messages"; then
+    cat "$file.messages" >&2
+    rm -f "$file.partial" "$file.messages"
+    return 1
+  fi
+  rm -f "$file.messages"
+  mv "$file.partial" "$file"
+  printf '%s' "$file"
+}
+
+owner_sql() { # owner_sql DATABASE STATEMENT...
+  local database=$1 statement
+  shift
+  for statement in "$@"; do
+    quietly docker compose exec -T db psql -qX -v ON_ERROR_STOP=1 -U heliolytics -d "$database" -c "$statement" </dev/null || return 1
+  done
+}
+
+# load_backup fills a second database first, so a broken file never costs data.
+load_backup() {
+  docker compose stop api backup >/dev/null 2>&1 || true
+  quietly docker compose up -d --wait db || return 1
+  owner_sql postgres 'DROP DATABASE IF EXISTS heliolytics_restore WITH (FORCE)' 'CREATE DATABASE heliolytics_restore' || return 1
+  owner_sql heliolytics_restore 'CREATE EXTENSION IF NOT EXISTS timescaledb' 'SELECT timescaledb_pre_restore()' || return 1
+  if ! docker compose exec -T db pg_restore --exit-on-error -U heliolytics -d heliolytics_restore <"$1"; then
+    owner_sql postgres 'DROP DATABASE heliolytics_restore WITH (FORCE)' || true
+    return 1
+  fi
+  owner_sql postgres 'DROP DATABASE IF EXISTS heliolytics WITH (FORCE)' 'ALTER DATABASE heliolytics_restore RENAME TO heliolytics' || return 1
+  owner_sql heliolytics 'SELECT timescaledb_post_restore()'
+}
+
+# ---- setup
+
+reach='' url='' domain='' tunnel_token='' network='' backup_days=''
+
+ask_host() { # sets domain
+  local answer
+  if unattended; then
+    domain=${HELIOLYTICS_DOMAIN:-localhost}
+    return
+  fi
+  while :; do
+    read_line answer "$1${domain:+ [$domain]}: "
+    answer=${answer:-$domain}
+    answer=${answer#https://}
+    answer=${answer%%/*}
+    if printf '%s' "$answer" | grep -Eq '^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$'; then
+      domain=$answer
+      return
+    fi
+    bad 'Type a full name, for example health.example.com'
+  done
+}
+
+ask_reach() {
+  local answer
+  title 'How will your phone reach this server?'
+  say 'The app needs an https address. Pick the one that fits:'
+  say
+  say '  1) Cloudflare Tunnel   You have a domain on Cloudflare. No open ports. Works at home and on a VPS.'
+  say '  2) Your own domain     It points to this machine, and ports 80 and 443 are open to the internet.'
+  say '  3) Tailscale           No domain needed. Tailscale runs on this machine and on your phone.'
+  say '  4) My own proxy        You already run a tunnel or a reverse proxy.'
+  say
+  while :; do
+    read_line answer "Choose 1 to 4 [${reach:-1}]: "
+    case "${answer:-${reach:-1}}" in
+      1) reach=1 && ask_cloudflare && return ;;
+      2) reach=2 && ask_domain && return ;;
+      3) reach=3 && ask_tailscale && return ;;
+      4) reach=4 && ask_proxy && return ;;
+    esac
+  done
+}
+
+ask_cloudflare() {
+  local answer
+  title 'Cloudflare Tunnel'
+  say '  1. Open https://one.dash.cloudflare.com, then Networks, then Tunnels, and create a Cloudflared tunnel.'
+  say '  2. Cloudflare shows an install command with a long token. Copy it, but do not run it.'
+  say '  3. Add a public hostname to the tunnel, with service type HTTP and URL api:8080'
+  say
+  ask_host 'The public hostname you added'
+  while :; do
+    read_line answer "The token, or the whole command${tunnel_token:+ [keep the saved one]}: " -s
+    answer=${answer:-$tunnel_token}
+    answer=$(printf '%s' "$answer" | tr -d '\r' | awk '{print $NF}')
+    if printf '%s' "$answer" | grep -Eq '^eyJ[A-Za-z0-9+/_=-]{40,}$'; then
+      tunnel_token=$answer
+      good 'Token accepted'
+      return
+    fi
+    bad 'That is not a tunnel token. It starts with eyJ and is over 100 characters long.'
+  done
+}
+
+ask_domain() {
+  local port
+  title 'Your own domain'
+  say 'The name must already point to this machine. The https certificate is then automatic.'
+  say
+  ask_host 'Name for this server'
+  if [ "$(setting REACH)" = 2 ]; then return 0; fi
+  for port in 80 443; do
+    if port_in_use "$port"; then
+      bad "Another program already uses port $port on this machine."
+      note 'If that is your web server, choose 4 and point it at Heliolytics.'
+      return 1
+    fi
+  done
+}
+
+ask_tailscale() {
+  title 'Tailscale'
+  if ! command -v tailscale >/dev/null; then
+    bad 'Tailscale is not installed on this machine. See https://tailscale.com/download'
+    return 1
+  fi
+  if ! tailscale status >/dev/null 2>&1; then
+    bad 'Tailscale is not connected. Run: sudo tailscale up'
+    return 1
+  fi
+  if [ "$(setting REACH)" != 3 ] && tailscale serve status 2>/dev/null | grep -q 'https://'; then
+    bad 'Tailscale already serves something on this machine.'
+    note 'Choose 4 to add Heliolytics to it yourself.'
+    return 1
+  fi
+  say 'Setup will publish this server inside your Tailscale network only.'
+}
+
+ask_proxy() {
+  local answer
+  title 'My own proxy'
+  ask_host 'The public hostname your proxy will use'
+  say
+  say 'If the proxy runs in Docker, name its network and Heliolytics joins it.'
+  note "Networks here: $(docker network ls --format '{{.Name}}' | grep -Ev '^(bridge|host|none)$' | tr '\n' ' ')"
+  while :; do
+    read_line answer "Network, or Enter if the proxy runs on this machine${network:+ [$network]}: "
+    network=${answer:-$network}
+    if [ -z "$network" ] || docker network inspect "$network" >/dev/null 2>&1; then return; fi
+    bad "Docker has no network named $network"
+    network=''
+  done
+}
+
+ask_backup_days() {
+  local answer
+  title 'Backups'
+  say 'The server saves a backup every day in the backups folder.'
+  while :; do
+    read_line answer "Days to keep each backup [$backup_days]: "
+    answer=${answer:-$backup_days}
+    if printf '%s' "$answer" | grep -Eq '^[1-9][0-9]{0,2}$'; then
+      backup_days=$answer
+      return
+    fi
+    bad 'Type a number from 1 to 999.'
+  done
+}
+
+reach_name() {
+  case "$1" in
+    1) printf 'Cloudflare Tunnel' ;;
+    2) printf 'your own domain' ;;
+    3) printf 'Tailscale' ;;
+    *) printf 'your own proxy' ;;
+  esac
+}
+
+write_settings() {
+  local port=$1 profile=''
+  case "$reach" in
+    1) profile=cloudflare ;;
+    2) profile=domain ;;
+  esac
+  cat >.env.new <<EOF
+# Written by ./heliolytics setup. Keep this file private.
+REACH=$reach
+PUBLIC_URL=$url
+DOMAIN=$domain
+TUNNEL_TOKEN=$tunnel_token
+PROXY_NETWORK=$network
+COMPOSE_PROFILES=$profile
+API_PORT=$port
+BACKUP_DAYS=$backup_days
+BACKUP_USER=$(id -u):$(id -g)
+POSTGRES_PASSWORD=$(setting POSTGRES_PASSWORD "$(random_secret)")
+APP_DB_PASSWORD=$(setting APP_DB_PASSWORD "$(random_secret)")
+EOF
+  mv .env.new .env
+  if [ -n "$network" ]; then
+    cat >compose.override.yaml <<EOF
+$NETWORK_NOTE
+services:
+  api:
+    networks:
+      proxy:
+        aliases: [heliolytics-api]
+networks:
+  proxy:
+    external: true
+    name: $network
+EOF
+  elif [ -f compose.override.yaml ] && grep -qF "$NETWORK_NOTE" compose.override.yaml; then
+    rm compose.override.yaml
+  fi
+}
+
+serve_tailscale() {
+  local port
+  port=$(setting API_PORT 8080)
+  tailscale serve --bg "$port" >/dev/null 2>&1 || sudo tailscale serve --bg "$port" || return 1
+  url=$(tailscale serve status | grep -o 'https://[^ ]*' | head -n 1)
+  url=${url%/}
+  [ -n "$url" ]
+}
+
+check_public() {
+  local tries
+  title 'Checking the public address'
+  while :; do
+    tries=0
+    until is_heliolytics "$url"; do
+      tries=$((tries + 1))
+      if [ "$tries" -ge 20 ]; then break; fi
+      sleep 3
+    done
+    if [ "$tries" -lt 20 ]; then
+      good "$url works"
+      return
+    fi
+    bad "$url does not answer yet."
+    case "$reach" in
+      1) note 'In Cloudflare, check that the public hostname uses type HTTP and URL api:8080.' ;;
+      2) note 'Check that the name points to this machine and that ports 80 and 443 are open in every firewall.' ;;
+      3) note 'Turn on MagicDNS and HTTPS certificates at https://login.tailscale.com/admin/dns' ;;
+      4) note "Point your proxy at $(proxy_target)" ;;
+    esac
+    note 'Some home routers cannot reach their own public address. Then test it from your phone.'
+    if unattended || ! confirm 'Check again?'; then
+      note 'You can check later with: ./heliolytics status'
+      return
+    fi
+  done
+}
+
+proxy_target() {
+  if [ -n "$(setting PROXY_NETWORK)" ]; then printf 'http://heliolytics-api:8080'; else api_url; fi
+}
+
+cmd_setup() {
+  local installed='' port volume
+  unattended || (: >/dev/tty) 2>/dev/null || die 'Setup asks questions, so it needs a terminal.'
+  need_docker
+  if [ -f .env ]; then installed=1; fi
+  volume="${COMPOSE_PROJECT_NAME:-heliolytics}_pgdata"
+  if [ -z "$installed" ] && docker volume inspect "$volume" >/dev/null 2>&1; then
+    die "Data from an earlier install is still here, but its settings are gone. To start empty: docker volume rm $volume"
+  fi
+
+  title "Heliolytics $VERSION"
+  if [ -n "$installed" ]; then
+    say 'This server is already set up. Your data, password and secrets stay as they are.'
+  else
+    say 'Setup asks four things: a password, how your phone reaches this server, how long to keep backups, and a last yes.'
+    title 'Password'
+    say 'You type it once in the app. The server keeps only a hash of it.'
+    ask_password
+  fi
+
+  reach=$(setting REACH) url=$(setting PUBLIC_URL) domain=$(setting DOMAIN)
+  tunnel_token=$(setting TUNNEL_TOKEN) network=$(setting PROXY_NETWORK) backup_days=$(setting BACKUP_DAYS 7)
+  if unattended; then
+    reach=4 domain=${HELIOLYTICS_DOMAIN:-localhost} network=${HELIOLYTICS_NETWORK:-}
+  else
+    while :; do
+      ask_reach
+      ask_backup_days
+      title 'Ready'
+      say "  Folder    $PWD"
+      say "  Reach     $(reach_name "$reach")$([ "$reach" = 3 ] || printf ' at https://%s' "$domain")"
+      say "  Backups   every day, kept for $backup_days days"
+      say
+      if confirm 'Start the server?'; then break; fi
+    done
+  fi
+  [ "$reach" = 1 ] || tunnel_token=''
+  [ "$reach" = 4 ] || network=''
+  if [ "$reach" = 3 ]; then domain=''; else url="https://$domain"; fi
+  port=$(setting API_PORT)
+
+  title 'Starting'
+  mkdir -p backups
+  if [ "$(setting REACH)" = 3 ] && [ "$reach" != 3 ]; then stop_tailscale; fi
+  write_settings "${port:-$(free_port)}"
+  if [ -n "$installed" ]; then
+    docker compose --profile cloudflare --profile domain rm -sf tunnel caddy >/dev/null 2>&1 || true
+  fi
+  say 'Downloading the server. The first time takes a few minutes.'
+  docker compose pull --quiet || die 'The download failed. Check the connection, then run: ./heliolytics setup'
+  if ! start_server; then
+    die 'The server did not start. Fix the problem above, then run: ./heliolytics setup'
+  fi
+  if [ -z "$installed" ]; then
+    printf '%s' "$password" | admin set-password >/dev/null || die 'The password could not be saved. Run: ./heliolytics password'
+  fi
+  good 'The server is running'
+  if [ "$reach" = 3 ]; then
+    serve_tailscale || die 'Tailscale could not publish the server. Turn on HTTPS at https://login.tailscale.com/admin/dns, then run: ./heliolytics setup'
+    write_settings "$(setting API_PORT)"
+  fi
+  if [ "$reach" = 4 ]; then
+    title 'Your proxy'
+    say "Point https://$domain at $(proxy_target)"
+    note 'The proxy must send the X-Forwarded-For header, as most do.'
+    unattended || confirm 'Is that done?' || true
+  fi
+  unattended || check_public
+
+  title 'Next: connect the app'
+  say "  Server URL   $bold$url$plain"
+  say '  Password     the one you just chose'
+  say
+  note "Manage this server from $PWD with ./heliolytics help"
+}
+
+stop_tailscale() {
+  tailscale serve --https=443 off >/dev/null 2>&1 || sudo tailscale serve --https=443 off >/dev/null || true
+}
+
+# ---- other commands
+
+cmd_status() {
+  local newest
+  say "Address   $(setting PUBLIC_URL)"
+  say "Version   $VERSION"
+  newest=$(find backups -name 'heliolytics-*.dump' 2>/dev/null | sort | tail -n 1)
+  say "Backup    ${newest:-none yet}"
+  say
+  docker compose ps --all --format 'table {{.Service}}\t{{.Status}}'
+  say
+  if is_heliolytics "$(api_url)"; then good 'The server answers on this machine'; else bad 'The server does not answer. See: ./heliolytics logs'; fi
+  if is_heliolytics "$(setting PUBLIC_URL)"; then good 'The public address answers'; else bad 'The public address does not answer from here'; fi
+}
+
+latest_version() {
+  local target
+  target=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$RELEASES/latest") || return 1
+  printf '%s' "${target##*/v}"
+}
+
+cmd_update() {
+  local latest file backup
+  latest=$(latest_version) || die 'Could not reach GitHub to look for a new version.'
+  printf '%s' "$latest" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die 'No release was found.'
+  if [ "$latest" = "$VERSION" ]; then
+    good "$VERSION is the latest version"
+    return
+  fi
+  say "Installed   $VERSION"
+  say "Latest      $latest"
+  say "Changes     $RELEASES/tag/v$latest"
+  confirm 'Update now?' || return 0
+
+  rm -rf .update
+  mkdir .update
+  say 'Downloading…'
+  for file in compose.yaml heliolytics; do
+    curl -fsSL --retry 3 -o ".update/$file" "$RELEASES/download/v$latest/$file" || die 'The download failed. Nothing changed.'
+  done
+  chmod +x .update/heliolytics
+  quietly docker compose --project-directory . -f .update/compose.yaml pull --quiet || die 'The download failed. Nothing changed.'
+  backup=$(save_backup) || die 'The backup failed. Nothing changed.'
+  good "Saved $backup"
+
+  mkdir -p .previous
+  cp -p compose.yaml heliolytics .previous/
+  mv .update/compose.yaml .update/heliolytics .
+  rmdir .update
+  # The new version starts itself, so it can bring its own start steps.
+  if ./heliolytics start; then
+    good "Updated to $latest"
+    return
+  fi
+  bad "$latest did not start. Going back to $VERSION."
+  cp -p .previous/compose.yaml .previous/heliolytics .
+  if load_backup "$backup" && start_server; then
+    die "$VERSION runs again with your data from just before the update."
+  fi
+  die "$VERSION did not start either. Your data is safe in $backup"
+}
+
+cmd_password() {
+  title 'New password'
+  say 'Every signed-in device must sign in again. No data is lost.'
+  ask_password
+  printf '%s' "$password" | admin set-password >/dev/null || die 'The password could not be saved.'
+  good 'Password changed'
+}
+
+cmd_restore() {
+  local file=${1:-} saved
+  [ -n "$file" ] || die 'Name the backup: ./heliolytics restore backups/heliolytics-….dump'
+  # The path may be relative to where the command was typed.
+  if [ ! -f "$file" ] && [ -f "${OLDPWD:-}/$file" ]; then file="$OLDPWD/$file"; fi
+  [ -f "$file" ] || die "There is no file $file"
+  say "This replaces everything on the server with $file."
+  say 'The password and the signed-in devices also go back to that backup.'
+  confirm 'Replace all data?' n || return 0
+  if saved=$(save_backup); then good "Saved the current data in $saved"; else die 'The current data could not be saved. Nothing changed.'; fi
+  if ! load_backup "$file"; then
+    start_server || true
+    die 'That file could not be restored. Your data is unchanged.'
+  fi
+  start_server || die 'The server did not start. See: ./heliolytics logs'
+  good 'Restored'
+}
+
+cmd_uninstall() {
+  local answer
+  confirm 'Stop and remove the Heliolytics containers?' n || return 0
+  if [ "$(setting REACH)" = 3 ]; then stop_tailscale; fi
+  if unattended; then answer=delete; else
+    say 'Your health data is still on this machine.'
+    read_line answer 'Type delete to erase it too, or press Enter to keep it: '
+  fi
+  if [ "$answer" = delete ]; then
+    quietly docker compose --profile cloudflare --profile domain down --volumes
+    good "Removed. Backups are still in $PWD/backups"
+  else
+    quietly docker compose --profile cloudflare --profile domain down
+    good "Removed. To bring the server back: $PWD/heliolytics start"
+  fi
+}
+
+main() {
+  local command=${1:-help}
+  if [ $# -gt 0 ]; then shift; fi
+  case "$command" in
+    setup) cmd_setup; return ;;
+    help | -h | --help) usage; return ;;
+    version | --version) say "$VERSION"; return ;;
+  esac
+  case "$command" in
+    status | update | password | devices | revoke | backup | restore | start | stop | logs | uninstall) ;;
+    *) usage >&2; exit 2 ;;
+  esac
+  need_install
+  need_docker
+  case "$command" in
+    status) cmd_status ;;
+    update) cmd_update ;;
+    password) cmd_password ;;
+    devices) admin devices ;;
+    revoke) admin revoke "${1:-}" ;;
+    backup)
+      local file
+      file=$(save_backup) || die 'The backup failed.'
+      good "Saved $file"
+      ;;
+    restore) cmd_restore "${1:-}" ;;
+    start) start_server && good 'The server is running' ;;
+    stop) quietly docker compose stop && good 'The server is stopped' ;;
+    logs) docker compose logs --follow --tail 100 "$@" ;;
+    uninstall) cmd_uninstall ;;
+  esac
+}
+
+main "$@"
+exit

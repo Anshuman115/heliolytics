@@ -57,7 +57,7 @@ func TestLiveActivitySnapshotsFromProbe(t *testing.T) {
 			t.Fatalf("latest of an empty day = %+v err=%v, want nil", none, err)
 		}
 		// The served daily steps come from 0x01, never a snapshot total.
-		recorder := db.get(t, phoneKid, "/api/daily-metrics", "from=2026-06-21&to=2026-06-21")
+		recorder := db.get(t, appClient, "/api/daily-metrics", "from=2026-06-21&to=2026-06-21")
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("daily metrics status %d: %s", recorder.Code, recorder.Body.String())
 		}
@@ -112,7 +112,7 @@ func TestLiveActivityTruncatedIsPartial(t *testing.T) {
 		`{"kind":"live_activity","receivedAt":"2026-06-22T06:00:01Z","hex":"070001000000"}`)
 	blobs := map[string][]byte{"probe": probe, "0x01": activityMinute(83, 17)}
 	session := sessionPart(t, "live-truncated", at, at)
-	recorder := s.upload(t, phoneKid, session, catalog, blobs)
+	recorder := s.upload(t, appClient, session, catalog, blobs)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", recorder.Code, recorder.Body.String())
 	}

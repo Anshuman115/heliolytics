@@ -22,7 +22,7 @@ func TestConfirmedEmptyDetailAndRejectedTransfer(t *testing.T) {
 	s.uploadOK(t, sessionPart(t, "pair", at, at.Add(time.Hour)), catalog,
 		map[string][]byte{"0x05": summary, "0x57": {0x78}})
 	for _, db := range []*stack{s, replayIntoFreshDB(t, s)} {
-		resp := db.get(t, phoneKid, "/api/metrics/coverage", "")
+		resp := db.get(t, appClient, "/api/metrics/coverage", "")
 		var coverage struct {
 			Cursors map[string]time.Time `json:"cursors"`
 		}
@@ -52,7 +52,7 @@ func TestPageMetadataBeforeCommit(t *testing.T) {
 		`{"code":"0x06","roundSegments":[{"byteOffset":0,"workoutTrackId":4294967296}]}`,
 	} {
 		catalog := []byte(`{"chunked":[{"code":"0x01","roundStart":"2026-06-22T11:30:00"},` + entry + `]}`)
-		resp := s.upload(t, phoneKid, session, catalog, blobs)
+		resp := s.upload(t, appClient, session, catalog, blobs)
 		if resp.Code != http.StatusUnprocessableEntity || errorCode(t, resp) != "invalid_catalog" || s.count(t, "sync_sessions") != 0 {
 			t.Fatalf("%s: %d %s", entry, resp.Code, resp.Body)
 		}

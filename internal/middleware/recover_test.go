@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"log"
 	"net/http"
@@ -80,4 +81,17 @@ func TestRecoverPreservesAbortHandler(t *testing.T) {
 	if recorder.Body.Len() != 0 {
 		t.Fatalf("aborted handler wrote a body: %q", recorder.Body.String())
 	}
+}
+
+func recordedCode(t *testing.T, recorder *httptest.ResponseRecorder) string {
+	t.Helper()
+	var envelope struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("decode body %q: %v", recorder.Body.String(), err)
+	}
+	return envelope.Error.Code
 }

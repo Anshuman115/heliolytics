@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/auth"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 )
 
 func TestNewMuxPanicsOnNilDependency(t *testing.T) {
-	keys := testKeys()
-	cfg := testConfig(keys)
+	cfg := testConfig()
 	st := offlineStore(t)
 	ingest := (&stubIngest{}).run
 	profile := (&stubProfile{}).update
@@ -41,7 +41,7 @@ func TestNewMuxPanicsOnNilDependency(t *testing.T) {
 }
 
 func TestHealthIsPublicText(t *testing.T) {
-	mux := newMux(offlineStore(t), testConfig(testKeys()), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(offlineStore(t), testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	recorder := serve(mux, httptest.NewRequest(http.MethodGet, "/health", nil))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", recorder.Code)
@@ -55,43 +55,32 @@ func TestHealthIsPublicText(t *testing.T) {
 }
 
 func TestVersionReportsNullsWithoutBuildMetadata(t *testing.T) {
-	mux := newMux(offlineStore(t), testConfig(testKeys()), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(offlineStore(t), testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	recorder := serve(mux, httptest.NewRequest(http.MethodGet, "/version", nil))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", recorder.Code)
 	}
-	var body struct {
-		Commit  *string `json:"commit"`
-		BuiltAt *string `json:"builtAt"`
-	}
-	decodeJSON(t, recorder, &body)
-	if body.Commit != nil || body.BuiltAt != nil {
-		t.Fatalf("commit=%v builtAt=%v, want nulls", body.Commit, body.BuiltAt)
+	want := `{"product":"heliolytics","version":null,"apiVersion":1,"commit":null,"builtAt":null}`
+	if got := strings.TrimSpace(recorder.Body.String()); got != want {
+		t.Fatalf("body = %s, want %s", got, want)
 	}
 }
 
 func TestVersionReportsInjectedMetadata(t *testing.T) {
-	cfg := testConfig(testKeys())
+	cfg := testConfig()
+	cfg.Version = "1.2.3"
 	cfg.Commit = "local-w2"
 	cfg.BuiltAt = "2026-10-20T00:00:00Z"
-	mux := newMux(offlineStore(t), cfg, (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(offlineStore(t), cfg, (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	recorder := serve(mux, httptest.NewRequest(http.MethodGet, "/version", nil))
-	var body struct {
-		Commit  *string `json:"commit"`
-		BuiltAt *string `json:"builtAt"`
-	}
-	decodeJSON(t, recorder, &body)
-	if body.Commit == nil || *body.Commit != "local-w2" {
-		t.Fatalf("commit = %v", body.Commit)
-	}
-	if body.BuiltAt == nil || *body.BuiltAt != "2026-10-20T00:00:00Z" {
-		t.Fatalf("builtAt = %v", body.BuiltAt)
+	want := `{"product":"heliolytics","version":"1.2.3","apiVersion":1,"commit":"local-w2","builtAt":"2026-10-20T00:00:00Z"}`
+	if got := strings.TrimSpace(recorder.Body.String()); got != want {
+		t.Fatalf("body = %s, want %s", got, want)
 	}
 }
 
 func TestUnknownAndDeletedPathsAreJSON404(t *testing.T) {
-	nonces := newFakeNonces()
-	mux := newMux(offlineStore(t), testConfig(testKeys()), (&stubIngest{}).run, (&stubProfile{}).update, nonces)
+	mux := newMux(offlineStore(t), testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 
 	paths := []string{
 		"/api/reparse", "/api/strain", "/api/recovery",
@@ -111,14 +100,10 @@ func TestUnknownAndDeletedPathsAreJSON404(t *testing.T) {
 			t.Fatalf("%s code = %q, want not_found", path, code)
 		}
 	}
-	if calls := nonces.consumeCount(); calls != 0 {
-		t.Fatalf("nonce consumed %d times on unknown paths", calls)
-	}
 }
 
 func TestWrongMethodIsJSON405WithAllow(t *testing.T) {
-	nonces := newFakeNonces()
-	mux := newMux(offlineStore(t), testConfig(testKeys()), (&stubIngest{}).run, (&stubProfile{}).update, nonces)
+	mux := newMux(offlineStore(t), testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 
 	cases := []struct {
 		method string
@@ -160,15 +145,10 @@ func TestWrongMethodIsJSON405WithAllow(t *testing.T) {
 			t.Fatalf("%s %s code = %q", tc.method, tc.path, code)
 		}
 	}
-	if calls := nonces.consumeCount(); calls != 0 {
-		t.Fatalf("nonce consumed %d times on rejected methods", calls)
-	}
 }
 
 func TestRangeValidationRejectsBadInput(t *testing.T) {
-	keys := testKeys()
-	nonces := newFakeNonces()
-	mux := newMux(offlineStore(t), testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, nonces)
+	mux := newMux(offlineStore(t), testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 
 	cases := []struct {
 		target string
@@ -186,7 +166,7 @@ func TestRangeValidationRejectsBadInput(t *testing.T) {
 	}
 	for _, tc := range cases {
 		req := httptest.NewRequest(http.MethodGet, tc.target, nil)
-		signRequest(t, keys, "phone", req, nil)
+		authorize(req, auth.ClientApp)
 		recorder := serve(mux, req)
 		if recorder.Code != http.StatusBadRequest {
 			t.Fatalf("%s status = %d, want 400", tc.target, recorder.Code)
@@ -194,9 +174,6 @@ func TestRangeValidationRejectsBadInput(t *testing.T) {
 		if code := errorCode(t, recorder); code != tc.code {
 			t.Fatalf("%s code = %q, want %q", tc.target, code, tc.code)
 		}
-	}
-	if calls := nonces.consumeCount(); calls != len(cases) {
-		t.Fatalf("nonce consumed %d times on invalid ranges, want %d", calls, len(cases))
 	}
 }
 
@@ -324,22 +301,19 @@ func TestRoutePatternWrongMethodIs405WithAllow(t *testing.T) {
 	}
 }
 
-func TestRoutePatternUnsignedRequestIs401BeforeHandler(t *testing.T) {
-	keys := testKeys()
+func TestRoutePatternWithoutTokenIs401BeforeHandler(t *testing.T) {
 	guard := middleware.NewGuard(middleware.Guard{
-		Keys:     keys,
-		Policy:   middleware.IPPolicy{},
-		IPLimit:  middleware.NewLimiter(1000, middleware.MaxIPKeys, time.Now),
-		KeyLimit: middleware.NewLimiter(1000, len(keys.Kids()), time.Now),
-		Slots:    middleware.NewSemaphore(2),
-		Nonces:   newFakeNonces(),
+		Devices:     fakeDevices{},
+		IPLimit:     middleware.NewLimiter(1000, time.Minute, middleware.MaxIPKeys, time.Now),
+		DeviceLimit: middleware.NewLimiter(1000, time.Minute, middleware.MaxDeviceKeys, time.Now),
+		Slots:       middleware.NewSemaphore(2),
 	})
 	called := 0
 	router := newRouter(map[string]map[string]routeEntry{
 		"/api/sleep/{id}": {
 			http.MethodGet: {
 				protected: true,
-				handler: guard.Protect(0, nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				handler: guard.Protect(middleware.Rule{}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					called++
 				})),
 			},

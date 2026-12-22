@@ -13,12 +13,11 @@ import (
 
 func TestIngestNonStringCatalogSessionIDIs422(t *testing.T) {
 	st := testStore(t)
-	keys := testKeys()
 	run := func(ctx context.Context, meta store.SessionMeta, catalog []byte,
 		blobs map[string][]byte) (ingest.Result, error) {
 		return ingest.Run(ctx, st, meta, catalog, blobs)
 	}
-	mux := newMux(st, testConfig(keys), run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(st, testConfig(), run, (&stubProfile{}).update, fakeDevices{})
 	pai := make([]byte, 102)
 	pai[0], pai[5] = 0x05, 22
 	upload := func(sessionID string) *httptest.ResponseRecorder {
@@ -27,7 +26,7 @@ func TestIngestNonStringCatalogSessionIDIs422(t *testing.T) {
 			{name: "catalog", filename: "catalog.json", body: `{"sessionId":` + sessionID + `,"chunked":[]}`},
 			{name: "0x0D_raw.bin", filename: "0x0D_raw.bin", body: string(pai)},
 		})
-		return postIngest(t, mux, keys, body, contentType)
+		return postIngest(t, mux, body, contentType)
 	}
 
 	recorder := upload(`1`)

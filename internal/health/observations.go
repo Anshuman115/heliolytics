@@ -71,7 +71,7 @@ const (
 	KindAuto    = "auto"
 )
 
-// Value domains shared by decoding (drop) and storage (reject). schema.sql
+// Value domains shared by decoding (drop) and storage (reject). The schema
 // carries the same bounds as CHECK constraints.
 const (
 	MinBPM             = 25

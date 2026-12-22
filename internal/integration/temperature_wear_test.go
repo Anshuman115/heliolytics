@@ -74,7 +74,7 @@ func temperatureMinutes(n int, hundredths int16) []byte {
 
 func nightTemp(t *testing.T, s *stack, day time.Time) *float64 {
 	t.Helper()
-	recorder := s.get(t, phoneKid, "/api/daily-metrics", "from="+day.Format("2006-01-02")+"&to="+day.Format("2006-01-02"))
+	recorder := s.get(t, appClient, "/api/daily-metrics", "from="+day.Format("2006-01-02")+"&to="+day.Format("2006-01-02"))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("daily-metrics status %d: %s", recorder.Code, recorder.Body.String())
 	}

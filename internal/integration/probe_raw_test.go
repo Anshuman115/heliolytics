@@ -31,7 +31,7 @@ func assertProbeRawKept(t *testing.T, db *stack, sessionID string, payload []byt
 
 func probeCoverageSnap(t *testing.T, db *stack) string {
 	t.Helper()
-	recorder := db.get(t, phoneKid, "/api/metrics/coverage", "")
+	recorder := db.get(t, appClient, "/api/metrics/coverage", "")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("coverage status %d: %s", recorder.Code, recorder.Body.String())
 	}
@@ -193,7 +193,7 @@ func TestProbeMixedPartReplayMatchesLive(t *testing.T) {
 	liveDumps := probeTableDumps(t, s)
 	liveCoverage := probeCoverageSnap(t, s)
 	liveHistory := s.batteryHistory(t, "from=2026-06-21&to=2026-06-21")
-	liveHistoryBody := s.get(t, phoneKid, "/api/battery-history", "from=2026-06-21&to=2026-06-21").Body.String()
+	liveHistoryBody := s.get(t, appClient, "/api/battery-history", "from=2026-06-21&to=2026-06-21").Body.String()
 
 	replayed := replayIntoFreshDB(t, s)
 	replayDumps := probeTableDumps(t, replayed)
@@ -211,7 +211,7 @@ func TestProbeMixedPartReplayMatchesLive(t *testing.T) {
 	if got := replayed.batteryHistory(t, "from=2026-06-21&to=2026-06-21"); !reflect.DeepEqual(got, liveHistory) {
 		t.Errorf("battery history differs after replay: %+v, want %+v", got, liveHistory)
 	}
-	if got := replayed.get(t, phoneKid, "/api/battery-history", "from=2026-06-21&to=2026-06-21").Body.String(); got != liveHistoryBody {
+	if got := replayed.get(t, appClient, "/api/battery-history", "from=2026-06-21&to=2026-06-21").Body.String(); got != liveHistoryBody {
 		t.Errorf("battery history body differs after replay:\nlive:   %s\nreplay: %s", liveHistoryBody, got)
 	}
 	for _, db := range []*stack{s, replayed} {
@@ -259,7 +259,7 @@ func TestProbeInvalidAndTruncatedRawKeptLiveAndReplay(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			catalog := probeCursorCatalog(t, probeCursor, activityCursor, istWallClock(at))
 			blobs := map[string][]byte{"probe": tt.probe, "0x01": activityMinute(83, 17)}
-			recorder := s.upload(t, phoneKid, sessionPart(t, tt.sessionID, at, at), catalog, blobs)
+			recorder := s.upload(t, appClient, sessionPart(t, tt.sessionID, at, at), catalog, blobs)
 			if recorder.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", recorder.Code, recorder.Body.String())
 			}
@@ -292,7 +292,7 @@ func TestProbeInvalidAndTruncatedRawKeptLiveAndReplay(t *testing.T) {
 		if n := db.countWhere(t, "transfer_cursors", "part_key = 'probe'"); n != 0 {
 			t.Fatalf("probe cursor advanced by %d, want 0", n)
 		}
-		recorder := db.get(t, phoneKid, "/api/metrics/coverage", "")
+		recorder := db.get(t, appClient, "/api/metrics/coverage", "")
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("coverage status %d: %s", recorder.Code, recorder.Body.String())
 		}

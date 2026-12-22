@@ -17,7 +17,7 @@ import (
 func TestActivityMinutesSignedUploadAndReplay(t *testing.T) {
 	s := newStack(t)
 	now := time.Date(2026, 6, 25, 18, 30, 0, 0, time.UTC)
-	s.handler = api.NewMux(s.db, testConfig(s.keys),
+	s.handler = api.NewMux(s.db, testConfig(),
 		func(ctx context.Context, meta store.SessionMeta, catalog []byte, blobs map[string][]byte) (ingest.Result, error) {
 			meta.ReceivedAt = now
 			return ingest.Run(ctx, s.db, meta, catalog, blobs)

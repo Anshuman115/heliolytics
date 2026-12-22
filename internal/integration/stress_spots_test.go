@@ -23,7 +23,7 @@ func TestStressSpotsUploadAndReplay(t *testing.T) {
 	cat12 := []byte(`{"chunked":[{"code":"0x12","status":"ok","cursor":"2026-06-22T07:00:00Z"}]}`)
 	assertAverage := func(db *stack) {
 		t.Helper()
-		resp := db.get(t, webKid, "/api/daily-metrics", "from=2026-06-21&to=2026-06-22")
+		resp := db.get(t, dashboardClient, "/api/daily-metrics", "from=2026-06-21&to=2026-06-22")
 		var body struct {
 			Days []struct {
 				DayKey    string   `json:"dayKey"`

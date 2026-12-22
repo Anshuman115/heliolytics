@@ -91,7 +91,6 @@ if ! err=$(docker create --name "$DB_CONTAINER" \
 fi
 created=1
 
-docker cp schema.sql "$DB_CONTAINER:/docker-entrypoint-initdb.d/01_schema.sql" || fail "docker cp schema.sql failed"
 if ! err=$(docker start "$DB_CONTAINER" 2>&1); then
   printf '%s\n' "$err" >&2
   ipv6_hint "$err"
@@ -106,8 +105,8 @@ grep -q '\[::1\]:5445' <<<"$published" || fail "the [::1]:5445:5432 publish is m
 ready=
 for _ in $(seq 1 90); do
   out=$(docker exec -e PGPASSWORD=test-local-only "$DB_CONTAINER" psql -h 127.0.0.1 -X -U heliolytics \
-    -d heliolytics_test_admin -Atc "SELECT to_regclass('public.raw_blobs') IS NOT NULL, to_regclass('public.auth_nonces') IS NOT NULL, EXISTS (SELECT 1 FROM pg_extension WHERE extname='timescaledb');" 2>/dev/null) || out=
-  if [ "$out" = 't|t|t' ]; then
+    -d heliolytics_test_admin -Atc "SELECT 1;" 2>/dev/null) || out=
+  if [ "$out" = '1' ]; then
     ready=1
     break
   fi
@@ -115,7 +114,7 @@ for _ in $(seq 1 90); do
 done
 if [ -z "$ready" ]; then
   docker logs "$DB_CONTAINER" 2>&1 | tail -40
-  fail "test database did not reach t|t|t"
+  fail "test database did not accept connections"
 fi
 
 python3 -c 'import socket; socket.create_connection(("::1", 5445), 5).close()' ||

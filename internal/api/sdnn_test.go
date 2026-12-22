@@ -34,10 +34,10 @@ type dailySDNNBody struct {
 	} `json:"days"`
 }
 
-func getSignedJSON(t *testing.T, handler http.Handler, keys auth.KeySet, target string, out any) {
+func getSignedJSON(t *testing.T, handler http.Handler, target string, out any) {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, target, nil)
-	signRequest(t, keys, "web", req, nil)
+	authorize(req, auth.ClientDashboard)
 	recorder := serve(handler, req)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
@@ -53,8 +53,7 @@ func seedSDNNSample(t *testing.T, st *store.Store, session string, at time.Time,
 
 func TestDailyMetricsSdnnSummaryAndWindow(t *testing.T) {
 	st := testStore(t)
-	keys := testKeys()
-	mux := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	seedSession(t, st, "sdnn-api")
 	day := time.Date(2026, 9, 30, 18, 30, 0, 0, time.UTC)
 	seed(t, st, `INSERT INTO daily_metrics (day_key, hrv_rmssd_ms) VALUES ('2026-10-01', 55)`)
@@ -63,7 +62,7 @@ func TestDailyMetricsSdnnSummaryAndWindow(t *testing.T) {
 	seedSDNNSample(t, st, "sdnn-api", day.Add(4*time.Hour), 99, true)
 
 	var body dailySDNNBody
-	getSignedJSON(t, mux, keys, "/api/daily-metrics?from=2026-10-01&to=2026-10-01", &body)
+	getSignedJSON(t, mux, "/api/daily-metrics?from=2026-10-01&to=2026-10-01", &body)
 	if len(body.Days) != 1 {
 		t.Fatalf("days = %d, want 1", len(body.Days))
 	}
@@ -87,8 +86,7 @@ func TestDailyMetricsSdnnSummaryAndWindow(t *testing.T) {
 
 func TestDailyMetricsSdnnBandNeedsFiveOfSevenDays(t *testing.T) {
 	st := testStore(t)
-	keys := testKeys()
-	mux := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	seedSession(t, st, "sdnn-band")
 	target, err := time.Parse("2006-01-02", "2026-11-30")
 	if err != nil {
@@ -100,14 +98,14 @@ func TestDailyMetricsSdnnBandNeedsFiveOfSevenDays(t *testing.T) {
 		seedSDNNSample(t, st, "sdnn-band", when, (i+1)*1000, false)
 	}
 	var body dailySDNNBody
-	getSignedJSON(t, mux, keys, "/api/daily-metrics?from=2026-11-30&to=2026-11-30", &body)
+	getSignedJSON(t, mux, "/api/daily-metrics?from=2026-11-30&to=2026-11-30", &body)
 	s := body.Days[0].HrvSdnn
 	if s == nil || s.UsualLow7Ms != nil || s.UsualHigh7Ms != nil || s.Days7 == nil || *s.Days7 != 4 {
 		t.Fatalf("4 of 7 days = %+v, want null band and days7 4", s)
 	}
 	seedSDNNSample(t, st, "sdnn-band", target.AddDate(0, 0, -4).Add(2*time.Hour), 5000, false)
 	body = dailySDNNBody{}
-	getSignedJSON(t, mux, keys, "/api/daily-metrics?from=2026-11-30&to=2026-11-30", &body)
+	getSignedJSON(t, mux, "/api/daily-metrics?from=2026-11-30&to=2026-11-30", &body)
 	s = body.Days[0].HrvSdnn
 	if s == nil || s.UsualLow7Ms == nil || s.UsualHigh7Ms == nil || s.Days7 == nil || *s.Days7 != 5 ||
 		*s.UsualLow7Ms != 20 || *s.UsualHigh7Ms != 40 {
@@ -117,8 +115,7 @@ func TestDailyMetricsSdnnBandNeedsFiveOfSevenDays(t *testing.T) {
 
 func TestDailyMetricsSdnn30DayBandAndNull(t *testing.T) {
 	st := testStore(t)
-	keys := testKeys()
-	mux := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	seedSession(t, st, "sdnn-30")
 	target, err := time.Parse("2006-01-02", "2026-11-30")
 	if err != nil {
@@ -128,7 +125,7 @@ func TestDailyMetricsSdnn30DayBandAndNull(t *testing.T) {
 	seedSDNNSample(t, st, "sdnn-30", target.AddDate(0, 0, -30).Add(2*time.Hour), 1000, false)
 
 	var body dailySDNNBody
-	getSignedJSON(t, mux, keys, "/api/daily-metrics?from=2026-11-30&to=2026-11-30", &body)
+	getSignedJSON(t, mux, "/api/daily-metrics?from=2026-11-30&to=2026-11-30", &body)
 	if body.Days[0].HrvSdnn != nil {
 		t.Fatalf("hrvSdnn = %+v, want null without a value in 30 days", body.Days[0].HrvSdnn)
 	}
@@ -137,13 +134,13 @@ func TestDailyMetricsSdnn30DayBandAndNull(t *testing.T) {
 		seedSDNNSample(t, st, "sdnn-30", target.AddDate(0, 0, -i).Add(2*time.Hour), i*1000, false)
 	}
 	body = dailySDNNBody{}
-	getSignedJSON(t, mux, keys, "/api/daily-metrics?from=2026-11-30&to=2026-11-30", &body)
+	getSignedJSON(t, mux, "/api/daily-metrics?from=2026-11-30&to=2026-11-30", &body)
 	if s := body.Days[0].HrvSdnn; s == nil || s.UsualLow30Ms != nil || s.UsualHigh30Ms != nil || *s.Days30 != 13 {
 		t.Fatalf("13 of 30 days = %+v, want null band", s)
 	}
 	seedSDNNSample(t, st, "sdnn-30", target.AddDate(0, 0, -14).Add(2*time.Hour), 14000, false)
 	body = dailySDNNBody{}
-	getSignedJSON(t, mux, keys, "/api/daily-metrics?from=2026-11-30&to=2026-11-30", &body)
+	getSignedJSON(t, mux, "/api/daily-metrics?from=2026-11-30&to=2026-11-30", &body)
 	if s := body.Days[0].HrvSdnn; s == nil || s.UsualLow30Ms == nil || s.UsualHigh30Ms == nil || *s.Days30 != 14 {
 		t.Fatalf("14 of 30 days = %+v, want a band", s)
 	}
@@ -151,8 +148,7 @@ func TestDailyMetricsSdnn30DayBandAndNull(t *testing.T) {
 
 func TestSeriesIncludesSdnnSamplesInOrder(t *testing.T) {
 	st := testStore(t)
-	keys := testKeys()
-	mux := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	seedSession(t, st, "sdnn-series")
 	day := time.Date(2026, 9, 30, 18, 30, 0, 0, time.UTC)
 	seedSDNNSample(t, st, "sdnn-series", day.Add(2*time.Hour), 3000, false)
@@ -160,7 +156,7 @@ func TestSeriesIncludesSdnnSamplesInOrder(t *testing.T) {
 	seedSDNNSample(t, st, "sdnn-series", day.Add(4*time.Hour), 99, true)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/metrics/series?metric=sdnn&from=2026-10-01&to=2026-10-01", nil)
-	signRequest(t, keys, "web", req, nil)
+	authorize(req, auth.ClientDashboard)
 	recorder := serve(mux, req)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())

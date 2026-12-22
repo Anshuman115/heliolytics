@@ -16,7 +16,7 @@ func TestLargeDiagnosticLogRequiresDedicatedUpload(t *testing.T) {
 	catalog := catalogPart(t)
 	log := make([]byte, 20969472)
 	parts := map[string][]byte{"0x07": log, "0x08": {1}}
-	mixed := s.upload(t, phoneKid, session, catalog, parts)
+	mixed := s.upload(t, appClient, session, catalog, parts)
 	if mixed.Code != http.StatusRequestEntityTooLarge || errorCode(t, mixed) != "payload_too_large" || s.count(t, "sync_sessions") != 0 {
 		t.Fatalf("mixed upload: %d %s", mixed.Code, mixed.Body)
 	}

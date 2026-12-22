@@ -56,7 +56,7 @@ func TestDailyMetricsVerdictBoundariesAndCalibratingNull(t *testing.T) {
 		}
 		seedReadinessDay(t, s, tc.day, tc.score, scoredComponents(*tc.score, `[]`))
 	}
-	rec := s.get(t, webKid, "/api/daily-metrics", "from=2026-10-01&to=2026-10-07")
+	rec := s.get(t, dashboardClient, "/api/daily-metrics", "from=2026-10-01&to=2026-10-07")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("daily-metrics status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -116,7 +116,7 @@ func TestDailyMetricsRecoveryBaselineWindow(t *testing.T) {
 	seedReadinessDay(t, s, "2030-01-01", nil,
 		`{"status":"no_data","score":null,"raw":null,"baselineNights":0,"components":[],"flags":[]}`)
 
-	rec := s.get(t, webKid, "/api/daily-metrics", "from="+dayKey(0)+"&to="+dayKey(0))
+	rec := s.get(t, dashboardClient, "/api/daily-metrics", "from="+dayKey(0)+"&to="+dayKey(0))
 	var body recoveryBaselineBody
 	decodeRouteBody(t, rec, &body)
 	if len(body.Days) != 1 {
@@ -127,7 +127,7 @@ func TestDailyMetricsRecoveryBaselineWindow(t *testing.T) {
 		t.Fatalf("baseline = %+v, want average 71 nights 2", baseline)
 	}
 
-	rec = s.get(t, webKid, "/api/daily-metrics", "from=2030-01-01&to=2030-01-01")
+	rec = s.get(t, dashboardClient, "/api/daily-metrics", "from=2030-01-01&to=2030-01-01")
 	var empty recoveryBaselineBody
 	decodeRouteBody(t, rec, &empty)
 	if len(empty.Days) != 1 {
@@ -196,7 +196,7 @@ func TestDailyMetricsContributorEffectAndSeries7(t *testing.T) {
 	]`
 	seedReadinessDay(t, s, "2026-10-15", new(70), scoredComponents(70, components))
 
-	rec := s.get(t, webKid, "/api/daily-metrics", "from=2026-10-15&to=2026-10-15")
+	rec := s.get(t, dashboardClient, "/api/daily-metrics", "from=2026-10-15&to=2026-10-15")
 	var body contributorsBody
 	decodeRouteBody(t, rec, &body)
 	if len(body.Days) != 1 || body.Days[0].ReadinessComponents == nil {
@@ -281,7 +281,7 @@ type sleepDebtBody struct {
 
 func sleepDebtOf(t *testing.T, s *stack, dayKey string) *int {
 	t.Helper()
-	rec := s.get(t, webKid, "/api/daily-metrics", "from="+dayKey+"&to="+dayKey)
+	rec := s.get(t, dashboardClient, "/api/daily-metrics", "from="+dayKey+"&to="+dayKey)
 	var body sleepDebtBody
 	decodeRouteBody(t, rec, &body)
 	if len(body.Days) != 1 {
@@ -307,7 +307,7 @@ func TestDailyMetricsSleepDebtFollowsSleepEdit(t *testing.T) {
 		t.Fatalf("sleepDebtMin before edit = %v, want 30", formatIntPtr(debt))
 	}
 
-	rec := patchSleep(t, s, phoneKid, id, `{"start":"2026-12-05T18:00:00Z","end":"2026-12-06T00:00:00Z"}`)
+	rec := patchSleep(t, s, appClient, id, `{"start":"2026-12-05T18:00:00Z","end":"2026-12-06T00:00:00Z"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH status %d: %s", rec.Code, rec.Body.String())
 	}

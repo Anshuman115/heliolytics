@@ -5,12 +5,7 @@ package integration
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -20,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Anshuman115/heliolytics/internal/auth"
 	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/testutil/disposable"
 	"github.com/jackc/pgx/v5"
@@ -33,7 +27,7 @@ type smokeConfig struct {
 	apiURL       string
 	databaseURL  string
 	image        string
-	secret       []byte
+	token        string
 }
 
 func smokeEnv(t *testing.T) smokeConfig {
@@ -49,23 +43,13 @@ func smokeEnv(t *testing.T) smokeConfig {
 		return value
 	}
 
-	key := required("HELIOLYTICS_SMOKE_API_KEY")
-	secretHex, ok := strings.CutPrefix(key, "phone.")
-	if !ok {
-		t.Fatalf("HELIOLYTICS_SMOKE_API_KEY must have the form phone.<64 lowercase hex>")
-	}
-	secret, err := hex.DecodeString(secretHex)
-	if err != nil || len(secret) != 32 {
-		t.Fatalf("HELIOLYTICS_SMOKE_API_KEY is not 32 hex-encoded bytes")
-	}
-
 	return smokeConfig{
 		apiContainer: required("HELIOLYTICS_SMOKE_API_CONTAINER_ID"),
 		dbContainer:  required("HELIOLYTICS_SMOKE_DB_CONTAINER_ID"),
 		apiURL:       required("HELIOLYTICS_SMOKE_API_URL"),
 		databaseURL:  required("HELIOLYTICS_SMOKE_DATABASE_URL"),
 		image:        required("HELIOLYTICS_TEST_DB_IMAGE"),
-		secret:       secret,
+		token:        required("HELIOLYTICS_SMOKE_TOKEN"),
 	}
 }
 
@@ -186,8 +170,8 @@ func requireAPIScope(t *testing.T, config smokeConfig, api, database smokeContai
 }
 
 type smokeClient struct {
-	base   string
-	secret []byte
+	base  string
+	token string
 }
 
 func (c *smokeClient) do(t *testing.T, method, path, query string,
@@ -209,21 +193,7 @@ func (c *smokeClient) do(t *testing.T, method, path, query string,
 		request.Header.Set("Content-Type", contentType)
 	}
 
-	sum := sha256.Sum256(body)
-	hash := hex.EncodeToString(sum[:])
-	nonce := make([]byte, 16)
-	if _, err := rand.Read(nonce); err != nil {
-		t.Fatalf("rand: %v", err)
-	}
-	ts := time.Now().Unix()
-	canonical := auth.CanonicalText("phone", ts, hex.EncodeToString(nonce), request.Method,
-		request.URL.EscapedPath(), request.URL.RawQuery, hash, request.Header.Get("Content-Type"))
-	mac := hmac.New(sha256.New, c.secret)
-	_, _ = mac.Write([]byte(canonical))
-	request.Header.Set(auth.HeaderAuth,
-		fmt.Sprintf("phone.%d.%s.%s", ts, hex.EncodeToString(nonce),
-			hex.EncodeToString(mac.Sum(nil))))
-	request.Header.Set(auth.HeaderBodySHA256, hash)
+	request.Header.Set("Authorization", "Bearer "+c.token)
 
 	client := &http.Client{Timeout: 60 * time.Second}
 	response, err := client.Do(request)
@@ -284,7 +254,7 @@ func TestSeedLocalSmoke(t *testing.T) {
 		}
 	}
 
-	client := &smokeClient{base: config.apiURL, secret: config.secret}
+	client := &smokeClient{base: config.apiURL, token: config.secret}
 
 	profile := []byte(`{"name":null,"birthDate":"1991-02-03","sex":"male","heightCm":176.0,"weightKg":70.0}`)
 	status, payload := client.do(t, http.MethodPut, "/api/profile", "", profile, "application/json")

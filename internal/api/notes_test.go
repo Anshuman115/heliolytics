@@ -8,21 +8,20 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/auth"
 )
 
-func getNotes(t *testing.T, handler http.Handler, keys auth.KeySet, target string) *httptest.ResponseRecorder {
+func getNotes(t *testing.T, handler http.Handler, target string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, target, nil)
-	signRequest(t, keys, "web", req, nil)
+	authorize(req, auth.ClientDashboard)
 	return serve(handler, req)
 }
 
 func TestNotesTwoSlotsAndEmptyDay(t *testing.T) {
-	keys := testKeys()
-	handler, st := checkInsMux(t, keys)
+	handler, st := checkInsMux(t)
 	seed(t, st, `INSERT INTO notes (day_key, slot, text) VALUES
 		('2026-11-30', 'today.today', 'you today'),
 		('2026-11-30', 'health-metrics.steps', 'a short walk helps')`)
 
-	recorder := getNotes(t, handler, keys, "/api/notes?date=2026-11-30")
+	recorder := getNotes(t, handler, "/api/notes?date=2026-11-30")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("notes status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -37,7 +36,7 @@ func TestNotesTwoSlotsAndEmptyDay(t *testing.T) {
 		t.Fatalf("notes = %+v", body)
 	}
 
-	recorder = getNotes(t, handler, keys, "/api/notes?date=2026-12-06")
+	recorder = getNotes(t, handler, "/api/notes?date=2026-12-06")
 	var empty struct {
 		DayKey string         `json:"dayKey"`
 		Notes  map[string]any `json:"notes"`
@@ -52,7 +51,7 @@ func TestNotesTwoSlotsAndEmptyDay(t *testing.T) {
 		"/api/notes?date=nope",
 		"/api/notes?date=2026-11-30&date=2026-12-01",
 	} {
-		recorder = getNotes(t, handler, keys, target)
+		recorder = getNotes(t, handler, target)
 		if recorder.Code != http.StatusBadRequest {
 			t.Fatalf("%s status = %d body = %s", target, recorder.Code, recorder.Body.String())
 		}

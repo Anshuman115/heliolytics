@@ -11,41 +11,39 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
-func goalsMux(t *testing.T, keys auth.KeySet) http.Handler {
+func goalsMux(t *testing.T) http.Handler {
 	t.Helper()
-	return newMux(testStore(t), testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	return newMux(testStore(t), testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 }
 
-func putGoals(t *testing.T, handler http.Handler, keys auth.KeySet, body string) *httptest.ResponseRecorder {
+func putGoals(t *testing.T, handler http.Handler, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	raw := []byte(body)
 	req := httptest.NewRequest(http.MethodPut, "/api/goals", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	signRequest(t, keys, "phone", req, raw)
+	authorize(req, auth.ClientApp)
 	return serve(handler, req)
 }
 
-func getGoals(t *testing.T, handler http.Handler, keys auth.KeySet) *httptest.ResponseRecorder {
+func getGoals(t *testing.T, handler http.Handler) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, "/api/goals", nil)
-	signRequest(t, keys, "web", req, nil)
+	authorize(req, auth.ClientDashboard)
 	return serve(handler, req)
 }
 
 const validGoalsBody = `{"steps":8000,"sleepMin":480,"activeHours":8,"workoutsPerWeek":4,"activeKcal":500}`
 
 func TestGoalsPutRoundTripsAndReplaces(t *testing.T) {
-	keys := testKeys()
-	handler := goalsMux(t, keys)
+	handler := goalsMux(t)
 
-	if recorder := putGoals(t, handler, keys, validGoalsBody); recorder.Code != http.StatusNoContent {
+	if recorder := putGoals(t, handler, validGoalsBody); recorder.Code != http.StatusNoContent {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
-	if recorder := putGoals(t, handler, keys, `{"steps":1000,"sleepMin":300,"activeHours":1,"workoutsPerWeek":1,"activeKcal":100}`); recorder.Code != http.StatusNoContent {
+	if recorder := putGoals(t, handler, `{"steps":1000,"sleepMin":300,"activeHours":1,"workoutsPerWeek":1,"activeKcal":100}`); recorder.Code != http.StatusNoContent {
 		t.Fatalf("second status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
 
-	recorder := getGoals(t, handler, keys)
+	recorder := getGoals(t, handler)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("get status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -66,8 +64,7 @@ func TestGoalsPutRoundTripsAndReplaces(t *testing.T) {
 }
 
 func TestGoalsGetEmptyAndLimitsAlwaysPresent(t *testing.T) {
-	keys := testKeys()
-	recorder := getGoals(t, goalsMux(t, keys), keys)
+	recorder := getGoals(t, goalsMux(t))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -109,23 +106,21 @@ func TestGoalsGetEmptyAndLimitsAlwaysPresent(t *testing.T) {
 }
 
 func TestGoalsPutAcceptsEveryEndpoint(t *testing.T) {
-	keys := testKeys()
 	cases := []string{
 		`{"steps":1000,"sleepMin":300,"activeHours":1,"workoutsPerWeek":1,"activeKcal":100}`,
 		`{"steps":50000,"sleepMin":720,"activeHours":24,"workoutsPerWeek":14,"activeKcal":2000}`,
 	}
 	for _, body := range cases {
-		handler := goalsMux(t, keys)
-		if recorder := putGoals(t, handler, keys, body); recorder.Code != http.StatusNoContent {
+		handler := goalsMux(t)
+		if recorder := putGoals(t, handler, body); recorder.Code != http.StatusNoContent {
 			t.Fatalf("%s status = %d body = %s", body, recorder.Code, recorder.Body.String())
 		}
 	}
 }
 
 func TestGoalsPutRejectsOutOfRangeWithoutChangingOthers(t *testing.T) {
-	keys := testKeys()
-	handler := goalsMux(t, keys)
-	if recorder := putGoals(t, handler, keys, validGoalsBody); recorder.Code != http.StatusNoContent {
+	handler := goalsMux(t)
+	if recorder := putGoals(t, handler, validGoalsBody); recorder.Code != http.StatusNoContent {
 		t.Fatalf("seed status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
 
@@ -142,7 +137,7 @@ func TestGoalsPutRejectsOutOfRangeWithoutChangingOthers(t *testing.T) {
 		`{"steps":8000,"sleepMin":480,"activeHours":8,"workoutsPerWeek":15,"activeKcal":500}`,
 	}
 	for _, body := range bad {
-		recorder := putGoals(t, handler, keys, body)
+		recorder := putGoals(t, handler, body)
 		if recorder.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("%s status = %d body = %s", body, recorder.Code, recorder.Body.String())
 		}
@@ -151,7 +146,7 @@ func TestGoalsPutRejectsOutOfRangeWithoutChangingOthers(t *testing.T) {
 		}
 	}
 
-	recorder := getGoals(t, handler, keys)
+	recorder := getGoals(t, handler)
 	var got struct {
 		Steps           *int `json:"steps"`
 		SleepMin        *int `json:"sleepMin"`
@@ -168,8 +163,7 @@ func TestGoalsPutRejectsOutOfRangeWithoutChangingOthers(t *testing.T) {
 }
 
 func TestGoalsPutRejectsMalformedBody(t *testing.T) {
-	keys := testKeys()
-	handler := goalsMux(t, keys)
+	handler := goalsMux(t)
 	cases := []string{
 		`[]`,
 		`{"steps":8000,"sleepMin":480,"activeHours":8,"workoutsPerWeek":4,"activeKcal":500,"extra":1}`,
@@ -177,7 +171,7 @@ func TestGoalsPutRejectsMalformedBody(t *testing.T) {
 		`not json`,
 	}
 	for _, body := range cases {
-		recorder := putGoals(t, handler, keys, body)
+		recorder := putGoals(t, handler, body)
 		if recorder.Code != http.StatusBadRequest {
 			t.Fatalf("%s status = %d body = %s", body, recorder.Code, recorder.Body.String())
 		}
@@ -188,11 +182,10 @@ func TestGoalsPutRejectsMalformedBody(t *testing.T) {
 }
 
 func TestGoalsSuggestionsAreSeparateFromSavedTargets(t *testing.T) {
-	keys := testKeys()
 	st := testStore(t)
-	handler := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	handler := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 
-	recorder := getGoals(t, handler, keys)
+	recorder := getGoals(t, handler)
 	var empty struct {
 		Suggested any `json:"suggested"`
 	}
@@ -206,7 +199,7 @@ func TestGoalsSuggestionsAreSeparateFromSavedTargets(t *testing.T) {
 		health.DayOf(time.Now()).AddDate(0, 0, -1).Format(health.DateLayout),
 		health.DayOf(time.Now()).AddDate(0, 0, -2).Format(health.DateLayout))
 
-	recorder = getGoals(t, handler, keys)
+	recorder = getGoals(t, handler)
 	var body struct {
 		Suggested *struct {
 			Steps *int `json:"steps"`
@@ -223,12 +216,10 @@ func TestGoalsSuggestionsAreSeparateFromSavedTargets(t *testing.T) {
 }
 
 func TestGoalsWebWriteIsForbidden(t *testing.T) {
-	keys := testKeys()
-	handler := goalsMux(t, keys)
-	body := []byte(validGoalsBody)
+	handler := goalsMux(t)
 	req := httptest.NewRequest(http.MethodPut, "/api/goals", strings.NewReader(validGoalsBody))
 	req.Header.Set("Content-Type", "application/json")
-	signRequest(t, keys, "web", req, body)
+	authorize(req, auth.ClientDashboard)
 	recorder := serve(handler, req)
 	if recorder.Code != http.StatusForbidden {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())

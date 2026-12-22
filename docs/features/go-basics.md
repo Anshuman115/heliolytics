@@ -64,15 +64,15 @@ A map is good for lookup, but Go does not define the order of map iteration. A s
 
 ## 6. Interfaces describe required behavior
 
-An interface lists the methods that a value must have. `internal/middleware/hmac.go` defines one:
+An interface lists the methods that a value must have. `internal/middleware/guard.go` defines one:
 
 ```go
-type NonceStore interface {
-	ConsumeNonce(ctx context.Context, kid, nonce string, expiresAt time.Time) (bool, error)
+type DeviceStore interface {
+	FindDevice(ctx context.Context, token auth.TokenHash) (auth.Device, bool, error)
 }
 ```
 
-The guard stores a `NonceStore` and calls `ConsumeNonce`. It does not know about PostgreSQL. `*store.Store` has a `ConsumeNonce` method with this signature, so it satisfies the interface. Go needs no `implements` keyword for this. `api.NewMux` passes the store as the nonce store. The API tests pass a small in-memory fake instead.
+The guard stores a `DeviceStore` and calls `FindDevice`. It does not know about PostgreSQL. `*store.Store` has a `FindDevice` method with this signature, so it satisfies the interface. Go needs no `implements` keyword for this. `api.NewMux` passes the store as the device store. The API tests pass a small in-memory fake instead.
 
 ## 7. Cleanup, cancellation and concurrency
 
@@ -80,7 +80,7 @@ The guard stores a `NonceStore` and calls `ConsumeNonce`. It does not know about
 
 `r.Context()` carries the request cancellation to the database calls. A context does not start background work. See the [context reference](https://pkg.go.dev/context).
 
-`go func() { ... }()` starts a goroutine (a function that runs concurrently). In `cmd/server/main.go`, `signal.NotifyContext` turns SIGINT and SIGTERM into a cancelled context. `serve` opens the listener. It runs `srv.Serve` in one goroutine and the nonce purge loop in a second goroutine, then waits. When the context is cancelled, `serve` calls `srv.Shutdown` with a 30-second timeout. It waits for the purge loop to stop, then returns, and the deferred `st.Close()` closes the pool. Each failure comes back as a return value, so no goroutine calls `log.Fatal`.
+`go func() { ... }()` starts a goroutine (a function that runs concurrently). In `cmd/server/main.go`, `signal.NotifyContext` turns SIGINT and SIGTERM into a cancelled context. `serve` opens the listener. It runs `srv.Serve` in a goroutine, then waits. When the context is cancelled, `serve` calls `srv.Shutdown` with a 30-second timeout. It then returns, and the deferred `st.Close()` closes the pool. Each failure comes back as a return value, so no goroutine calls `log.Fatal`.
 
 ## 8. Errors and tools
 

@@ -11,7 +11,7 @@ import (
 func TestLimiterBurstRefillAndCap(t *testing.T) {
 	now := time.Unix(1760000000, 0)
 	clock := func() time.Time { return now }
-	limiter := NewLimiter(60, 10, clock)
+	limiter := NewLimiter(60, time.Minute, 10, clock)
 
 	for i := range 60 {
 		if allowed, _ := limiter.Allow("a"); !allowed {
@@ -48,7 +48,7 @@ func TestLimiterBurstRefillAndCap(t *testing.T) {
 }
 
 func TestLimiterKeepsKeysIndependent(t *testing.T) {
-	limiter := NewLimiter(1, 10, func() time.Time { return time.Unix(0, 0) })
+	limiter := NewLimiter(1, time.Minute, 10, func() time.Time { return time.Unix(0, 0) })
 	if allowed, _ := limiter.Allow("a"); !allowed {
 		t.Fatal("first key denied")
 	}
@@ -58,7 +58,7 @@ func TestLimiterKeepsKeysIndependent(t *testing.T) {
 }
 
 func TestLimiterEvictsOldestKey(t *testing.T) {
-	limiter := NewLimiter(1, 2, func() time.Time { return time.Unix(0, 0) })
+	limiter := NewLimiter(1, time.Minute, 2, func() time.Time { return time.Unix(0, 0) })
 	for _, key := range []string{"a", "b"} {
 		if allowed, _ := limiter.Allow(key); !allowed {
 			t.Fatalf("%s denied", key)
@@ -100,21 +100,24 @@ func TestIPPolicyClientKey(t *testing.T) {
 		{"forwarded ignored", direct, "198.51.100.4:1234", map[string]string{
 			"CF-Connecting-IP": "203.0.113.9", "X-Forwarded-For": "203.0.113.9",
 		}, "198.51.100.4", false},
-		{"trusted peer uses CF", trusted, "127.0.0.1:1234", map[string]string{
-			"CF-Connecting-IP": "203.0.113.9",
+		{"trusted peer", trusted, "127.0.0.1:1234", map[string]string{
+			"X-Forwarded-For": "203.0.113.9",
 		}, "203.0.113.9", false},
-		{"trusted peer without CF", trusted, "127.0.0.1:1234", nil, "", true},
-		{"trusted peer with a list", trusted, "127.0.0.1:1234", map[string]string{
-			"CF-Connecting-IP": "203.0.113.9, 10.0.0.1",
-		}, "", true},
-		{"trusted peer with host port", trusted, "127.0.0.1:1234", map[string]string{
-			"CF-Connecting-IP": "203.0.113.9:443",
-		}, "", true},
-		{"trusted peer with CIDR text", trusted, "127.0.0.1:1234", map[string]string{
-			"CF-Connecting-IP": "203.0.113.0/24",
-		}, "", true},
-		{"untrusted peer ignores CF", trusted, "198.51.100.4:1234", map[string]string{
+		{"only the last entry counts", trusted, "127.0.0.1:1234", map[string]string{
+			"X-Forwarded-For": "192.0.2.1, 203.0.113.9",
+		}, "203.0.113.9", false},
+		{"no header", trusted, "127.0.0.1:1234", nil, "127.0.0.1", false},
+		{"other headers ignored", trusted, "127.0.0.1:1234", map[string]string{
 			"CF-Connecting-IP": "203.0.113.9",
+		}, "127.0.0.1", false},
+		{"host port", trusted, "127.0.0.1:1234", map[string]string{
+			"X-Forwarded-For": "203.0.113.9:443",
+		}, "", true},
+		{"empty last entry", trusted, "127.0.0.1:1234", map[string]string{
+			"X-Forwarded-For": "203.0.113.9,",
+		}, "", true},
+		{"untrusted peer", trusted, "198.51.100.4:1234", map[string]string{
+			"X-Forwarded-For": "203.0.113.9",
 		}, "198.51.100.4", false},
 		{"mapped ipv4", direct, "[::ffff:192.0.2.7]:1234", nil, "192.0.2.7", false},
 		{"ipv6", direct, "[2001:db8::1]:1234", nil, "2001:db8::1", false},
@@ -145,14 +148,14 @@ func TestIPPolicyClientKey(t *testing.T) {
 	}
 }
 
-func TestIPPolicyRejectsDuplicateProxyHeader(t *testing.T) {
+func TestIPPolicyUsesTheLastOfRepeatedHeaders(t *testing.T) {
 	policy := IPPolicy{TrustProxy: true, Trusted: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}}
 	req := httptest.NewRequest(http.MethodGet, "/x", nil)
 	req.RemoteAddr = "127.0.0.1:1234"
-	req.Header.Add("CF-Connecting-IP", "203.0.113.9")
-	req.Header.Add("CF-Connecting-IP", "203.0.113.10")
-	if _, err := policy.ClientKey(req); err == nil {
-		t.Fatal("duplicate proxy header accepted")
+	req.Header.Add("X-Forwarded-For", "192.0.2.1")
+	req.Header.Add("X-Forwarded-For", "203.0.113.9")
+	if key, err := policy.ClientKey(req); err != nil || key != "203.0.113.9" {
+		t.Fatalf("key = %q err = %v", key, err)
 	}
 }
 

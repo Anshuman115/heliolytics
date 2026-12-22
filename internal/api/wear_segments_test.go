@@ -30,17 +30,17 @@ type wearDaysBody struct {
 	Days []wearDayBody `json:"days"`
 }
 
-func wearMux(t *testing.T, keys auth.KeySet) (http.Handler, *store.Store) {
+func wearMux(t *testing.T) (http.Handler, *store.Store) {
 	t.Helper()
 	st := testStore(t)
-	handler := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	handler := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	return handler, st
 }
 
-func getWear(t *testing.T, handler http.Handler, keys auth.KeySet, kid, target string) *httptest.ResponseRecorder {
+func getWear(t *testing.T, handler http.Handler, client auth.Client, target string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, target, nil)
-	signRequest(t, keys, kid, req, nil)
+	authorize(req, client)
 	return serve(handler, req)
 }
 
@@ -62,8 +62,7 @@ func wearRun(rows map[time.Time]byte, start time.Time, n int, first byte) {
 }
 
 func TestWearSegmentsSingleDay(t *testing.T) {
-	keys := testKeys()
-	handler, st := wearMux(t, keys)
+	handler, st := wearMux(t)
 	rows := map[time.Time]byte{}
 	day := time.Date(2026, time.December, 6, 0, 0, 0, 0, health.IST)
 	wearRun(rows, day.Add(6*time.Hour+40*time.Minute), 330, 0x70)
@@ -71,7 +70,7 @@ func TestWearSegmentsSingleDay(t *testing.T) {
 	wearRun(rows, day.Add(13*time.Hour), 240, 0x73)
 	seedWear(t, st, "wear-day", rows)
 
-	recorder := getWear(t, handler, keys, "web", "/api/wear-segments?date=2026-12-06")
+	recorder := getWear(t, handler, auth.ClientDashboard, "/api/wear-segments?date=2026-12-06")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -99,9 +98,8 @@ func TestWearSegmentsSingleDay(t *testing.T) {
 }
 
 func TestWearSegmentsEmptyDayIsExact(t *testing.T) {
-	keys := testKeys()
-	handler, _ := wearMux(t, keys)
-	recorder := getWear(t, handler, keys, "web", "/api/wear-segments?date=2026-11-05")
+	handler, _ := wearMux(t)
+	recorder := getWear(t, handler, auth.ClientDashboard, "/api/wear-segments?date=2026-11-05")
 	var body wearDayBody
 	decodeJSON(t, recorder, &body)
 	if body.DayKey != "2026-11-05" || body.WornMin != nil || !body.Partial ||
@@ -114,14 +112,13 @@ func TestWearSegmentsEmptyDayIsExact(t *testing.T) {
 }
 
 func TestWearSegmentsRangeOldestFirst(t *testing.T) {
-	keys := testKeys()
-	handler, st := wearMux(t, keys)
+	handler, st := wearMux(t)
 	rows := map[time.Time]byte{}
 	wearRun(rows, time.Date(2026, time.December, 4, 9, 0, 0, 0, health.IST), 10, 0x70)
 	wearRun(rows, time.Date(2026, time.December, 6, 9, 0, 0, 0, health.IST), 20, 0x73)
 	seedWear(t, st, "wear-range", rows)
 
-	recorder := getWear(t, handler, keys, "web", "/api/wear-segments?from=2026-12-04&to=2026-12-06")
+	recorder := getWear(t, handler, auth.ClientDashboard, "/api/wear-segments?from=2026-12-04&to=2026-12-06")
 	var body wearDaysBody
 	decodeJSON(t, recorder, &body)
 	if len(body.Days) != 3 {
@@ -142,9 +139,8 @@ func TestWearSegmentsRangeOldestFirst(t *testing.T) {
 }
 
 func TestWearSegmentsRangeCap(t *testing.T) {
-	keys := testKeys()
-	handler, _ := wearMux(t, keys)
-	ok := getWear(t, handler, keys, "web", "/api/wear-segments?from=2026-11-01&to=2026-12-01")
+	handler, _ := wearMux(t)
+	ok := getWear(t, handler, auth.ClientDashboard, "/api/wear-segments?from=2026-11-01&to=2026-12-01")
 	if ok.Code != http.StatusOK {
 		t.Fatalf("31 days status = %d", ok.Code)
 	}
@@ -153,15 +149,14 @@ func TestWearSegmentsRangeCap(t *testing.T) {
 	if len(body.Days) != 31 {
 		t.Fatalf("31-day range days = %d", len(body.Days))
 	}
-	over := getWear(t, handler, keys, "web", "/api/wear-segments?from=2026-11-01&to=2026-12-02")
+	over := getWear(t, handler, auth.ClientDashboard, "/api/wear-segments?from=2026-11-01&to=2026-12-02")
 	if over.Code != http.StatusBadRequest || errorCode(t, over) != "range_too_large" {
 		t.Fatalf("32 days status = %d code = %q", over.Code, errorCode(t, over))
 	}
 }
 
 func TestWearSegmentsInvalidParameters(t *testing.T) {
-	keys := testKeys()
-	handler, _ := wearMux(t, keys)
+	handler, _ := wearMux(t)
 	cases := []struct {
 		target string
 		code   string
@@ -175,7 +170,7 @@ func TestWearSegmentsInvalidParameters(t *testing.T) {
 		{"/api/wear-segments?from=2026-12-06&to=2026-12-01", "invalid_range"},
 	}
 	for _, tc := range cases {
-		recorder := getWear(t, handler, keys, "phone", tc.target)
+		recorder := getWear(t, handler, auth.ClientApp, tc.target)
 		if recorder.Code != http.StatusBadRequest {
 			t.Fatalf("%s status = %d", tc.target, recorder.Code)
 		}
@@ -185,20 +180,8 @@ func TestWearSegmentsInvalidParameters(t *testing.T) {
 	}
 }
 
-func TestWearSegmentsRejectsBadSignature(t *testing.T) {
-	keys := testKeys()
-	handler, _ := wearMux(t, keys)
-	req := httptest.NewRequest(http.MethodGet, "/api/wear-segments?date=2026-12-06", nil)
-	signRequest(t, keys, "web", req, nil)
-	req.Header.Set(auth.HeaderAuth, req.Header.Get(auth.HeaderAuth)+"00")
-	recorder := serve(handler, req)
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d", recorder.Code)
-	}
-}
-
 func TestWearSegmentsWrongMethod(t *testing.T) {
-	handler, _ := wearMux(t, testKeys())
+	handler, _ := wearMux(t)
 	recorder := serve(handler, httptest.NewRequest(http.MethodPost, "/api/wear-segments", nil))
 	if recorder.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status = %d", recorder.Code)
@@ -209,14 +192,13 @@ func TestWearSegmentsWrongMethod(t *testing.T) {
 }
 
 func TestWearSegmentsStoreFailureWritesOneResponse(t *testing.T) {
-	keys := testKeys()
-	handler := newMux(offlineStore(t), testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	handler := newMux(offlineStore(t), testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	for _, target := range []string{
 		"/api/wear-segments?date=2026-12-06",
 		"/api/wear-segments?from=2026-12-04&to=2026-12-06",
 	} {
 		t.Run(target, func(t *testing.T) {
-			recorder := getWear(t, handler, keys, "web", target)
+			recorder := getWear(t, handler, auth.ClientDashboard, target)
 			if recorder.Code != http.StatusInternalServerError {
 				t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 			}

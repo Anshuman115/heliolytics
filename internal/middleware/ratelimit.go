@@ -7,13 +7,17 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 )
 
 var ErrProxyHeader = errors.New("middleware: invalid proxy header")
 
-const MaxIPKeys = 10000
+const (
+	MaxIPKeys     = 10000
+	MaxDeviceKeys = 1000
+)
 
 const invalidPeerKey = "invalid"
 
@@ -22,6 +26,8 @@ type IPPolicy struct {
 	Trusted    []netip.Prefix
 }
 
+// ClientKey returns the client address. A trusted proxy appends the address it
+// saw to X-Forwarded-For, so only the last entry is not under client control.
 func (p IPPolicy) ClientKey(r *http.Request) (string, error) {
 	peer, err := socketPeer(r.RemoteAddr)
 	if err != nil {
@@ -30,15 +36,35 @@ func (p IPPolicy) ClientKey(r *http.Request) (string, error) {
 	if !p.TrustProxy || !p.trusted(peer) {
 		return peer.String(), nil
 	}
-	values := r.Header.Values("CF-Connecting-IP")
-	if len(values) != 1 {
-		return "", ErrProxyHeader
+	values := r.Header.Values("X-Forwarded-For")
+	if len(values) == 0 {
+		return peer.String(), nil
 	}
-	address, err := netip.ParseAddr(values[0])
+	last := values[len(values)-1]
+	last = strings.TrimSpace(last[strings.LastIndexByte(last, ',')+1:])
+	address, err := netip.ParseAddr(last)
 	if err != nil || address.Zone() != "" {
 		return "", ErrProxyHeader
 	}
 	return address.Unmap().String(), nil
+}
+
+// Admit applies a per-client limit. It answers the request itself when it
+// returns false.
+func (p IPPolicy) Admit(w http.ResponseWriter, r *http.Request, limit *Limiter) bool {
+	outcome := OutcomeFrom(r)
+	client, err := p.ClientKey(r)
+	if err != nil {
+		outcome.Reject(w, ReasonProxyHeader, Fail(http.StatusBadRequest, CodeInvalidProxyHeader))
+		return false
+	}
+	outcome.SetClient(client)
+	if allowed, retry := limit.Allow(client); !allowed {
+		outcome.SetReason(ReasonRateLimitedIP)
+		WriteRetryAfter(w, retry)
+		return false
+	}
+	return true
 }
 
 func (p IPPolicy) trusted(peer netip.Addr) bool {
@@ -81,13 +107,14 @@ type limiterEntry struct {
 	elem   *list.Element
 }
 
-func NewLimiter(perMinute, maxKeys int, clock func() time.Time) *Limiter {
+// NewLimiter allows count requests per key in each window.
+func NewLimiter(count int, window time.Duration, maxKeys int, clock func() time.Time) *Limiter {
 	if clock == nil {
 		clock = time.Now
 	}
 	return &Limiter{
-		burst:     float64(perMinute),
-		perSecond: float64(perMinute) / 60,
+		burst:     float64(count),
+		perSecond: float64(count) / window.Seconds(),
 		maxKeys:   maxKeys,
 		clock:     clock,
 		entries:   make(map[string]*limiterEntry),

@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/Anshuman115/heliolytics/internal/auth"
 )
 
 func TestBatteryHistoryOrdersPointsAndExcludesFlagged(t *testing.T) {
@@ -23,10 +25,9 @@ func TestBatteryHistoryOrdersPointsAndExcludesFlagged(t *testing.T) {
 		('battery-c', 0, '2026-10-08T02:00:00Z', 'reply', 1, 120, 0,
 		 NULL, NULL, NULL, '\x040178', '2026-10-08T03:00:00Z')`)
 
-	keys := testKeys()
-	mux := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	req := httptest.NewRequest(http.MethodGet, "/api/battery-history?from=2026-10-04&to=2026-10-10", nil)
-	signRequest(t, keys, "web", req, nil)
+	authorize(req, auth.ClientDashboard)
 	recorder := serve(mux, req)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
@@ -69,10 +70,9 @@ func TestBatteryHistoryOrdersPointsAndExcludesFlagged(t *testing.T) {
 }
 
 func TestBatteryHistoryEmptyBody(t *testing.T) {
-	keys := testKeys()
-	mux := newMux(testStore(t), testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(testStore(t), testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	req := httptest.NewRequest(http.MethodGet, "/api/battery-history?from=2026-10-01&to=2026-10-02", nil)
-	signRequest(t, keys, "phone", req, nil)
+	authorize(req, auth.ClientApp)
 	recorder := serve(mux, req)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())

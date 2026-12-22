@@ -128,7 +128,7 @@ FROM activities WHERE kind = 'workout'`); got != "1782094816|6|5383|5383|63|true
 		t.Fatalf("activities summary = %s", got)
 	}
 
-	recorder := s.get(t, phoneKid, "/api/activities", "from=2026-06-22&to=2026-06-22")
+	recorder := s.get(t, appClient, "/api/activities", "from=2026-06-22&to=2026-06-22")
 	if recorder.Code != 200 {
 		t.Fatalf("activities status %d: %s", recorder.Code, recorder.Body.String())
 	}

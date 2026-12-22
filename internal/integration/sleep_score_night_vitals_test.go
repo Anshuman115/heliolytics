@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/auth"
 )
 
 type sleepScoreFactorJSON struct {
@@ -52,9 +54,9 @@ type nightVitalsRouteJSON struct {
 	BreathSeries []nightVitalsPointJSON `json:"breathSeries"`
 }
 
-func getSleepScore(t *testing.T, s *stack, kid, day string) sleepScoreRouteJSON {
+func getSleepScore(t *testing.T, s *stack, client auth.Client, day string) sleepScoreRouteJSON {
 	t.Helper()
-	rec := s.get(t, kid, "/api/sleep/"+day+"/score", "")
+	rec := s.get(t, client, "/api/sleep/"+day+"/score", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET sleep/%s/score status %d: %s", day, rec.Code, rec.Body.String())
 	}
@@ -65,9 +67,9 @@ func getSleepScore(t *testing.T, s *stack, kid, day string) sleepScoreRouteJSON 
 	return body
 }
 
-func getNightVitals(t *testing.T, s *stack, kid, day string) nightVitalsRouteJSON {
+func getNightVitals(t *testing.T, s *stack, client auth.Client, day string) nightVitalsRouteJSON {
 	t.Helper()
-	rec := s.get(t, kid, "/api/nights/"+day+"/vitals", "")
+	rec := s.get(t, client, "/api/nights/"+day+"/vitals", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET nights/%s/vitals status %d: %s", day, rec.Code, rec.Body.String())
 	}
@@ -128,7 +130,7 @@ func factorByKey(t *testing.T, score sleepScoreRouteJSON, key string) sleepScore
 
 func assertEmptyNightRaw(t *testing.T, s *stack, day string) {
 	t.Helper()
-	rec := s.get(t, webKid, "/api/nights/"+day+"/vitals", "")
+	rec := s.get(t, dashboardClient, "/api/nights/"+day+"/vitals", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("empty vitals status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -188,7 +190,7 @@ func TestNightVitalsLowAwakeHRExcludedAndDeletedEmpty(t *testing.T) {
 	seedResp(t, s, "vitals-samples", time.Date(2026, 12, 6, 0, 5, 0, 0, time.UTC), 15.0)
 	seedResp(t, s, "vitals-samples", time.Date(2026, 12, 6, 1, 5, 0, 0, time.UTC), 9.0)
 
-	body := getNightVitals(t, s, webKid, "2026-12-06")
+	body := getNightVitals(t, s, dashboardClient, "2026-12-06")
 	if body.DayKey != "2026-12-06" || body.SleepStart == nil || *body.SleepStart != "2026-12-05T23:00:00Z" ||
 		body.SleepEnd == nil || *body.SleepEnd != "2026-12-06T06:00:00Z" {
 		t.Fatalf("sleep bounds = %+v", body)
@@ -217,12 +219,12 @@ func TestNightVitalsLowAwakeHRExcludedAndDeletedEmpty(t *testing.T) {
 		t.Fatalf("breathSeries = %+v, want %+v", body.BreathSeries, wantBreath)
 	}
 
-	rec := deleteSleep(t, s, phoneKid, id)
+	rec := deleteSleep(t, s, appClient, id)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("DELETE status %d: %s", rec.Code, rec.Body.String())
 	}
 	assertEmptyNightRaw(t, s, "2026-12-06")
-	score := getSleepScore(t, s, webKid, "2026-12-06")
+	score := getSleepScore(t, s, dashboardClient, "2026-12-06")
 	if score.Score != nil || score.Band != nil {
 		t.Fatalf("deleted sleep score = %+v, want null score and band", score)
 	}
@@ -242,22 +244,22 @@ func TestSleepScoreAndNightVitalsKeepMidnightSpanningSleepDay(t *testing.T) {
 		sleepStagedRecord(t, day, start, end, 81, stages), start, end)
 	id := sleepID(day, "m", start)
 
-	score := getSleepScore(t, s, webKid, "2026-12-06")
+	score := getSleepScore(t, s, dashboardClient, "2026-12-06")
 	if score.DayKey != "2026-12-06" || score.Score == nil || *score.Score != 81 ||
 		score.Band == nil || *score.Band != "good" {
 		t.Fatalf("score on sleep day = %+v", score)
 	}
-	vitals := getNightVitals(t, s, webKid, "2026-12-06")
+	vitals := getNightVitals(t, s, dashboardClient, "2026-12-06")
 	if vitals.DayKey != "2026-12-06" || vitals.SleepStart == nil ||
 		*vitals.SleepStart != "2026-12-05T17:00:00Z" || vitals.SleepEnd == nil ||
 		*vitals.SleepEnd != "2026-12-06T01:00:00Z" {
 		t.Fatalf("vitals on sleep day = %+v", vitals)
 	}
-	if prev := getNightVitals(t, s, webKid, "2026-12-05"); prev.SleepStart != nil || len(prev.HrSeries) != 0 {
+	if prev := getNightVitals(t, s, dashboardClient, "2026-12-05"); prev.SleepStart != nil || len(prev.HrSeries) != 0 {
 		t.Fatalf("previous day vitals = %+v, want empty", prev)
 	}
 
-	rec := s.get(t, webKid, "/api/sleep", "from=2026-12-06&to=2026-12-06")
+	rec := s.get(t, dashboardClient, "/api/sleep", "from=2026-12-06&to=2026-12-06")
 	list := sleepJSON(t, rec.Code, rec.Body.Bytes())
 	if len(list.Days) != 1 || list.Days[0].DayKey != "2026-12-06" ||
 		list.Days[0].Main == nil || list.Days[0].Main.ID != id ||
@@ -265,12 +267,12 @@ func TestSleepScoreAndNightVitalsKeepMidnightSpanningSleepDay(t *testing.T) {
 		list.Days[0].Main.EndedAt != "2026-12-06T01:00:00Z" {
 		t.Fatalf("sleep day = %+v", list.Days)
 	}
-	rec = s.get(t, webKid, "/api/sleep", "from=2026-12-05&to=2026-12-05")
+	rec = s.get(t, dashboardClient, "/api/sleep", "from=2026-12-05&to=2026-12-05")
 	if prev := sleepJSON(t, rec.Code, rec.Body.Bytes()); len(prev.Days) != 0 {
 		t.Fatalf("previous sleep day = %+v, want none", prev.Days)
 	}
 
-	session := sleepTimesOf(t, s, webKid, id)
+	session := sleepTimesOf(t, s, dashboardClient, id)
 	if session.DayKey != "2026-12-06" || session.Start != "2026-12-05T17:00:00Z" ||
 		session.End != "2026-12-06T01:00:00Z" {
 		t.Fatalf("GET /api/sleep/<id> = %+v", session)
@@ -280,7 +282,7 @@ func TestSleepScoreAndNightVitalsKeepMidnightSpanningSleepDay(t *testing.T) {
 func TestSleepScoreRatingsUnscoredNullAndBadDate(t *testing.T) {
 	s := newStack(t)
 	goals := `{"steps":10000,"sleepMin":480,"activeHours":8,"workoutsPerWeek":4,"activeKcal":500}`
-	rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/goals", "", []byte(goals), "application/json"))
+	rec := s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/goals", "", []byte(goals), "application/json"))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("PUT goals status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -296,7 +298,7 @@ func TestSleepScoreRatingsUnscoredNullAndBadDate(t *testing.T) {
 	uploadSleepRecord(t, s, "score-night",
 		sleepStagedRecord(t, day, start, end, 81, stages), start, end)
 
-	score := getSleepScore(t, s, webKid, "2026-12-06")
+	score := getSleepScore(t, s, dashboardClient, "2026-12-06")
 	if score.DayKey != "2026-12-06" || score.Score == nil || *score.Score != 81 ||
 		score.Band == nil || *score.Band != "good" {
 		t.Fatalf("scored night = %+v", score)
@@ -327,7 +329,7 @@ func TestSleepScoreRatingsUnscoredNullAndBadDate(t *testing.T) {
 	uploadSleepRecord(t, s, "unscored-night",
 		sleepStagedRecord(t, unscoredDay, unscoredStart, unscoredEnd, 0,
 			[]sleepTestStage{{unscoredStart, unscoredEnd, 4}}), unscoredStart, unscoredEnd)
-	unscored := getSleepScore(t, s, webKid, "2026-12-07")
+	unscored := getSleepScore(t, s, dashboardClient, "2026-12-07")
 	if unscored.DayKey != "2026-12-07" || unscored.Score != nil || unscored.Band != nil {
 		t.Fatalf("unscored night = %+v, want null score and band", unscored)
 	}
@@ -339,12 +341,12 @@ func TestSleepScoreRatingsUnscoredNullAndBadDate(t *testing.T) {
 		sleepStagedRecord(t, trimDay, trimStart, trimEnd, 75,
 			[]sleepTestStage{{trimStart, trimEnd, 4}}), trimStart, trimEnd)
 	trimID := sleepID(trimDay, "m", trimStart)
-	rec = patchSleep(t, s, phoneKid, trimID,
+	rec = patchSleep(t, s, appClient, trimID,
 		`{"start":"2026-12-07T23:00:00Z","end":"2026-12-08T03:00:00Z"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH trimmed score night status %d: %s", rec.Code, rec.Body.String())
 	}
-	trimmed := getSleepScore(t, s, webKid, "2026-12-08")
+	trimmed := getSleepScore(t, s, dashboardClient, "2026-12-08")
 	if trimmed.Score != nil || trimmed.Band != nil {
 		t.Fatalf("trimmed night = %+v, want null score and band", trimmed)
 	}
@@ -360,7 +362,7 @@ func TestSleepScoreRatingsUnscoredNullAndBadDate(t *testing.T) {
 	}
 	for _, tc := range badCases {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := s.get(t, webKid, tc.path, "")
+			rec := s.get(t, dashboardClient, tc.path, "")
 			if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "invalid_date" {
 				t.Fatalf("status %d body %s, want 400 invalid_date", rec.Code, rec.Body.String())
 			}
@@ -373,7 +375,7 @@ func TestSleepScoreRatingsUnscoredNullAndBadDate(t *testing.T) {
 		{http.MethodPost, "/api/sleep/2026-12-06/score"},
 		{http.MethodPut, "/api/nights/2026-12-06/vitals"},
 	} {
-		rec := s.serve(s.newRequest(t, phoneKid, tc.method, tc.path, "", nil, ""))
+		rec := s.serve(s.newRequest(t, appClient, tc.method, tc.path, "", nil, ""))
 		if rec.Code != http.StatusMethodNotAllowed || errorCode(t, rec) != "method_not_allowed" {
 			t.Fatalf("%s %s = %d %s, want 405", tc.method, tc.path, rec.Code, rec.Body.String())
 		}
@@ -385,7 +387,7 @@ func TestSleepScoreRatingsUnscoredNullAndBadDate(t *testing.T) {
 
 func TestSleepScoreProfileNeedFallbackAndEmptyRoute(t *testing.T) {
 	s := newStack(t)
-	emptyScore := getSleepScore(t, s, webKid, "2026-12-06")
+	emptyScore := getSleepScore(t, s, dashboardClient, "2026-12-06")
 	if emptyScore.DayKey != "2026-12-06" || emptyScore.Score != nil || emptyScore.Band != nil ||
 		len(emptyScore.Factors) != 2 {
 		t.Fatalf("empty score = %+v", emptyScore)
@@ -404,37 +406,37 @@ func TestSleepScoreProfileNeedFallbackAndEmptyRoute(t *testing.T) {
 		sleepStagedRecord(t, day, start, end, 81,
 			[]sleepTestStage{{start, end, 4}}), start, end)
 
-	rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	rec := s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		[]byte(`{"sleepNeedMin":450}`), "application/json"))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("PUT profile status %d: %s", rec.Code, rec.Body.String())
 	}
-	fromProfile := factorByKey(t, getSleepScore(t, s, webKid, "2026-12-06"), "asleep")
+	fromProfile := factorByKey(t, getSleepScore(t, s, dashboardClient, "2026-12-06"), "asleep")
 	if fromProfile.Need == nil || *fromProfile.Need != 450 {
 		t.Fatalf("profile need = %v, want 450", fromProfile.Need)
 	}
 
-	rec = s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	rec = s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		[]byte(`{"sleepNeedMin":null}`), "application/json"))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("clear profile sleepNeed status %d: %s", rec.Code, rec.Body.String())
 	}
-	rec = s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	rec = s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		[]byte(`{"birthDate":"1990-02-03"}`), "application/json"))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("PUT birthDate status %d: %s", rec.Code, rec.Body.String())
 	}
-	fromAge := factorByKey(t, getSleepScore(t, s, webKid, "2026-12-06"), "asleep")
+	fromAge := factorByKey(t, getSleepScore(t, s, dashboardClient, "2026-12-06"), "asleep")
 	if fromAge.Need == nil || *fromAge.Need != 480 {
 		t.Fatalf("age need = %v, want 480", fromAge.Need)
 	}
 
 	goals := `{"steps":10000,"sleepMin":420,"activeHours":8,"workoutsPerWeek":4,"activeKcal":500}`
-	rec = s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/goals", "", []byte(goals), "application/json"))
+	rec = s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/goals", "", []byte(goals), "application/json"))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("PUT goals status %d: %s", rec.Code, rec.Body.String())
 	}
-	fromGoals := factorByKey(t, getSleepScore(t, s, webKid, "2026-12-06"), "asleep")
+	fromGoals := factorByKey(t, getSleepScore(t, s, dashboardClient, "2026-12-06"), "asleep")
 	if fromGoals.Need == nil || *fromGoals.Need != 420 {
 		t.Fatalf("goals need = %v, want 420", fromGoals.Need)
 	}

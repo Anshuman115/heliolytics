@@ -5,12 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/Anshuman115/heliolytics/internal/auth"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -253,7 +251,7 @@ func TestIdenticalRetryAndNewerSessionKeepsLineage(t *testing.T) {
 func TestIdenticalRetryReturnsSameBody(t *testing.T) {
 	s := newStack(t)
 	blobs := realBlobs(t)
-	first := s.upload(t, phoneKid, realSession(t), realCatalog(t), blobs)
+	first := s.upload(t, appClient, realSession(t), realCatalog(t), blobs)
 	if first.Code != http.StatusOK {
 		t.Fatalf("first upload status %d: %s", first.Code, first.Body.String())
 	}
@@ -263,7 +261,7 @@ func TestIdenticalRetryReturnsSameBody(t *testing.T) {
 		before[table] = s.count(t, table)
 	}
 
-	retry := s.upload(t, phoneKid, realSession(t), realCatalog(t), blobs)
+	retry := s.upload(t, appClient, realSession(t), realCatalog(t), blobs)
 	if retry.Code != first.Code || !bytes.Equal(retry.Body.Bytes(), first.Body.Bytes()) {
 		t.Fatalf("retry reply %d %s, want %d %s", retry.Code, retry.Body.String(), first.Code, first.Body.String())
 	}
@@ -335,7 +333,7 @@ func TestSessionConflictKeepsOriginalState(t *testing.T) {
 	mutated[0] ^= 0xff
 	changed["0x46"] = mutated
 
-	recorder := s.upload(t, phoneKid, realSession(t), realCatalog(t), changed)
+	recorder := s.upload(t, appClient, realSession(t), realCatalog(t), changed)
 	if recorder.Code != http.StatusConflict {
 		t.Fatalf("changed payload status %d, want 409", recorder.Code)
 	}
@@ -512,7 +510,7 @@ func TestMalformedFramingRejectsOnlyItsType(t *testing.T) {
 	session := sessionPart(t, "framing-2026-09-22", started, ended)
 	catalog := catalogPart(t, catalogEntry{Code: "0x01", RoundStart: "2026-06-21T11:16:00.000"})
 
-	recorder := s.upload(t, phoneKid, session, catalog, map[string][]byte{
+	recorder := s.upload(t, appClient, session, catalog, map[string][]byte{
 		"0x01": {0x00, 0x00, 0x00},
 	})
 	if recorder.Code != http.StatusOK {
@@ -531,7 +529,7 @@ func TestMalformedFramingRejectsOnlyItsType(t *testing.T) {
 		t.Fatalf("0x01 warnings = %v, want %q", rejected.Warnings, warning)
 	}
 
-	stored := map[string]bool{"sync_sessions": true, "ingest_results": true, "raw_blobs": true, "auth_nonces": true}
+	stored := map[string]bool{"sync_sessions": true, "ingest_results": true, "raw_blobs": true}
 	for _, table := range appTables {
 		if stored[table] {
 			continue
@@ -556,71 +554,6 @@ func TestMalformedFramingRejectsOnlyItsType(t *testing.T) {
 	}
 }
 
-func TestNonceReplayRejectedOnceUnderConcurrency(t *testing.T) {
-	s := newStack(t)
-
-	signed, err := http.NewRequest(http.MethodGet, "http://api.test/api/metrics/coverage", nil)
-	if err != nil {
-		t.Fatalf("new request: %v", err)
-	}
-	s.sign(t, phoneKid, signed, nil, freshNonce(t), time.Now().Unix())
-	header := signed.Header.Get(auth.HeaderAuth)
-	hash := signed.Header.Get(auth.HeaderBodySHA256)
-
-	const attempts = 8
-	codes := make([]int, attempts)
-	var wait sync.WaitGroup
-	start := make(chan struct{})
-	for index := range attempts {
-		wait.Add(1)
-		go func(index int) {
-			defer wait.Done()
-			replay, err := http.NewRequest(http.MethodGet,
-				"http://api.test/api/metrics/coverage", nil)
-			if err != nil {
-				codes[index] = -1
-				return
-			}
-			replay.Header.Set(auth.HeaderAuth, header)
-			replay.Header.Set(auth.HeaderBodySHA256, hash)
-			<-start
-			codes[index] = s.serve(replay).Code
-		}(index)
-	}
-	close(start)
-	wait.Wait()
-
-	accepted := 0
-	for _, code := range codes {
-		switch code {
-		case http.StatusOK:
-			accepted++
-		case http.StatusUnauthorized:
-		default:
-			t.Fatalf("unexpected status %d", code)
-		}
-	}
-	if accepted != 1 {
-		t.Fatalf("accepted %d concurrent replays, want 1: %v", accepted, codes)
-	}
-	if nonces := s.count(t, "auth_nonces"); nonces != 1 {
-		t.Fatalf("auth_nonces = %d, want 1", nonces)
-	}
-
-	second := newHandler(s.db, s.keys)
-	replay, err := http.NewRequest(http.MethodGet, "http://api.test/api/metrics/coverage", nil)
-	if err != nil {
-		t.Fatalf("new request: %v", err)
-	}
-	replay.Header.Set(auth.HeaderAuth, header)
-	replay.Header.Set(auth.HeaderBodySHA256, hash)
-	recorder := httptest.NewRecorder()
-	second.ServeHTTP(recorder, replay)
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("replay against a second instance = %d, want 401", recorder.Code)
-	}
-}
-
 func TestWebWriteForbiddenBeforeBodyRead(t *testing.T) {
 	s := newStack(t)
 
@@ -630,7 +563,7 @@ func TestWebWriteForbiddenBeforeBodyRead(t *testing.T) {
 		t.Fatalf("new request: %v", err)
 	}
 	request.Header.Set("Content-Type", "application/json")
-	s.sign(t, webKid, request, nil, freshNonce(t), time.Now().Unix())
+	authorize(request, dashboardClient)
 
 	recorder := s.serve(request)
 	if recorder.Code != http.StatusForbidden {
@@ -642,9 +575,6 @@ func TestWebWriteForbiddenBeforeBodyRead(t *testing.T) {
 	if body.read {
 		t.Fatal("the refused request read its body")
 	}
-	if nonces := s.count(t, "auth_nonces"); nonces != 0 {
-		t.Fatalf("auth_nonces = %d, want 0", nonces)
-	}
 	if profiles := s.count(t, "profile"); profiles != 0 {
 		t.Fatalf("profile = %d rows, want 0", profiles)
 	}
@@ -652,14 +582,11 @@ func TestWebWriteForbiddenBeforeBodyRead(t *testing.T) {
 	session := sessionPart(t, "web-ingest",
 		time.Date(2026, time.September, 21, 1, 0, 0, 0, time.UTC),
 		time.Date(2026, time.September, 21, 1, 10, 0, 0, time.UTC))
-	recorder = s.upload(t, webKid, session, catalogPart(t), map[string][]byte{
+	recorder = s.upload(t, dashboardClient, session, catalogPart(t), map[string][]byte{
 		"0x01": activityMinute(60, 5),
 	})
 	if recorder.Code != http.StatusForbidden {
 		t.Fatalf("web ingest status %d, want 403", recorder.Code)
-	}
-	if nonces := s.count(t, "auth_nonces"); nonces != 0 {
-		t.Fatalf("auth_nonces = %d after refused web ingest", nonces)
 	}
 	if sessions := s.count(t, "sync_sessions"); sessions != 0 {
 		t.Fatalf("sync_sessions = %d, want 0", sessions)
@@ -745,7 +672,7 @@ $$`)
 BEFORE INSERT OR UPDATE ON daily_metrics
 FOR EACH ROW EXECUTE FUNCTION reject_ingest_daily()`)
 
-	recorder := s.upload(t, phoneKid, realSession(t), realCatalog(t), realBlobs(t))
+	recorder := s.upload(t, appClient, realSession(t), realCatalog(t), realBlobs(t))
 	if recorder.Code != http.StatusInternalServerError {
 		t.Fatalf("status %d, want 500: %s", recorder.Code, recorder.Body.String())
 	}
@@ -754,15 +681,9 @@ FOR EACH ROW EXECUTE FUNCTION reject_ingest_daily()`)
 	}
 
 	for _, table := range appTables {
-		if table == "auth_nonces" {
-			continue
-		}
 		if count := s.count(t, table); count != 0 {
 			t.Fatalf("%s = %d rows after a rolled-back ingest", table, count)
 		}
-	}
-	if nonces := s.count(t, "auth_nonces"); nonces != 1 {
-		t.Fatalf("auth_nonces = %d, want the one consumed by authentication", nonces)
 	}
 
 	execute(t, s, `DROP TRIGGER reject_ingest_daily ON daily_metrics`)
@@ -825,7 +746,6 @@ func captureState(t *testing.T, s *stack) stateSnapshot {
 			`SELECT to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
 			 FROM activities ORDER BY started_at`),
 	}
-	delete(snapshot.counts, "auth_nonces")
 	for _, day := range snapshot.dailyKeys {
 		row := s.daily(t, day)
 		snapshot.days = append(snapshot.days, fmt.Sprintf("%s|steps=%s|sleep=%s|workouts=%d|load=%s|readiness=%s",
@@ -897,7 +817,7 @@ func TestConcurrentWritesMatchSerialExecution(t *testing.T) {
 	for _, upload := range uploads {
 		serial.uploadOK(t, upload.session, upload.catalog, upload.blobs)
 	}
-	recorder := serial.serve(serial.newRequest(t, phoneKid, http.MethodPut,
+	recorder := serial.serve(serial.newRequest(t, appClient, http.MethodPut,
 		"/api/profile", "", profile, "application/json"))
 	if recorder.Code != http.StatusNoContent {
 		t.Fatalf("serial profile status %d: %s", recorder.Code, recorder.Body.String())
@@ -915,7 +835,7 @@ func TestConcurrentWritesMatchSerialExecution(t *testing.T) {
 			name:   "upload",
 			status: http.StatusOK,
 			build: func(t *testing.T, s *stack) *http.Request {
-				return s.newRequest(t, phoneKid, http.MethodPost, "/api/ingest", "",
+				return s.newRequest(t, appClient, http.MethodPost, "/api/ingest", "",
 					item.body, item.content)
 			},
 		})
@@ -924,7 +844,7 @@ func TestConcurrentWritesMatchSerialExecution(t *testing.T) {
 		name:   "profile",
 		status: http.StatusNoContent,
 		build: func(t *testing.T, s *stack) *http.Request {
-			return s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+			return s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 				profile, "application/json")
 		},
 	})

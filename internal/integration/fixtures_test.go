@@ -3,14 +3,10 @@ package integration
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -20,6 +16,7 @@ import (
 	"runtime"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,9 +34,9 @@ const (
 	fixturePackage = "parse"
 	fixtureSet     = "real-dumpp-2026-06"
 
-	syntheticMAC = "02:00:00:00:00:01"
-	phoneKid     = "phone"
-	webKid       = "web"
+	syntheticMAC    = "02:00:00:00:00:01"
+	appClient       = auth.ClientApp
+	dashboardClient = auth.ClientDashboard
 
 	istOffsetSeconds = 5*3600 + 30*60
 )
@@ -56,7 +53,7 @@ var appTables = []string{
 	"sleep_oxygen_nights", "sleep_oxygen_events",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
-	"pai_scores", "pai_records", "workout_recovery_hr", "workout_hr_samples", "coverage", "transfer_cursors", "daily_metrics", "daily_energy", "profile", "auth_nonces",
+	"pai_scores", "pai_records", "workout_recovery_hr", "workout_hr_samples", "coverage", "transfer_cursors", "daily_metrics", "daily_energy", "profile",
 	"goals", "check_ins", "notes", "sleep_edits", "sleep_plan",
 	"phone_workouts", "phone_workout_samples", "workout_plans",
 	"manual_workouts", "activity_edits",
@@ -64,24 +61,31 @@ var appTables = []string{
 	"strap_auth_info", "strap_connection_size",
 }
 
-func testKeys() auth.KeySet {
-	var phone, web [32]byte
-	for i := range phone {
-		phone[i] = byte(0x30 + i)
+func testConfig() config.Config {
+	return config.Config{
+		RateLimitPerMin:          2000,
+		RateLimitPerDevicePerMin: 2000,
+		RequestTimeout:           20 * time.Second,
+		MaxConcurrentBodyReads:   4,
 	}
-	for i := range web {
-		web[i] = byte(0x70 + i)
-	}
-	return auth.NewKeySet(phone, web)
 }
 
-func testConfig(keys auth.KeySet) config.Config {
-	return config.Config{
-		Keys:                   keys,
-		RateLimitPerMin:        2000,
-		RateLimitPerKeyPerMin:  2000,
-		RequestTimeout:         20 * time.Second,
-		MaxConcurrentBodyReads: 4,
+// testToken is the fixed token signInTestDevices registers for a client.
+func testToken(client auth.Client) string {
+	return "hlt_" + (string(client) + strings.Repeat("-", 43))[:43]
+}
+
+func authorize(request *http.Request, client auth.Client) {
+	request.Header.Set("Authorization", "Bearer "+testToken(client))
+}
+
+func signInTestDevices(t *testing.T, db *store.Store) {
+	t.Helper()
+	for _, client := range []auth.Client{appClient, dashboardClient} {
+		if err := db.AddDevice(t.Context(), "test "+string(client), client,
+			sha256.Sum256([]byte(testToken(client)))); err != nil {
+			t.Fatalf("AddDevice: %v", err)
+		}
 	}
 }
 
@@ -89,7 +93,6 @@ type stack struct {
 	handler http.Handler
 	db      *store.Store
 	sql     *pgxpool.Pool
-	keys    auth.KeySet
 }
 
 func newStack(t *testing.T) *stack {
@@ -111,12 +114,12 @@ func stackOn(t *testing.T, db *store.Store, dsn string) *stack {
 		t.Fatalf("pgxpool.New: %v", err)
 	}
 	t.Cleanup(sql.Close)
-	keys := testKeys()
-	return &stack{handler: newHandler(db, keys), db: db, sql: sql, keys: keys}
+	signInTestDevices(t, db)
+	return &stack{handler: newHandler(db), db: db, sql: sql}
 }
 
-func newHandler(db *store.Store, keys auth.KeySet) http.Handler {
-	return api.NewMux(db, testConfig(keys),
+func newHandler(db *store.Store) http.Handler {
+	return api.NewMux(db, testConfig(),
 		func(ctx context.Context, meta store.SessionMeta, catalog []byte,
 			blobs map[string][]byte) (ingest.Result, error) {
 			return ingest.Run(ctx, db, meta, catalog, blobs)
@@ -135,8 +138,7 @@ func offlineStack(t *testing.T) *stack {
 		t.Fatalf("store.New: %v", err)
 	}
 	t.Cleanup(db.Close)
-	keys := testKeys()
-	return &stack{handler: newHandler(db, keys), db: db, keys: keys}
+	return &stack{handler: newHandler(db), db: db}
 }
 
 func httpBody(body []byte) io.Reader {
@@ -151,7 +153,7 @@ func readAll(response *http.Response) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(response.Body, 1<<20))
 }
 
-func (s *stack) newRequest(t *testing.T, kid, method, path, query string,
+func (s *stack) newRequest(t *testing.T, client auth.Client, method, path, query string,
 	body []byte, contentType string) *http.Request {
 	t.Helper()
 	target := "http://api.test" + path
@@ -165,30 +167,8 @@ func (s *stack) newRequest(t *testing.T, kid, method, path, query string,
 	if contentType != "" {
 		request.Header.Set("Content-Type", contentType)
 	}
-	s.sign(t, kid, request, body, freshNonce(t), time.Now().Unix())
+	authorize(request, client)
 	return request
-}
-
-func (s *stack) sign(t *testing.T, kid string, request *http.Request,
-	body []byte, nonce string, ts int64) {
-	t.Helper()
-	key, err := s.keys.Lookup(kid)
-	if err != nil {
-		t.Fatalf("Lookup(%q): %v", kid, err)
-	}
-	secret, err := hex.DecodeString(key.SecretHex())
-	if err != nil {
-		t.Fatalf("secret hex: %v", err)
-	}
-	sum := sha256.Sum256(body)
-	hash := hex.EncodeToString(sum[:])
-	canonical := auth.CanonicalText(kid, ts, nonce, request.Method,
-		request.URL.EscapedPath(), request.URL.RawQuery, hash, request.Header.Get("Content-Type"))
-	mac := hmac.New(sha256.New, secret)
-	_, _ = mac.Write([]byte(canonical))
-	request.Header.Set(auth.HeaderAuth,
-		fmt.Sprintf("%s.%d.%s.%s", kid, ts, nonce, hex.EncodeToString(mac.Sum(nil))))
-	request.Header.Set(auth.HeaderBodySHA256, hash)
 }
 
 func (s *stack) serve(request *http.Request) *httptest.ResponseRecorder {
@@ -197,21 +177,21 @@ func (s *stack) serve(request *http.Request) *httptest.ResponseRecorder {
 	return recorder
 }
 
-func (s *stack) get(t *testing.T, kid, path, query string) *httptest.ResponseRecorder {
+func (s *stack) get(t *testing.T, client auth.Client, path, query string) *httptest.ResponseRecorder {
 	t.Helper()
-	return s.serve(s.newRequest(t, kid, http.MethodGet, path, query, nil, ""))
+	return s.serve(s.newRequest(t, client, http.MethodGet, path, query, nil, ""))
 }
 
-func (s *stack) upload(t *testing.T, kid string, session, catalog []byte,
+func (s *stack) upload(t *testing.T, client auth.Client, session, catalog []byte,
 	blobs map[string][]byte) *httptest.ResponseRecorder {
 	t.Helper()
 	body, contentType := multipartBody(t, session, catalog, blobs)
-	return s.serve(s.newRequest(t, kid, http.MethodPost, "/api/ingest", "", body, contentType))
+	return s.serve(s.newRequest(t, client, http.MethodPost, "/api/ingest", "", body, contentType))
 }
 
 func (s *stack) uploadOK(t *testing.T, session, catalog []byte, blobs map[string][]byte) ingest.Result {
 	t.Helper()
-	recorder := s.upload(t, phoneKid, session, catalog, blobs)
+	recorder := s.upload(t, appClient, session, catalog, blobs)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("ingest status %d: %s", recorder.Code, recorder.Body.String())
 	}
@@ -377,15 +357,6 @@ func errorCode(t *testing.T, recorder *httptest.ResponseRecorder) string {
 		t.Fatalf("decode error %q: %v", recorder.Body.String(), err)
 	}
 	return envelope.Error.Code
-}
-
-func freshNonce(t *testing.T) string {
-	t.Helper()
-	buffer := make([]byte, 16)
-	if _, err := rand.Read(buffer); err != nil {
-		t.Fatalf("rand: %v", err)
-	}
-	return hex.EncodeToString(buffer)
 }
 
 func repoRoot(t *testing.T) string {

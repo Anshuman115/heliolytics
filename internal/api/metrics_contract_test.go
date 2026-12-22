@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/auth"
 	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
@@ -20,8 +21,7 @@ func seedSession(t *testing.T, st *store.Store, id string) {
 
 func TestDailyMetricsKeepsNullsAndZeros(t *testing.T) {
 	st := testStore(t)
-	keys := testKeys()
-	mux := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 
 	seed(t, st, `INSERT INTO daily_metrics
 		(day_key, steps, avg_hr, pai_score, workout_calories, trimp, spo2_n)
@@ -33,7 +33,7 @@ func TestDailyMetricsKeepsNullsAndZeros(t *testing.T) {
 		VALUES ('2026-10-02', 1234, 100)`)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/daily-metrics?from=2026-10-01&to=2026-10-03", nil)
-	signRequest(t, keys, "web", req, nil)
+	authorize(req, auth.ClientDashboard)
 	recorder := serve(mux, req)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
@@ -111,10 +111,9 @@ func TestSleepChoosesLongestMainAndSeparatesNaps(t *testing.T) {
 		('2026-10-01T07:00:00Z', '2026-10-01T08:08:00Z', '2026-10-01', true, 55, 68, 10, 10, 48, 0,
 		 '[]'::jsonb, false, '2026-10-01T09:00:00Z', 'sleep-session')`)
 
-	keys := testKeys()
-	mux := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	req := httptest.NewRequest(http.MethodGet, "/api/sleep?from=2026-10-01&to=2026-10-01", nil)
-	signRequest(t, keys, "phone", req, nil)
+	authorize(req, auth.ClientApp)
 	recorder := serve(mux, req)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
@@ -177,10 +176,9 @@ func TestActivitiesAreOrderedAndKeepNulls(t *testing.T) {
 		('2026-10-01T06:00:00Z', 'auto', '2026-10-01T06:45:00Z', 0, 'Walk', 0, 90, 110, 80, 4100,
 		 false, '2026-10-01T11:00:00Z', 'activity-session')`)
 
-	keys := testKeys()
-	mux := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	req := httptest.NewRequest(http.MethodGet, "/api/activities?from=2026-10-01&to=2026-10-01", nil)
-	signRequest(t, keys, "web", req, nil)
+	authorize(req, auth.ClientDashboard)
 	recorder := serve(mux, req)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
@@ -310,10 +308,9 @@ func TestSeriesHasStableLabelsAndEqualArrays(t *testing.T) {
 	seed(t, st, `INSERT INTO stress_samples (sampled_at, source, stress, session_id, observed_at)
 		VALUES ('2026-10-01T03:00:00Z', '0x13', 30, 'series-session', '2026-10-02T00:00:00Z')`)
 
-	keys := testKeys()
-	mux := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	req := httptest.NewRequest(http.MethodGet, "/api/metrics/series?from=2026-10-01&to=2026-10-01", nil)
-	signRequest(t, keys, "web", req, nil)
+	authorize(req, auth.ClientDashboard)
 	recorder := serve(mux, req)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
@@ -348,10 +345,9 @@ func TestSeriesHasStableLabelsAndEqualArrays(t *testing.T) {
 }
 
 func TestSleepRouteEmptyDatabaseReturnsEmptyList(t *testing.T) {
-	keys := testKeys()
-	mux := newMux(testStore(t), testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	mux := newMux(testStore(t), testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	req := httptest.NewRequest(http.MethodGet, "/api/sleep?from=2026-10-01&to=2026-10-01", nil)
-	signRequest(t, keys, "web", req, nil)
+	authorize(req, auth.ClientDashboard)
 	recorder := serve(mux, req)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d", recorder.Code)

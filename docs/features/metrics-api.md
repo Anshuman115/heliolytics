@@ -9,55 +9,57 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | Method and path | Auth | Range cap | Response |
 |---|---|---|---|
 | `GET /health` | public | none | Text `ok`. It never reads the database |
-| `GET /version` | public | none | `commit` and `builtAt`. Each is null when the build did not set it |
-| `GET /api/daily-metrics` | signed | 366 days | `days`: one row for each stored IST day |
-| `GET /api/sleep` | signed | 366 days | `days`: `dayKey`, `main`, `naps`; each session has `id` |
-| `GET /api/sleep/{id}` | signed | none | One session's served times, stage minutes and efficiency |
+| `GET /version` | public | none | `product` (`heliolytics`), `apiVersion`, `version`, `commit` and `builtAt`. The last three are null when the build did not set them |
+| `POST /api/auth/login` | public | none | `token` and `serverId`. See [authentication](auth-and-security.md#sign-in) |
+| `POST /api/auth/logout` | token | none | 204. Deletes the token that sent it |
+| `GET /api/daily-metrics` | token | 366 days | `days`: one row for each stored IST day |
+| `GET /api/sleep` | token | 366 days | `days`: `dayKey`, `main`, `naps`; each session has `id` |
+| `GET /api/sleep/{id}` | token | none | One session's served times, stage minutes and efficiency |
 | `PATCH /api/sleep/{id}` | `phone` only | none | 200 with the updated `sleep-id` session |
 | `DELETE /api/sleep/{id}` | `phone` only | none | 204 with an empty body |
 | `POST /api/sleep/{id}/restore` | `phone` only | none | 204 with an empty body |
-| `GET /api/sleep/deleted` | signed | none | `{count, items}` of soft deleted sessions |
-| `GET /api/sleep/{date}/score` | signed | none | One sleep day's score, band, factor ratings and thresholds |
-| `GET /api/nights/{date}/vitals` | signed | none | One sleep day's night heart rate, HRV and breathing series |
-| `GET /api/activities` | signed | 366 days | `activities`: strap workouts, auto activities, finished phone workouts and manual workouts |
+| `GET /api/sleep/deleted` | token | none | `{count, items}` of soft deleted sessions |
+| `GET /api/sleep/{date}/score` | token | none | One sleep day's score, band, factor ratings and thresholds |
+| `GET /api/nights/{date}/vitals` | token | none | One sleep day's night heart rate, HRV and breathing series |
+| `GET /api/activities` | token | 366 days | `activities`: strap workouts, auto activities, finished phone workouts and manual workouts |
 | `POST /api/activities` | `phone` only | none | 200 with the new manual workout row |
 | `PATCH /api/activities/{id}` | `phone` only | none | 204 with an empty body |
 | `DELETE /api/activities/{id}` | `phone` only | none | 204 with an empty body |
 | `POST /api/activities/{id}/restore` | `phone` only | none | 204 with an empty body |
 | `POST /api/activities/{id}/keep` | `phone` only | none | 204 with an empty body |
-| `GET /api/workout-suggestions` | signed | none | `suggestions`: unkept auto activities from the last seven IST days, newest first |
+| `GET /api/workout-suggestions` | token | none | `suggestions`: unkept auto activities from the last seven IST days, newest first |
 | `POST /api/workout-suggestions/{id}/dismiss` | `phone` only | none | 204 with an empty body |
-| `GET /api/activities/{id}` | signed | none | One activity's detail: summary row plus zones, splits, sets, rounds, load and comparison |
-| `GET /api/recovery-time` | signed | none | One IST day's recovery time from the newest associated workout |
-| `GET /api/week-summary` | signed | none | Seven days from a Monday `weekStart`, last week's totals and the busiest day |
-| `GET /api/metrics/hr` | signed | 31 days | `days`: compact heart rate blocks; single-day reads add `latest`, `minuteSummary`, `secondBySecond`, `spotReadings` |
-| `GET /api/metrics/temperature` | signed | 31 days | `days`: compact temperature blocks |
-| `GET /api/metrics/series` | signed | 31 days | `days`: compact blocks with a `metric` key (`hrv`, `stress`, `resp`, `spo2`, `sdnn`) |
-| `GET /api/metrics/coverage` | signed | no parameters | `hasData`, `lastIngestAt`, `dataThrough`, `types`, `cursors` |
-| `GET /api/profile` | signed | none | Profile, preferences, extras and sleep need |
-| `GET /api/hr-zones` | signed | none | `maxHrBpm`, `source`, `zoneStartsPct`, `profileRevision`, `modelVersion`, `resolvedAt` |
+| `GET /api/activities/{id}` | token | none | One activity's detail: summary row plus zones, splits, sets, rounds, load and comparison |
+| `GET /api/recovery-time` | token | none | One IST day's recovery time from the newest associated workout |
+| `GET /api/week-summary` | token | none | Seven days from a Monday `weekStart`, last week's totals and the busiest day |
+| `GET /api/metrics/hr` | token | 31 days | `days`: compact heart rate blocks; single-day reads add `latest`, `minuteSummary`, `secondBySecond`, `spotReadings` |
+| `GET /api/metrics/temperature` | token | 31 days | `days`: compact temperature blocks |
+| `GET /api/metrics/series` | token | 31 days | `days`: compact blocks with a `metric` key (`hrv`, `stress`, `resp`, `spo2`, `sdnn`) |
+| `GET /api/metrics/coverage` | token | no parameters | `hasData`, `lastIngestAt`, `dataThrough`, `types`, `cursors` |
+| `GET /api/profile` | token | none | Profile, preferences, extras and sleep need |
+| `GET /api/hr-zones` | token | none | `maxHrBpm`, `source`, `zoneStartsPct`, `profileRevision`, `modelVersion`, `resolvedAt` |
 | `PUT /api/hr-zones` | `phone` only | none | 200 with the `GET /api/hr-zones` body |
-| `GET /api/battery-history` | signed | 366 days | `points`, `drainPerDayPct`, `charges14`, `lastFullChargeAt` |
+| `GET /api/battery-history` | token | 366 days | `points`, `drainPerDayPct`, `charges14`, `lastFullChargeAt` |
 | `PUT /api/profile` | `phone` only | none | 204 with an empty body |
-| `GET /api/goals` | signed | none | Saved targets, `limits` and `suggested` |
+| `GET /api/goals` | token | none | Saved targets, `limits` and `suggested` |
 | `PUT /api/goals` | `phone` only | none | 204 with an empty body |
-| `GET /api/steps` | signed | none | One IST day of hourly steps, goal progress and thirty daily totals |
-| `GET /api/distance` | signed | none | One IST day of strap and phone route distance and thirty daily totals |
-| `GET /api/your-normal` | signed | none | Overnight signals against their usual band over the last 30 nights |
-| `GET /api/breathing` | signed | none | One IST night's breathing disturbances, personal band and seven-night series |
-| `GET /api/check-ins` | signed | none | One IST day's check-in answer |
+| `GET /api/steps` | token | none | One IST day of hourly steps, goal progress and thirty daily totals |
+| `GET /api/distance` | token | none | One IST day of strap and phone route distance and thirty daily totals |
+| `GET /api/your-normal` | token | none | Overnight signals against their usual band over the last 30 nights |
+| `GET /api/breathing` | token | none | One IST night's breathing disturbances, personal band and seven-night series |
+| `GET /api/check-ins` | token | none | One IST day's check-in answer |
 | `PUT /api/check-ins/{date}` | `phone` only | none | 204 with an empty body |
 | `PUT /api/workouts/{clientId}` | `phone` only | none | 200 with the stored `workout-session` |
-| `GET /api/notes` | signed | none | One IST day's note lines by slot |
-| `GET /api/workout-plans` | signed | none | `plans`: saved interval plans, newest first |
+| `GET /api/notes` | token | none | One IST day's note lines by slot |
+| `GET /api/workout-plans` | token | none | `plans`: saved interval plans, newest first |
 | `POST /api/workout-plans` | `phone` only | none | 200 with the stored plan and its server `id` |
-| `GET /api/sleep-plan` | signed | none | The sleep plan computed from goals, profile and stored wake times |
+| `GET /api/sleep-plan` | token | none | The sleep plan computed from goals, profile and stored wake times |
 | `PUT /api/sleep-plan` | `phone` only | none | 200 with the stored `sleep-plan` |
-| `GET /api/morning-summary` | signed | none | One night ending on `date` against its plan |
-| `GET /api/wear-segments` | signed | 31 days | One IST day, or `days` oldest first, of wear segments |
-| `GET /api/regularity` | signed | none | Sleep regularity index, seven nights, usual times and thirty-night strip |
-| `GET /api/metrics/{metricId}/trend` | signed | none | Weekly averages and readiness week counts over the last 12 months |
-| `GET /api/compare` | signed | none | Two metrics over a period, with per-day state, shared-day count and moved-together count |
+| `GET /api/morning-summary` | token | none | One night ending on `date` against its plan |
+| `GET /api/wear-segments` | token | 31 days | One IST day, or `days` oldest first, of wear segments |
+| `GET /api/regularity` | token | none | Sleep regularity index, seven nights, usual times and thirty-night strip |
+| `GET /api/metrics/{metricId}/trend` | token | none | Weekly averages and readiness week counts over the last 12 months |
+| `GET /api/compare` | token | none | Two metrics over a period, with per-day state, shared-day count and moved-together count |
 | `POST /api/ingest` | `phone` only | none | The per-type ingest result |
 
 An unknown path gets 404 `not_found`. A known path with another method, including `HEAD`, gets 405 `method_not_allowed`. The `Allow` header lists the accepted methods.
@@ -372,18 +374,7 @@ An empty body, empty object `{}`, read-only key, unknown key or wrong JSON type 
 
 ## Request path
 
-Each request passes these layers in order: the access log, the request timeout, panic recovery, the router, then the guard on signed routes. `/health` and `/version` skip the guard. The guard runs these steps in order:
-
-1. It checks the headers.
-2. It applies the client rate limit.
-3. It checks the MAC.
-4. It checks the permission.
-5. It applies the kid rate limit.
-6. On `PUT /api/profile`, `PUT /api/goals`, `PUT /api/check-ins/{date}`, `PUT /api/workouts/{clientId}`, `POST /api/activities`, `PATCH /api/activities/{id}`, `PUT /api/hr-zones`, `POST /api/workout-plans`, `PUT /api/sleep-plan`, `PATCH /api/sleep/{id}` and `POST /api/ingest` only, it takes a body slot, reads the bounded body and checks its hash.
-7. It runs the route preparation.
-8. It consumes the nonce.
-
-Then the handler runs.
+Each request passes these layers in order: the access log, the request timeout, panic recovery, the router, then the guard on routes that need a token. [Authentication](auth-and-security.md#guard-order) lists what the guard checks. Then the handler runs.
 
 ## Source files
 

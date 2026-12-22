@@ -53,7 +53,7 @@ func seedSource(t *testing.T, source *stack) {
 	t.Helper()
 	source.uploadOK(t, realSession(t), realCatalog(t), realBlobs(t))
 	profile := []byte(`{"name":null,"birthDate":"1991-02-03","sex":"male","heightCm":176.0,"weightKg":70.0}`)
-	recorder := source.serve(source.newRequest(t, phoneKid, "PUT", "/api/profile", "",
+	recorder := source.serve(source.newRequest(t, appClient, "PUT", "/api/profile", "",
 		profile, "application/json"))
 	if recorder.Code != 204 {
 		t.Fatalf("source profile status %d: %s", recorder.Code, recorder.Body.String())
@@ -91,15 +91,9 @@ func TestRebuildReplaysIntoFreshTarget(t *testing.T) {
 	}
 
 	for table, want := range sourceCounts {
-		if table == "auth_nonces" {
-			continue
-		}
 		if got := target.count(t, table); got != want {
 			t.Fatalf("%s = %d on the target, want %d", table, got, want)
 		}
-	}
-	if nonces := target.count(t, "auth_nonces"); nonces != 0 {
-		t.Fatalf("target auth_nonces = %d, want 0", nonces)
 	}
 
 	if got, want := target.dailyRows(t), sourceDaily; got != want {
@@ -151,8 +145,9 @@ func TestRebuildRefusesSameDatabaseAliases(t *testing.T) {
 	if !errors.Is(err, rebuild.ErrSameDatabase) {
 		t.Fatalf("err = %v, want rebuild.ErrSameDatabase", err)
 	}
+	db := stackOn(t, ipv4, dsn)
 	for _, table := range appTables {
-		if count := stackOn(t, ipv4, dsn).count(t, table); count != 0 {
+		if count := db.count(t, table); count != 0 {
 			t.Fatalf("%s = %d rows after a refused rebuild", table, count)
 		}
 	}
