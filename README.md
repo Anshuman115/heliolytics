@@ -36,7 +36,7 @@ You need a Linux machine with Docker. Setup asks for a password and how your pho
 |---|---|
 | heliolytics-app | Pair with the strap, fetch bytes, upload, show server results |
 | heliolytics | Parse bytes, store samples, calculate daily summaries, serve JSON |
-| heliolytics-web | Read the API on the Next.js server, then draw charts |
+| heliolytics-web | Read the API from the browser, then draw charts |
 
 The server owns the parsing and the sync watermarks. The phone does not decode stored health history.
 
