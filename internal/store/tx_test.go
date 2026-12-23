@@ -43,6 +43,47 @@ func TestWithTxCommitsOnSuccess(t *testing.T) {
 	}
 }
 
+func TestWithTxRunsAgainAfterADeadlock(t *testing.T) {
+	const deadlock = `DO $$ BEGIN RAISE EXCEPTION 'deadlock detected' USING ERRCODE = '40P01'; END $$`
+	const otherError = `DO $$ BEGIN RAISE EXCEPTION 'boom' USING ERRCODE = 'P0001'; END $$`
+	cases := []struct {
+		name     string
+		sql      string
+		failures int
+		runs     int
+		rows     int64
+	}{
+		{"one deadlock", deadlock, 1, 2, 1},
+		{"deadlock every time", deadlock, maxWriteAttempt, maxWriteAttempt, 0},
+		{"another error", otherError, 1, 1, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := newTestStore(t)
+			ctx := context.Background()
+			runs := 0
+			err := st.WithTx(ctx, func(tx *Tx) error {
+				runs++
+				if _, err := tx.tx.Exec(ctx,
+					`INSERT INTO coverage (type_code, data_through) VALUES ('0x13', now())`); err != nil {
+					return err
+				}
+				if runs <= tc.failures {
+					_, err := tx.tx.Exec(ctx, tc.sql)
+					return err
+				}
+				return nil
+			})
+			if runs != tc.runs || (err == nil) != (tc.rows == 1) {
+				t.Fatalf("runs = %d err = %v, want %d runs", runs, err, tc.runs)
+			}
+			if n := countRows(t, st, "coverage"); n != tc.rows {
+				t.Fatalf("coverage rows = %d, want %d", n, tc.rows)
+			}
+		})
+	}
+}
+
 func TestWithTxPreservesPanic(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()

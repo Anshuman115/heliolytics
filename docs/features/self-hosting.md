@@ -40,6 +40,27 @@ Run these inside the `heliolytics` folder:
 | `./heliolytics start`, `stop`, `logs` | Starts, stops, or shows the logs |
 | `./heliolytics uninstall` | Removes the server. It erases the data only when you type `delete` |
 
+## Your own dashboard
+
+The server already accepts the dashboard at `https://dashboard-heliolytics.anshuman115.in`. If you host your own copy, add its address in `compose.override.yaml` inside the `heliolytics` folder. An update keeps that file, while setup rewrites `.env`.
+
+```yaml
+services:
+  api:
+    environment:
+      DASHBOARD_ORIGINS: https://dashboard.example.com
+```
+
+Then apply it:
+
+```sh
+./heliolytics start
+```
+
+Use the address exactly as `https://host` or `https://host:port`, with no path or trailing slash. Separate more than one with commas. A wrong value stops the server from starting, and `./heliolytics logs api` names the variable.
+
+If setup joined your proxy's Docker network, it wrote `compose.override.yaml` itself. Add the `environment` lines under its `api` service, and add them again if you run setup again.
+
 ## Files
 
 | File | Holds |
