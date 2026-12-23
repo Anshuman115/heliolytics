@@ -1,65 +1,185 @@
-# Heliolytics API
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/images/wordmark-white.svg">
+    <img src=".github/images/wordmark-black.svg" alt="Heliolytics" width="320">
+  </picture>
+</p>
 
-Heliolytics is the Go backend of a personal wearable dashboard. It accepts raw band uploads, parses them, stores the results in PostgreSQL with TimescaleDB, and serves the phone and web clients.
+<p align="center">Self-hosted health analytics for the Amazfit Helio Strap. This repository is the server.</p>
 
-## What the service does
+<p align="center">
+  <a href="https://github.com/Anshuman115/heliolytics/releases/latest"><img src="https://img.shields.io/github/v/release/Anshuman115/heliolytics?label=server" alt="Latest server release"></a>
+  <a href="https://github.com/Anshuman115/heliolytics/actions/workflows/ci.yml"><img src="https://github.com/Anshuman115/heliolytics/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Anshuman115/heliolytics" alt="Apache 2.0 license"></a>
+</p>
 
-- It accepts twelve band data types:
-  - activity minutes
-  - workout summaries and workout details
-  - PAI
-  - stress
-  - spot SpO2 and sleep SpO2
-  - skin temperature
-  - respiration
-  - continuous heart rate
-  - main sleep with naps
-  - HRV
-- It keeps every accepted raw upload. `cmd/rebuild` can replay the stored bytes into a disposable test database to check a parser change.
-- It writes the daily summaries from the canonical stored rows inside the ingest transaction. A day exists only while a stored observation supports it. Unknown metrics stay null, never zero. A losing observation never creates a day.
-- It stores the readiness of each IST day with its components and status. A day without enough inputs reports that status and no score.
-- It reports coverage for eleven measured type codes. It keeps `0x26` raw only, and `0x26` never counts as SpO2 data.
-- It serves one person behind one password. The app can read and write, and the dashboard can only read. There are no user accounts and no third-party AI service.
-- It has no historical import. A fresh database gets health and profile data only from the app.
+<p align="center">
+  <a href="https://heliolytics.anshuman115.in">Website</a> ·
+  <a href="https://heliolytics.anshuman115.in/self-hosting/">Setup guide</a> ·
+  <a href="https://dashboard-heliolytics.anshuman115.in/demo/">Live demo</a> ·
+  <a href="https://github.com/Anshuman115/heliolytics-app/releases/latest/download/heliolytics.apk">Android app</a>
+</p>
+
+![The Heliolytics dashboard with sample data](.github/images/dashboard.png)
+
+The phone app reads your strap and uploads the raw data to a server you run. The server parses it, stores it in PostgreSQL and works out your daily recovery, sleep and training numbers. You see them in the app and in the browser dashboard.
+
+## Where everything is
+
+| What | Address |
+|---|---|
+| Website | https://heliolytics.anshuman115.in |
+| Setup guide | https://heliolytics.anshuman115.in/self-hosting/ |
+| Dashboard | https://dashboard-heliolytics.anshuman115.in |
+| Dashboard demo, sample data | https://dashboard-heliolytics.anshuman115.in/demo/ |
+| Android app | [Download heliolytics.apk](https://github.com/Anshuman115/heliolytics-app/releases/latest/download/heliolytics.apk) |
+| Server installer | [setup.sh](https://github.com/Anshuman115/heliolytics/releases/latest/download/setup.sh) |
+| Your server | The https address that setup prints |
+
+There is no shared Heliolytics server. The app and the dashboard both connect to yours.
 
 ## Install your own server
 
-```sh
-curl -fsSL https://github.com/Anshuman115/heliolytics/releases/latest/download/setup.sh | bash
-```
+You need a Linux machine with Docker and 2 GB of memory.
 
-You need a Linux machine with Docker. Setup asks for a password and how your phone reaches the server, then prints the address to type in the app. [Self-hosting](docs/features/self-hosting.md) explains the choices, updates and backups.
+1. Run setup. It asks for a password and how your phone reaches the server, then prints your server address.
 
-## Three repositories
+   ```sh
+   curl -fsSL https://github.com/Anshuman115/heliolytics/releases/latest/download/setup.sh | bash
+   ```
 
-| Repository | Responsibility |
+2. Install the [Android app](https://github.com/Anshuman115/heliolytics-app/releases/latest/download/heliolytics.apk). Enter the server address and your password, then pair the strap.
+3. After the first sync, open the [dashboard](https://dashboard-heliolytics.anshuman115.in) and connect it with the same address and password.
+
+To update later, run `./heliolytics update` in the `heliolytics` folder. [Self-hosting](docs/features/self-hosting.md) explains the https choices, updates, backups and moving to another machine.
+
+## API endpoints
+
+All paths are on your own server, for example `https://heliolytics.example.com/api/sleep`. [Metrics API](docs/features/metrics-api.md) documents every parameter and response.
+
+- **Public:** no sign-in.
+- **Any token:** send `Authorization: Bearer <token>`. Signing in returns the token.
+- **App only:** needs the token of a signed-in phone. A dashboard token can only read.
+
+### Server and sign-in
+
+| Endpoint | Access | Does |
+|---|---|---|
+| `GET /health` | Public | Answers `ok` when the server runs |
+| `GET /version` | Public | Server version and build |
+| `POST /api/auth/login` | Public | Signs in with the password |
+| `POST /api/auth/logout` | Any token | Signs this device out |
+| `POST /api/ingest` | App only | Uploads raw strap data |
+
+### Daily numbers
+
+| Endpoint | Access | Does |
+|---|---|---|
+| `GET /api/daily-metrics` | Any token | Daily summaries with readiness |
+| `GET /api/week-summary` | Any token | Seven days and the week before |
+| `GET /api/recovery-time` | Any token | Recovery time after the newest workout |
+| `GET /api/steps` | Any token | Hourly steps and thirty daily totals |
+| `GET /api/distance` | Any token | Distance for a day and thirty daily totals |
+| `GET /api/floors` | Any token | Hourly floors climbed and thirty daily totals |
+| `GET /api/on-your-feet` | Any token | Time walking, standing, running and sitting |
+| `GET /api/your-normal` | Any token | Overnight signals against your usual range |
+| `GET /api/check-ins` | Any token | A day's check-in answer |
+| `PUT /api/check-ins/{date}` | App only | Saves a check-in |
+| `GET /api/notes` | Any token | A day's note lines |
+
+### Sleep
+
+| Endpoint | Access | Does |
+|---|---|---|
+| `GET /api/sleep` | Any token | Nights and naps |
+| `GET /api/sleep/{id}` | Any token | One sleep session |
+| `PATCH /api/sleep/{id}` | App only | Corrects its times |
+| `DELETE /api/sleep/{id}` | App only | Deletes it |
+| `POST /api/sleep/{id}/restore` | App only | Restores it |
+| `GET /api/sleep/deleted` | Any token | Deleted sessions |
+| `GET /api/sleep/{date}/score` | Any token | Sleep score and its factors |
+| `GET /api/nights/{date}/vitals` | Any token | Heart rate, HRV and breathing for a night |
+| `GET /api/breathing` | Any token | Breathing disturbances |
+| `GET /api/regularity` | Any token | Sleep regularity |
+| `GET /api/sleep-plan` | Any token | The sleep plan |
+| `PUT /api/sleep-plan` | App only | Saves the sleep plan |
+| `GET /api/morning-summary` | Any token | A night against its plan |
+
+### Workouts
+
+| Endpoint | Access | Does |
+|---|---|---|
+| `GET /api/activities` | Any token | All workouts |
+| `POST /api/activities` | App only | Adds a manual workout |
+| `GET /api/activities/{id}` | Any token | One workout with zones and splits |
+| `PATCH /api/activities/{id}` | App only | Edits it |
+| `DELETE /api/activities/{id}` | App only | Deletes it |
+| `POST /api/activities/{id}/restore` | App only | Restores it |
+| `POST /api/activities/{id}/keep` | App only | Keeps an automatically detected workout |
+| `GET /api/workout-suggestions` | Any token | Detected workouts to review |
+| `POST /api/workout-suggestions/{id}/dismiss` | App only | Dismisses a suggestion |
+| `PUT /api/workouts/{clientId}` | App only | Saves a workout recorded on the phone |
+| `GET /api/workout-plans` | Any token | Saved interval plans |
+| `POST /api/workout-plans` | App only | Saves an interval plan |
+
+### Measurements
+
+| Endpoint | Access | Does |
+|---|---|---|
+| `GET /api/metrics/hr` | Any token | Heart rate through the day |
+| `GET /api/metrics/temperature` | Any token | Skin temperature |
+| `GET /api/metrics/series` | Any token | HRV, stress, breathing or SpO2 |
+| `GET /api/metrics/{metricId}/trend` | Any token | Weekly averages over 12 months |
+| `GET /api/metrics/coverage` | Any token | Which data the server holds, and up to when |
+| `GET /api/compare` | Any token | Two metrics side by side |
+| `GET /api/wear-segments` | Any token | When the strap was worn |
+| `GET /api/battery-history` | Any token | Strap battery and charges |
+
+### Profile and goals
+
+| Endpoint | Access | Does |
+|---|---|---|
+| `GET /api/profile` | Any token | Profile and preferences |
+| `PUT /api/profile` | App only | Saves the profile |
+| `GET /api/hr-zones` | Any token | Heart rate zones |
+| `PUT /api/hr-zones` | App only | Saves the zones |
+| `GET /api/goals` | Any token | Goals with limits and suggestions |
+| `PUT /api/goals` | App only | Saves the goals |
+
+## The three repositories
+
+| Repository | What it does |
 |---|---|
-| heliolytics-app | Pair with the strap, fetch bytes, upload, show server results |
-| heliolytics | Parse bytes, store samples, calculate daily summaries, serve JSON |
-| heliolytics-web | Read the API from the browser, then draw charts |
+| [heliolytics](https://github.com/Anshuman115/heliolytics) | The server: parses strap data, stores it and serves the API |
+| [heliolytics-app](https://github.com/Anshuman115/heliolytics-app) | The Android app: pairs with the strap, syncs and shows results |
+| [heliolytics-web](https://github.com/Anshuman115/heliolytics-web) | The website and the browser dashboard |
 
-The server owns the parsing and the sync watermarks. The phone does not decode stored health history.
+## How it treats your data
 
-## Read the code
+- One person, one password. There are no user accounts and no third-party AI service.
+- It keeps every accepted raw upload, so a better parser can be checked against the original bytes.
+- A missing measurement stays empty and is never shown as zero.
+- A day without enough data gets a status and no readiness score.
+- There is no import of old history. A new server gets its data only from the app.
 
-| Document | Read for |
+It reads activity minutes, workouts, PAI, stress, SpO2, skin temperature, breathing rate, heart rate, sleep with naps, and HRV.
+
+## Documentation
+
+| Document | Read it for |
 |---|---|
-| [Learn Go through this backend](docs/features/go-basics.md) | Language basics with examples from this code |
-| [Follow a Go request](docs/features/go-request-walkthrough.md) | Handler, query and JSON response path |
+| [Self-hosting](docs/features/self-hosting.md) | Install, https, updates, backups and releases |
 | [Metrics API](docs/features/metrics-api.md) | Routes, parameters and responses |
-| [Storage and schema](docs/features/storage-and-schema.md) | Tables, keys, grants and rebuild guard |
-| [Ingest and parsing](docs/features/ingest-and-parsing.md) | Upload handling and per-type parsers |
-| [Authentication](docs/features/auth-and-security.md) | Sign-in, tokens, rate limits and configuration |
+| [Authentication](docs/features/auth-and-security.md) | Sign-in, tokens, rate limits and settings |
 | [Readiness score](docs/features/readiness-score.md) | Inputs, weights and thresholds |
-| [Self-hosting](docs/features/self-hosting.md) | Install, reach, update, backup and releases |
+| [Ingest and parsing](docs/features/ingest-and-parsing.md) | Upload handling and the parsers |
+| [Storage and schema](docs/features/storage-and-schema.md) | Tables, keys and grants |
+| [Follow a Go request](docs/features/go-request-walkthrough.md) | The path from handler to query to JSON |
+| [Learn Go through this backend](docs/features/go-basics.md) | Language basics with examples from this code |
 
-## Stack
+## Develop
 
-The module path is `github.com/Anshuman115/heliolytics`. `go.mod` sets Go 1.26.12 and requires pgx/v5 and golang.org/x/crypto. HTTP uses the standard library. PostgreSQL 16 with TimescaleDB 2.30 stores the data. sqlc generates most of the query layer. `selfhost/` holds the installer, the Compose file and the `heliolytics` command.
-
-## Run and verify
-
-These commands need Go 1.26.12. The server also needs a database and the configuration in [Authentication](docs/features/auth-and-security.md).
+Go 1.26.12, PostgreSQL 16 with TimescaleDB 2.30, pgx and sqlc. HTTP uses the standard library. The server needs a database and the settings in [Authentication](docs/features/auth-and-security.md).
 
 ```sh
 go run ./cmd/server
@@ -67,8 +187,10 @@ go test -count=1 ./...
 go vet ./...
 ```
 
-`-count=1` turns off the test cache. The database tests need `TEST_DATABASE_URL`, `HELIOLYTICS_TEST_DB_CONTAINER_ID` and `HELIOLYTICS_TEST_DB_IMAGE`. Each test creates its own database and applies the schema. A test fails, and never skips, when a database setting or fixture is missing.
+The database tests need `TEST_DATABASE_URL`, `HELIOLYTICS_TEST_DB_CONTAINER_ID` and `HELIOLYTICS_TEST_DB_IMAGE`. Each test creates its own database. A test fails, and never skips, when a setting is missing.
 
-`.github/ci/backend.sh` runs the full CI gate. It needs Docker, and it adds the race detector, `govulncheck` and a short fuzz run. `selfhost/test.sh` proves the installer: install, update, backup, restore and going back from a broken release.
+`.github/ci/backend.sh` runs the full CI gate and needs Docker. `selfhost/test.sh` tests install, update, backup, restore and going back from a broken release.
 
-[Apache License 2.0](LICENSE).
+## License
+
+[Apache License 2.0](LICENSE). Heliolytics is an independent open-source project, not affiliated with or endorsed by Amazfit or Zepp. Product names belong to their owners.

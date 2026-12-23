@@ -45,6 +45,8 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `PUT /api/goals` | `phone` only | none | 204 with an empty body |
 | `GET /api/steps` | token | none | One IST day of hourly steps, goal progress and thirty daily totals |
 | `GET /api/distance` | token | none | One IST day of strap and phone route distance and thirty daily totals |
+| `GET /api/floors` | token | none | One IST day of hourly floors, goal progress and thirty daily totals |
+| `GET /api/on-your-feet` | token | none | One IST day of walking, standing, running and sitting minutes |
 | `GET /api/your-normal` | token | none | Overnight signals against their usual band over the last 30 nights |
 | `GET /api/breathing` | token | none | One IST night's breathing disturbances, personal band and seven-night series |
 | `GET /api/check-ins` | token | none | One IST day's check-in answer |
@@ -255,6 +257,19 @@ A `PUT /api/profile` that changes `birthDate`, `sex`, `heightCm`, `weightKg` or 
 - `asOfAt` is the latest eligible minute of the day, or null with no samples.
 
 A zero-step minute is a recorded observation: it sets `asOfAt` and makes the day appear in `totals30`, but it adds nothing to goal progress. Late data moves `asOfAt` only when it is newer.
+
+## Floors
+
+`GET /api/floors?date=YYYY-MM-DD` serves one IST day, today when `date` is absent. Every key is present: `dayKey`, `total`, `goal`, `goalMetAt`, `asOfAt`, `hourly` (`hour`, `floors`) and `totals30` (`dayKey`, `floors`, `classification`). `total`, `goalMetAt` and `asOfAt` can be null.
+
+## On your feet
+
+`GET /api/on-your-feet?date=YYYY-MM-DD` serves one IST day, today when `date` is absent.
+
+- `totals` holds `walkMin`, `standMin`, `runMin`, `sitMin`, `onFeetMin`, `longestSitMin`, `longestSitStartedAt` and `longSit`. It can be null.
+- `coverage` holds `recordedMin` and `offWristMin`.
+- `offWrist` lists the spans with `startedAt` and `endedAt`.
+- `hourly` holds `hour`, `runMin`, `walkMin`, `standMin` and `sitMin`.
 
 ## Distance
 
