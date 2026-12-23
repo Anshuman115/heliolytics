@@ -228,9 +228,13 @@ func (s *Store) ListActivities(ctx context.Context, from, to string) ([]Activity
 		if day.Before(fromDay) || day.After(toDay) {
 			continue
 		}
+		duration, err := activity.DurationSec()
+		if err != nil {
+			return nil, err
+		}
 		metric := ActivityMetric{
 			DayKey:      day.Format(health.DateLayout),
-			DurationSec: int(activity.Row.EndedAt.Sub(activity.Row.StartedAt).Seconds()),
+			DurationSec: duration,
 			Row:         activity.Row,
 			ID:          activity.ID,
 			SportID:     activity.SportID,

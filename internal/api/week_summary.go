@@ -62,10 +62,13 @@ func parseWeekStart(r *http.Request) (time.Time, *middleware.Error) {
 	if failure != nil {
 		return time.Time{}, failure
 	}
-	if day.Weekday() != time.Monday {
+	// The week starts the profile offers.
+	switch day.Weekday() {
+	case time.Monday, time.Sunday, time.Saturday:
+		return day, nil
+	default:
 		return time.Time{}, invalidDate()
 	}
-	return day, nil
 }
 
 func (h *metricsHandler) buildWeekSummary(ctx context.Context, weekStart time.Time) (weekSummaryResponse, error) {

@@ -251,7 +251,7 @@ func TestActivityDetailPhoneRunSplitsAndCaloriesEstimated(t *testing.T) {
 
 	body, raw := decodeActivityDetail(t, s, id)
 	if body.Kind != "workout" || body.SportType != 0 || body.SportName != "" ||
-		body.DayKey != "2026-12-06" || body.DurationSec != 1200 ||
+		body.DayKey != "2026-12-06" || body.DurationSec != 1140 ||
 		body.DistanceM == nil || *body.DistanceM != 2500 || body.Steps == nil || *body.Steps != 300 ||
 		!body.HasDetail || body.Source != "recorded" || !body.CaloriesEstimated {
 		t.Fatalf("phone detail = %+v", body)

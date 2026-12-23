@@ -195,7 +195,11 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 		return
 	}
 	dayKey := health.DayOf(startedAt).Format(health.DateLayout)
-	duration := int(endedAt.Sub(startedAt).Seconds())
+	duration, err := served.DurationSec()
+	if err != nil {
+		writeStoreFailure(w, "activity_detail", err, "")
+		return
+	}
 	var compare *activitydetail.Compare
 	previous, err := h.st.LatestSportWorkoutBefore(ctx, workout.SportID, startedAt)
 	if err != nil {
@@ -215,7 +219,7 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 			},
 			activitydetail.WorkoutCompare{
 				ID: previous.ID, DayKey: health.DayOf(previous.StartedAt).Format(health.DateLayout),
-				DurationSec: int(previous.EndedAt.Sub(previous.StartedAt).Seconds()),
+				DurationSec: previous.DurationSec,
 				DistanceM:   previous.DistanceM, AvgHR: previous.AvgHR, Sets: previousLifts,
 			})
 	}
@@ -228,6 +232,7 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 		AvgHr: served.Row.AvgHR, MaxHr: served.Row.MaxHR, MinHr: served.Row.MinHR,
 		DistanceM: workout.DistanceM, Steps: workout.Steps, HasDetail: served.Row.HasDetail,
 		Source: "recorded", CaloriesEstimated: true,
+		Calories:      phoneWorkoutKcal(profile, zoneSamples, parts.pauses, startedAt, endedAt),
 		Zones:         activitydetail.Zones(zoneSamples, maxHrBpm, zoneStarts(profile)),
 		Splits:        splits,
 		Sets:          parts.sets,
@@ -299,7 +304,7 @@ func (h *metricsHandler) serveStrapDetail(w http.ResponseWriter, r *http.Request
 			},
 			activitydetail.WorkoutCompare{
 				ID: previous.ID, DayKey: health.DayOf(previous.StartedAt).Format(health.DateLayout),
-				DurationSec: int(previous.EndedAt.Sub(previous.StartedAt).Seconds()),
+				DurationSec: previous.DurationSec,
 				DistanceM:   previous.DistanceM, AvgHR: previous.AvgHR,
 			})
 	}
@@ -379,7 +384,7 @@ func (h *metricsHandler) serveManualDetail(w http.ResponseWriter, r *http.Reques
 				activitydetail.WorkoutCompare{ID: served.ID, DayKey: dayKey, DurationSec: duration},
 				activitydetail.WorkoutCompare{
 					ID: previous.ID, DayKey: health.DayOf(previous.StartedAt).Format(health.DateLayout),
-					DurationSec: int(previous.EndedAt.Sub(previous.StartedAt).Seconds()),
+					DurationSec: previous.DurationSec,
 					DistanceM:   previous.DistanceM, AvgHR: previous.AvgHR, Sets: previousLifts,
 				})
 		}
@@ -394,6 +399,16 @@ func (h *metricsHandler) serveManualDetail(w http.ResponseWriter, r *http.Reques
 		CompareToLast: compare, WeekSessions: weekSessions,
 	}
 	writeJSON(w, http.StatusOK, response)
+}
+
+// phoneWorkoutKcal is null without weight, birth date, sex or HR samples.
+func phoneWorkoutKcal(profile store.Profile, samples []activitydetail.Sample,
+	pauses []health.Pause, startedAt, endedAt time.Time) *int {
+	if profile.WeightKg == nil || profile.BirthDate == nil || profile.Sex == nil {
+		return nil
+	}
+	return activitydetail.Kcal(samples, pauses, endedAt, *profile.WeightKg,
+		health.CompletedAge(startedAt, *profile.BirthDate), *profile.Sex)
 }
 
 func activityTrainingEffect(value *float64) *float64 {

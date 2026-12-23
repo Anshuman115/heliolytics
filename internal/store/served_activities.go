@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sort"
 	"strconv"
@@ -35,6 +36,18 @@ type ServedActivity struct {
 	Events        []byte
 	Pauses        []byte
 	Edit          *ActivityEdit
+}
+
+// DurationSec is the served span minus the pauses inside it.
+func (a ServedActivity) DurationSec() (int, error) {
+	var pauses []health.Pause
+	if len(a.Pauses) > 0 {
+		if err := json.Unmarshal(a.Pauses, &pauses); err != nil {
+			return 0, err
+		}
+	}
+	start, end := a.Row.StartedAt, a.Row.EndedAt
+	return int(health.ActiveDuration(health.PauseIntervals(pauses, end), start, end) / time.Second), nil
 }
 
 // ActivityID is a parsed activity wire id.

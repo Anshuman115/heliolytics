@@ -113,6 +113,37 @@ func Zones(samples []Sample, maxHrBpm int, startsPct [5]int) []Zone {
 	return out
 }
 
+// Kcal estimates energy with the Keytel heart-rate formula (J Sports Sci 2005),
+// as the app does while recording. A sample counts until the next one, at most
+// maxDwellSec, minus pauses. samples must be oldest first.
+func Kcal(samples []Sample, pauses []health.Pause, endedAt time.Time,
+	weightKg float64, age int, sex string) *int {
+	if len(samples) == 0 || age < 10 || age > 100 {
+		return nil
+	}
+	var base, perBpm float64
+	switch sex {
+	case "male":
+		base, perBpm = -55.0969+0.1988*weightKg+0.2017*float64(age), 0.6309
+	case "female":
+		base, perBpm = -20.4022-0.1263*weightKg+0.074*float64(age), 0.4472
+	default:
+		return nil
+	}
+	pauseIntervals := health.PauseIntervals(pauses, endedAt)
+	kj := 0.0
+	for i, sample := range samples {
+		until := endedAt
+		if i+1 < len(samples) {
+			until = samples[i+1].At
+		}
+		until = health.Earlier(until, sample.At.Add(maxDwellSec*time.Second))
+		rate := max(0, base+perBpm*float64(sample.BPM))
+		kj += rate * health.ActiveDuration(pauseIntervals, sample.At, until).Minutes()
+	}
+	return new(health.RoundHalfUp(kj / 4.184))
+}
+
 // Splits returns nil when no sample carries a distance. Each split's zone is
 // the zone of the mean HR of distance-bearing samples in that split.
 func Splits(samples []TrackSample, pauses []health.Pause, startedAt, endedAt time.Time,

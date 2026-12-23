@@ -12,12 +12,12 @@ import (
 )
 
 type CompareWorkout struct {
-	ID        string
-	StartedAt time.Time
-	EndedAt   time.Time
-	DistanceM *int
-	AvgHR     *int
-	Events    []byte
+	ID          string
+	StartedAt   time.Time
+	DurationSec int
+	DistanceM   *int
+	AvgHR       *int
+	Events      []byte
 }
 
 type WorkoutLoadInput struct {
@@ -70,11 +70,15 @@ func (s *Store) LatestWorkoutBefore(ctx context.Context, sportType int, before t
 	if best == nil {
 		return nil, nil
 	}
+	duration, err := best.DurationSec()
+	if err != nil {
+		return nil, err
+	}
 	return &CompareWorkout{
-		ID:        best.ID,
-		StartedAt: best.Row.StartedAt,
-		EndedAt:   best.Row.EndedAt,
-		AvgHR:     best.Row.AvgHR,
+		ID:          best.ID,
+		StartedAt:   best.Row.StartedAt,
+		DurationSec: duration,
+		AvgHR:       best.Row.AvgHR,
 	}, nil
 }
 
@@ -98,12 +102,16 @@ func (s *Store) LatestSportWorkoutBefore(ctx context.Context, sportID string, be
 	if best == nil {
 		return nil, nil
 	}
+	duration, err := best.DurationSec()
+	if err != nil {
+		return nil, err
+	}
 	return &CompareWorkout{
-		ID:        best.ID,
-		StartedAt: best.Row.StartedAt,
-		EndedAt:   best.Row.EndedAt,
-		DistanceM: best.DistanceM,
-		Events:    best.Events,
+		ID:          best.ID,
+		StartedAt:   best.Row.StartedAt,
+		DurationSec: duration,
+		DistanceM:   best.DistanceM,
+		Events:      best.Events,
 	}, nil
 }
 
