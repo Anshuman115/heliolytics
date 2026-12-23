@@ -47,7 +47,7 @@ To update later, run `./heliolytics update`. If the new version does not start, 
 
 ## Your data
 
-Your data stays on your server. There are no accounts, and no AI service reads it. The dashboard runs in your browser and talks straight to your server.
+Your data is stored on your server. There is no Heliolytics account to create, and no AI service reads your data. The dashboard runs in your browser and talks straight to your server.
 
 If you use Cloudflare Tunnel to reach the server, traffic passes through Cloudflare. Tailscale or your own domain avoids that.
 
