@@ -2,10 +2,17 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/store/db"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+const (
+	deadlockCode    = "40P01"
+	maxWriteAttempt = 3
 )
 
 // Tx carries every operation that must run inside one database transaction.
@@ -15,14 +22,22 @@ type Tx struct {
 }
 
 // WithTx runs fn in a read-write transaction holding the canonical lock, so
-// every canonical writer is serialized.
+// every canonical writer is serialized. The lock does not cover TimescaleDB's
+// compression jobs, so a write can still deadlock with one. PostgreSQL then
+// rolls it back and fn runs again: fn must not keep state between runs.
 func (s *Store) WithTx(ctx context.Context, fn func(*Tx) error) error {
-	return s.inTx(ctx, pgx.TxOptions{}, func(t *Tx) error {
-		if err := t.q.LockCanonical(ctx); err != nil {
+	for attempt := 1; ; attempt++ {
+		err := s.inTx(ctx, pgx.TxOptions{}, func(t *Tx) error {
+			if err := t.q.LockCanonical(ctx); err != nil {
+				return err
+			}
+			return fn(t)
+		})
+		var pgErr *pgconn.PgError
+		if attempt == maxWriteAttempt || !errors.As(err, &pgErr) || pgErr.Code != deadlockCode {
 			return err
 		}
-		return fn(t)
-	})
+	}
 }
 
 func (s *Store) WithReadOnlyTx(ctx context.Context, fn func(*Tx) error) error {
