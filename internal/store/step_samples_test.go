@@ -20,6 +20,51 @@ func writeStepsTx(t *testing.T, st *Store, rows []health.StepSample, sessionID s
 	return out, err
 }
 
+func TestListActivitiesCountsStepsFromMinutesWhenTheStrapSentNoTotal(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	start := time.Date(2026, 10, 1, 3, 0, 0, 0, time.UTC)
+	observedAt := start.Add(12 * time.Hour)
+	seedSession(t, st, "workout-steps", start.Add(-time.Hour), observedAt)
+
+	counted := workoutCandidate(start, start.Add(time.Hour))
+	counted.Steps = nil
+	sent := workoutCandidate(start.Add(2*time.Hour), start.Add(3*time.Hour))
+	sent.Steps = new(900)
+	unknown := workoutCandidate(start.Add(4*time.Hour), start.Add(5*time.Hour))
+	unknown.Steps = nil
+	mustTx(t, st, func(tx *Tx) error {
+		_, err := tx.writeWorkouts(ctx, []health.ActivityRow{counted, sent, unknown}, "workout-steps", observedAt, false)
+		return err
+	})
+	if _, err := writeStepsTx(t, st, []health.StepSample{
+		{At: start.Add(-time.Minute), Steps: 50},
+		{At: start, Steps: 70},
+		{At: start.Add(59 * time.Minute), Steps: 30},
+		{At: start.Add(time.Hour), Steps: 50},
+		{At: start.Add(2 * time.Hour), Steps: 10},
+	}, "workout-steps", observedAt); err != nil {
+		t.Fatalf("write steps: %v", err)
+	}
+
+	got, err := st.ListActivities(ctx, "2026-10-01", "2026-10-01")
+	if err != nil {
+		t.Fatalf("list activities: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("activities = %+v", got)
+	}
+	if got[0].Row.Steps == nil || *got[0].Row.Steps != 100 {
+		t.Fatalf("counted steps = %v, want 100 from the minutes inside", got[0].Row.Steps)
+	}
+	if got[1].Row.Steps == nil || *got[1].Row.Steps != 900 {
+		t.Fatalf("sent steps = %v, want the strap's own 900", got[1].Row.Steps)
+	}
+	if got[2].Row.Steps != nil {
+		t.Fatalf("steps without a minute = %d, want null", *got[2].Row.Steps)
+	}
+}
+
 func TestStepSamplesPreserveObservedZero(t *testing.T) {
 	st := newTestStore(t)
 	at := time.Date(2026, 10, 1, 4, 0, 0, 0, time.UTC)

@@ -218,6 +218,10 @@ func (s *Store) ListActivities(ctx context.Context, from, to string) ([]Activity
 	if err != nil {
 		return nil, err
 	}
+	steps, err := s.WorkoutSteps(ctx, served...)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]ActivityMetric, 0, len(served))
 	for _, activity := range served {
 		day := health.DayOf(activity.Row.StartedAt)
@@ -234,6 +238,9 @@ func (s *Store) ListActivities(ctx context.Context, from, to string) ([]Activity
 		}
 		if activity.DistanceM != nil {
 			metric.DistanceM = new(float64(*activity.DistanceM))
+		}
+		if total, ok := steps[activity.ID]; ok {
+			metric.Row.Steps = &total
 		}
 		out = append(out, metric)
 	}
