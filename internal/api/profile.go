@@ -61,6 +61,8 @@ type profileResponse struct {
 	SleepNeedSource      *string  `json:"sleepNeedSource"`
 	SleepNeedAgeRangeMin *int     `json:"sleepNeedAgeRangeMin"`
 	SleepNeedAgeRangeMax *int     `json:"sleepNeedAgeRangeMax"`
+	BodyConfirmedAt      *string  `json:"bodyConfirmedAt"`
+	ActivityAnsweredAt   *string  `json:"activityAnsweredAt"`
 }
 
 type hrZonesResponse struct {
@@ -247,6 +249,8 @@ func profileResponseOf(p store.Profile, today time.Time) profileResponse {
 		SleepNeedSource:      needSource,
 		SleepNeedAgeRangeMin: rangeMin,
 		SleepNeedAgeRangeMax: rangeMax,
+		BodyConfirmedAt:      formatOptional(p.BodyConfirmedAt),
+		ActivityAnsweredAt:   formatOptional(p.ActivityAnsweredAt),
 	}
 }
 

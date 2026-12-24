@@ -27,6 +27,9 @@ type Profile struct {
 	MaxHR          *int
 	ZoneStartsPct  *[5]int
 	Revision       int64
+
+	BodyConfirmedAt    *time.Time
+	ActivityAnsweredAt *time.Time
 }
 
 // Optional tracks whether a patch field was supplied (including explicit null)
@@ -125,6 +128,8 @@ func getProfile(ctx context.Context, q *db.Queries) (Profile, error) {
 		p.ZoneStartsPct = &starts
 	}
 	p.Revision = row.Revision
+	p.BodyConfirmedAt = tsTime(row.BodyConfirmedAt)
+	p.ActivityAnsweredAt = tsTime(row.ActivityAnsweredAt)
 	return p, nil
 }
 
@@ -193,6 +198,9 @@ func (t *Tx) PutProfile(ctx context.Context, p Profile) error {
 		SleepNeedMin:   int2Ptr(p.SleepNeedMin),
 		MaxHr:          int2Ptr(p.MaxHR),
 		ZoneStartsPct:  zoneStartsPtr(p.ZoneStartsPct),
+
+		BodyConfirmedAt:    tsPtr(p.BodyConfirmedAt),
+		ActivityAnsweredAt: tsPtr(p.ActivityAnsweredAt),
 	})
 }
 

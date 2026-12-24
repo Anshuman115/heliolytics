@@ -202,6 +202,22 @@ type Goal struct {
 	ActiveKcal      int32 `json:"active_kcal"`
 }
 
+type HabitAgeWeek struct {
+	AsOf         pgtype.Date        `json:"as_of"`
+	ModelVersion int32              `json:"model_version"`
+	Evidence     int32              `json:"evidence"`
+	Reply        []byte             `json:"reply"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type HabitDay struct {
+	DayKey      pgtype.Date   `json:"day_key"`
+	WornMinutes []byte        `json:"worn_minutes"`
+	Steps       pgtype.Int4   `json:"steps"`
+	NightLowBpm pgtype.Float8 `json:"night_low_bpm"`
+	NightRmssdN int16         `json:"night_rmssd_n"`
+}
+
 type HeartRateMinuteMean struct {
 	MinuteAt pgtype.Interval `json:"minute_at"`
 	Source   string          `json:"source"`
@@ -337,23 +353,25 @@ type PhoneWorkoutSample struct {
 }
 
 type Profile struct {
-	Singleton      bool               `json:"singleton"`
-	Name           pgtype.Text        `json:"name"`
-	BirthDate      pgtype.Date        `json:"birth_date"`
-	Sex            pgtype.Text        `json:"sex"`
-	HeightCm       pgtype.Numeric     `json:"height_cm"`
-	WeightKg       pgtype.Numeric     `json:"weight_kg"`
-	Units          pgtype.Text        `json:"units"`
-	TimeFormat     pgtype.Text        `json:"time_format"`
-	WeekStart      pgtype.Text        `json:"week_start"`
-	ActivityLevel  pgtype.Text        `json:"activity_level"`
-	OnBetaBlockers pgtype.Bool        `json:"on_beta_blockers"`
-	Pregnant       pgtype.Bool        `json:"pregnant"`
-	SleepNeedMin   pgtype.Int2        `json:"sleep_need_min"`
-	MaxHr          pgtype.Int2        `json:"max_hr"`
-	ZoneStartsPct  []int16            `json:"zone_starts_pct"`
-	Revision       int64              `json:"revision"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	Singleton          bool               `json:"singleton"`
+	Name               pgtype.Text        `json:"name"`
+	BirthDate          pgtype.Date        `json:"birth_date"`
+	Sex                pgtype.Text        `json:"sex"`
+	HeightCm           pgtype.Numeric     `json:"height_cm"`
+	WeightKg           pgtype.Numeric     `json:"weight_kg"`
+	Units              pgtype.Text        `json:"units"`
+	TimeFormat         pgtype.Text        `json:"time_format"`
+	WeekStart          pgtype.Text        `json:"week_start"`
+	ActivityLevel      pgtype.Text        `json:"activity_level"`
+	OnBetaBlockers     pgtype.Bool        `json:"on_beta_blockers"`
+	Pregnant           pgtype.Bool        `json:"pregnant"`
+	SleepNeedMin       pgtype.Int2        `json:"sleep_need_min"`
+	MaxHr              pgtype.Int2        `json:"max_hr"`
+	ZoneStartsPct      []int16            `json:"zone_starts_pct"`
+	Revision           int64              `json:"revision"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	BodyConfirmedAt    pgtype.Timestamptz `json:"body_confirmed_at"`
+	ActivityAnsweredAt pgtype.Timestamptz `json:"activity_answered_at"`
 }
 
 type RawBlob struct {
@@ -515,6 +533,31 @@ type StrapConnectionSize struct {
 	N          int32              `json:"n"`
 	Raw        []byte             `json:"raw"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+}
+
+type StrapReadiness struct {
+	ScoredAt       pgtype.Timestamptz `json:"scored_at"`
+	StrapUpdatedAt int64              `json:"strap_updated_at"`
+	TzQuarterHours int16              `json:"tz_quarter_hours"`
+	Status         int16              `json:"status"`
+	SleepHrvMs     int16              `json:"sleep_hrv_ms"`
+	SleepRhrBpm    int16              `json:"sleep_rhr_bpm"`
+	InsightID      int16              `json:"insight_id"`
+	AlgorithmMajor int16              `json:"algorithm_major"`
+	AlgorithmMinor int16              `json:"algorithm_minor"`
+	Score          int16              `json:"score"`
+	Physical       pgtype.Int2        `json:"physical"`
+	Mental         pgtype.Int2        `json:"mental"`
+	HrvScore       pgtype.Int2        `json:"hrv_score"`
+	SkinTempScore  pgtype.Int2        `json:"skin_temp_score"`
+	RestingHrScore pgtype.Int2        `json:"resting_hr_score"`
+	BreathingScore pgtype.Int2        `json:"breathing_score"`
+	Tail           []byte             `json:"tail"`
+	SessionID      string             `json:"session_id"`
+	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange     bool               `json:"out_of_range"`
+	DayKey         pgtype.Date        `json:"day_key"`
+	FlagKey        string             `json:"flag_key"`
 }
 
 type StressSample struct {

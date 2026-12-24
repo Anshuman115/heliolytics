@@ -59,6 +59,7 @@ var appTables = []string{
 	"manual_workouts", "activity_edits",
 	"battery_readings", "battery_module_info", "live_activity_snapshots",
 	"strap_auth_info", "strap_connection_size",
+	"habit_days", "habit_age_weeks", "strap_readiness",
 }
 
 func testConfig() config.Config {

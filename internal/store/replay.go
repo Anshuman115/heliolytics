@@ -41,6 +41,7 @@ var schemaRelations = []string{
 	"manual_workouts", "activity_edits",
 	"strap_auth_info", "strap_connection_size",
 	"battery_readings", "battery_module_info", "live_activity_snapshots",
+	"habit_days", "habit_age_weeks", "strap_readiness",
 }
 
 const databaseIdentitySQL = `SELECT system_identifier, database_oid, database_name
