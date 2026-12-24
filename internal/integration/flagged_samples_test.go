@@ -39,7 +39,7 @@ func TestFlaggedBackfillPreservesEligibleReadings(t *testing.T) {
 		if days := db.dailyKeys(t); len(days) != 1 || days[0] != "2026-06-22" {
 			t.Fatalf("daily keys: %v", days)
 		}
-		response := db.get(t, phoneKid, "/api/metrics/coverage", "")
+		response := db.get(t, appClient, "/api/metrics/coverage", "")
 		var coverage struct {
 			Types map[string]*string `json:"types"`
 		}

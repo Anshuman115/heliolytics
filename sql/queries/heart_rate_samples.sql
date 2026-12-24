@@ -36,6 +36,19 @@ WHERE sampled_at >= sqlc.arg(from_at) AND sampled_at <= sqlc.arg(to_at)
   AND NOT out_of_range
 ORDER BY sampled_at ASC;
 
+-- name: ListHeartRateMinutesInWindows :many
+SELECT w.id::text AS id, s.sampled_at, s.bpm
+FROM (
+  SELECT unnest(sqlc.arg(ids)::text[]) AS id,
+    unnest(sqlc.arg(starts)::timestamptz[]) AS started_at,
+    unnest(sqlc.arg(ends)::timestamptz[]) AS ended_at
+) w
+JOIN heart_rate_samples s
+  ON s.sampled_at >= w.started_at AND s.sampled_at <= w.ended_at
+  AND s.source = '0x01'
+  AND NOT s.out_of_range
+ORDER BY s.sampled_at ASC;
+
 -- name: MaxHeartRateSampleAt :one
 SELECT sampled_at FROM heart_rate_samples
 WHERE source = sqlc.arg(source)

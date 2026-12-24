@@ -9,6 +9,8 @@ import (
 	"sort"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/auth"
 )
 
 type sleepTestStage struct {
@@ -128,25 +130,25 @@ type sleepDeletedJSON struct {
 	Items []sleepDeletedItemJSON `json:"items"`
 }
 
-func patchSleep(t *testing.T, s *stack, kid, id, body string) *httptest.ResponseRecorder {
+func patchSleep(t *testing.T, s *stack, client auth.Client, id, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	return s.serve(s.newRequest(t, kid, http.MethodPatch, "/api/sleep/"+id, "",
+	return s.serve(s.newRequest(t, client, http.MethodPatch, "/api/sleep/"+id, "",
 		[]byte(body), "application/json"))
 }
 
-func deleteSleep(t *testing.T, s *stack, kid, id string) *httptest.ResponseRecorder {
+func deleteSleep(t *testing.T, s *stack, client auth.Client, id string) *httptest.ResponseRecorder {
 	t.Helper()
-	return s.serve(s.newRequest(t, kid, http.MethodDelete, "/api/sleep/"+id, "", nil, ""))
+	return s.serve(s.newRequest(t, client, http.MethodDelete, "/api/sleep/"+id, "", nil, ""))
 }
 
-func restoreSleep(t *testing.T, s *stack, kid, id string) *httptest.ResponseRecorder {
+func restoreSleep(t *testing.T, s *stack, client auth.Client, id string) *httptest.ResponseRecorder {
 	t.Helper()
-	return s.serve(s.newRequest(t, kid, http.MethodPost, "/api/sleep/"+id+"/restore", "", nil, ""))
+	return s.serve(s.newRequest(t, client, http.MethodPost, "/api/sleep/"+id+"/restore", "", nil, ""))
 }
 
-func sleepTimesOf(t *testing.T, s *stack, kid, id string) sleepTimesJSON {
+func sleepTimesOf(t *testing.T, s *stack, client auth.Client, id string) sleepTimesJSON {
 	t.Helper()
-	rec := s.get(t, kid, "/api/sleep/"+id, "")
+	rec := s.get(t, client, "/api/sleep/"+id, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET sleep/%s status %d: %s", id, rec.Code, rec.Body.String())
 	}
@@ -159,7 +161,7 @@ func sleepTimesOf(t *testing.T, s *stack, kid, id string) sleepTimesJSON {
 
 func sleepDailyMetric(t *testing.T, s *stack, dayKey string) sleepDailyJSON {
 	t.Helper()
-	rec := s.get(t, webKid, "/api/daily-metrics", "from="+dayKey+"&to="+dayKey)
+	rec := s.get(t, dashboardClient, "/api/daily-metrics", "from="+dayKey+"&to="+dayKey)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("daily-metrics status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -177,7 +179,7 @@ func sleepDailyMetric(t *testing.T, s *stack, dayKey string) sleepDailyJSON {
 
 func deletedSleepList(t *testing.T, s *stack) sleepDeletedJSON {
 	t.Helper()
-	rec := s.get(t, webKid, "/api/sleep/deleted", "")
+	rec := s.get(t, dashboardClient, "/api/sleep/deleted", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("sleep/deleted status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -224,7 +226,7 @@ func TestSleepEditTrimCrossesMidnightAndSurvivesRebuild(t *testing.T) {
 	day, dayKey, start, end, _ := sleepTrimFixture(t, s)
 	id := sleepID(day, "m", start)
 
-	rec := s.get(t, webKid, "/api/sleep/"+id, "")
+	rec := s.get(t, dashboardClient, "/api/sleep/"+id, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET session status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -246,7 +248,7 @@ func TestSleepEditTrimCrossesMidnightAndSurvivesRebuild(t *testing.T) {
 		t.Fatalf("initial sleep-id = %+v", initial)
 	}
 
-	rec = patchSleep(t, s, phoneKid, id,
+	rec = patchSleep(t, s, appClient, id,
 		`{"start":"2026-12-05T18:00:00Z","end":"2026-12-06T00:00:00Z"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH status %d: %s", rec.Code, rec.Body.String())
@@ -264,7 +266,7 @@ func TestSleepEditTrimCrossesMidnightAndSurvivesRebuild(t *testing.T) {
 		t.Fatalf("trimmed sleep-id = %+v", trimmed)
 	}
 
-	rec = s.get(t, webKid, "/api/sleep", "from="+dayKey+"&to="+dayKey)
+	rec = s.get(t, dashboardClient, "/api/sleep", "from="+dayKey+"&to="+dayKey)
 	list := sleepJSON(t, rec.Code, rec.Body.Bytes())
 	if len(list.Days) != 1 || list.Days[0].Main == nil || list.Days[0].Main.ID != id ||
 		list.Days[0].Main.StartedAt != "2026-12-05T18:00:00Z" ||
@@ -288,19 +290,19 @@ func TestSleepEditTrimCrossesMidnightAndSurvivesRebuild(t *testing.T) {
 	}
 
 	rebuilt := replayIntoFreshDB(t, s)
-	if got := sleepTimesOf(t, rebuilt, webKid, id); !reflect.DeepEqual(got, trimmed) {
+	if got := sleepTimesOf(t, rebuilt, dashboardClient, id); !reflect.DeepEqual(got, trimmed) {
 		t.Fatalf("rebuilt sleep-id = %+v, want %+v", got, trimmed)
 	}
 	if got := sleepDailyMetric(t, rebuilt, dayKey); !reflect.DeepEqual(got, daily) {
 		t.Fatalf("rebuilt daily metrics = %+v, want %+v", got, daily)
 	}
-	rec = rebuilt.get(t, webKid, "/api/sleep", "from="+dayKey+"&to="+dayKey)
+	rec = rebuilt.get(t, dashboardClient, "/api/sleep", "from="+dayKey+"&to="+dayKey)
 	rebuiltList := sleepJSON(t, rec.Code, rec.Body.Bytes())
 	if !reflect.DeepEqual(rebuiltList, list) {
 		t.Fatalf("rebuilt sleep day = %+v, want %+v", rebuiltList, list)
 	}
 
-	rec = patchSleep(t, s, phoneKid, id,
+	rec = patchSleep(t, s, appClient, id,
 		`{"start":"2026-12-05T17:00:00Z","end":"2026-12-06T01:00:00Z"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH original status %d: %s", rec.Code, rec.Body.String())
@@ -329,11 +331,11 @@ func TestSleepEditRejectsInvalidBoundsAndBody(t *testing.T) {
 	s := newStack(t)
 	day, dayKey, start, _, _ := sleepTrimFixture(t, s)
 	id := sleepID(day, "m", start)
-	baseline := sleepTimesOf(t, s, webKid, id)
+	baseline := sleepTimesOf(t, s, dashboardClient, id)
 	baselineDaily := sleepDailyMetric(t, s, dayKey)
 	assertUnchanged := func(t *testing.T) {
 		t.Helper()
-		if got := sleepTimesOf(t, s, webKid, id); !reflect.DeepEqual(got, baseline) {
+		if got := sleepTimesOf(t, s, dashboardClient, id); !reflect.DeepEqual(got, baseline) {
 			t.Fatalf("rejected edit changed session: %+v, want %+v", got, baseline)
 		}
 		if got := sleepDailyMetric(t, s, dayKey); !reflect.DeepEqual(got, baselineDaily) {
@@ -357,7 +359,7 @@ func TestSleepEditRejectsInvalidBoundsAndBody(t *testing.T) {
 	}
 	for _, tc := range badBodies {
 		t.Run("body "+tc.name, func(t *testing.T) {
-			rec := patchSleep(t, s, phoneKid, id, tc.body)
+			rec := patchSleep(t, s, appClient, id, tc.body)
 			if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "invalid_body" {
 				t.Fatalf("status %d body %s, want 400 invalid_body", rec.Code, rec.Body.String())
 			}
@@ -376,7 +378,7 @@ func TestSleepEditRejectsInvalidBoundsAndBody(t *testing.T) {
 	}
 	for _, tc := range badRanges {
 		t.Run("range "+tc.name, func(t *testing.T) {
-			rec := patchSleep(t, s, phoneKid, id, tc.body)
+			rec := patchSleep(t, s, appClient, id, tc.body)
 			if rec.Code != http.StatusUnprocessableEntity || errorCode(t, rec) != "invalid_range" {
 				t.Fatalf("status %d body %s, want 422 invalid_range", rec.Code, rec.Body.String())
 			}
@@ -390,7 +392,7 @@ func TestSleepDeleteRestoreLifecycle(t *testing.T) {
 	day, dayKey, start, end, _ := sleepTrimFixture(t, s)
 	id := sleepID(day, "m", start)
 
-	rec := deleteSleep(t, s, phoneKid, id)
+	rec := deleteSleep(t, s, appClient, id)
 	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
 		t.Fatalf("DELETE status %d body %q", rec.Code, rec.Body.String())
 	}
@@ -417,7 +419,7 @@ func TestSleepDeleteRestoreLifecycle(t *testing.T) {
 		t.Fatalf("restoreUntil = %v, want deletedAt + 7 days %v", restoreUntil, deletedAt.Add(7*24*time.Hour))
 	}
 
-	rec = deleteSleep(t, s, phoneKid, id)
+	rec = deleteSleep(t, s, appClient, id)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("repeat DELETE status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -428,16 +430,16 @@ func TestSleepDeleteRestoreLifecycle(t *testing.T) {
 		t.Fatalf("repeat DELETE changed the list: %+v, want %+v", second, first)
 	}
 
-	rec = s.get(t, phoneKid, "/api/sleep/"+id, "")
+	rec = s.get(t, appClient, "/api/sleep/"+id, "")
 	if rec.Code != http.StatusNotFound || errorCode(t, rec) != "not_found" {
 		t.Fatalf("deleted GET session = %d %s", rec.Code, rec.Body.String())
 	}
-	rec = patchSleep(t, s, phoneKid, id,
+	rec = patchSleep(t, s, appClient, id,
 		`{"start":"2026-12-05T18:00:00Z","end":"2026-12-06T00:00:00Z"}`)
 	if rec.Code != http.StatusNotFound || errorCode(t, rec) != "not_found" {
 		t.Fatalf("deleted PATCH = %d %s", rec.Code, rec.Body.String())
 	}
-	rec = s.get(t, webKid, "/api/sleep", "from="+dayKey+"&to="+dayKey)
+	rec = s.get(t, dashboardClient, "/api/sleep", "from="+dayKey+"&to="+dayKey)
 	if days := sleepJSON(t, rec.Code, rec.Body.Bytes()); len(days.Days) != 0 {
 		t.Fatalf("deleted session still served: %+v", days.Days)
 	}
@@ -451,10 +453,10 @@ func TestSleepDeleteRestoreLifecycle(t *testing.T) {
 		name string
 		rec  *httptest.ResponseRecorder
 	}{
-		{"GET", s.get(t, phoneKid, "/api/sleep/"+unknown, "")},
-		{"PATCH", patchSleep(t, s, phoneKid, unknown, `{"start":"2026-12-05T18:00:00Z","end":"2026-12-06T00:00:00Z"}`)},
-		{"DELETE", deleteSleep(t, s, phoneKid, unknown)},
-		{"restore", restoreSleep(t, s, phoneKid, unknown)},
+		{"GET", s.get(t, appClient, "/api/sleep/"+unknown, "")},
+		{"PATCH", patchSleep(t, s, appClient, unknown, `{"start":"2026-12-05T18:00:00Z","end":"2026-12-06T00:00:00Z"}`)},
+		{"DELETE", deleteSleep(t, s, appClient, unknown)},
+		{"restore", restoreSleep(t, s, appClient, unknown)},
 	}
 	for _, tc := range cases {
 		if tc.rec.Code != http.StatusNotFound || errorCode(t, tc.rec) != "not_found" {
@@ -462,16 +464,16 @@ func TestSleepDeleteRestoreLifecycle(t *testing.T) {
 		}
 	}
 
-	rec = restoreSleep(t, s, phoneKid, id)
+	rec = restoreSleep(t, s, appClient, id)
 	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
 		t.Fatalf("restore status %d body %q", rec.Code, rec.Body.String())
 	}
-	restored := sleepTimesOf(t, s, webKid, id)
+	restored := sleepTimesOf(t, s, dashboardClient, id)
 	if restored.Edited || restored.Start != formatUTC(start) || restored.End != formatUTC(end) ||
 		restored.Score == nil || *restored.Score != 81 {
 		t.Fatalf("restored session = %+v", restored)
 	}
-	empty := s.get(t, webKid, "/api/sleep/deleted", "")
+	empty := s.get(t, dashboardClient, "/api/sleep/deleted", "")
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(empty.Body.Bytes(), &raw); err != nil {
 		t.Fatalf("decode deleted list: %v", err)
@@ -485,28 +487,28 @@ func TestSleepDeleteRestoreLifecycle(t *testing.T) {
 		t.Fatalf("daily metrics after restore = %+v", daily)
 	}
 
-	rec = restoreSleep(t, s, phoneKid, id)
+	rec = restoreSleep(t, s, appClient, id)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("repeat restore status %d: %s", rec.Code, rec.Body.String())
 	}
-	if got := sleepTimesOf(t, s, webKid, id); !reflect.DeepEqual(got, restored) {
+	if got := sleepTimesOf(t, s, dashboardClient, id); !reflect.DeepEqual(got, restored) {
 		t.Fatalf("repeat restore changed session: %+v, want %+v", got, restored)
 	}
 
-	rec = patchSleep(t, s, webKid, id,
+	rec = patchSleep(t, s, dashboardClient, id,
 		`{"start":"2026-12-05T18:00:00Z","end":"2026-12-06T00:00:00Z"}`)
 	if rec.Code != http.StatusForbidden || errorCode(t, rec) != "forbidden" {
 		t.Fatalf("web PATCH = %d %s", rec.Code, rec.Body.String())
 	}
-	rec = deleteSleep(t, s, webKid, id)
+	rec = deleteSleep(t, s, dashboardClient, id)
 	if rec.Code != http.StatusForbidden || errorCode(t, rec) != "forbidden" {
 		t.Fatalf("web DELETE = %d %s", rec.Code, rec.Body.String())
 	}
-	rec = restoreSleep(t, s, webKid, id)
+	rec = restoreSleep(t, s, dashboardClient, id)
 	if rec.Code != http.StatusForbidden || errorCode(t, rec) != "forbidden" {
 		t.Fatalf("web restore = %d %s", rec.Code, rec.Body.String())
 	}
-	if got := sleepTimesOf(t, s, webKid, id); !reflect.DeepEqual(got, restored) {
+	if got := sleepTimesOf(t, s, dashboardClient, id); !reflect.DeepEqual(got, restored) {
 		t.Fatalf("web writes changed session: %+v, want %+v", got, restored)
 	}
 	if n := s.count(t, "sleep_edits"); n != 0 {
@@ -518,14 +520,14 @@ func TestSleepRestoreAfterSevenDaysIsConflict(t *testing.T) {
 	s := newStack(t)
 	day, dayKey, start, _, _ := sleepTrimFixture(t, s)
 	id := sleepID(day, "m", start)
-	if rec := deleteSleep(t, s, phoneKid, id); rec.Code != http.StatusNoContent {
+	if rec := deleteSleep(t, s, appClient, id); rec.Code != http.StatusNoContent {
 		t.Fatalf("DELETE status %d: %s", rec.Code, rec.Body.String())
 	}
 	execute(t, s, `UPDATE sleep_edits SET deleted_at = now() - interval '7 days 1 second'`)
 	if expired := deletedSleepList(t, s); expired.Count != 0 || len(expired.Items) != 0 {
 		t.Fatalf("expired deleted list = %+v", expired)
 	}
-	rec := restoreSleep(t, s, phoneKid, id)
+	rec := restoreSleep(t, s, appClient, id)
 	if rec.Code != http.StatusConflict || errorCode(t, rec) != "restore_expired" {
 		t.Fatalf("expired restore = %d %s", rec.Code, rec.Body.String())
 	}
@@ -538,7 +540,7 @@ func TestSleepRestoreAfterSevenDaysIsConflict(t *testing.T) {
 		envelope.Error.Message != "the restore window has passed" {
 		t.Fatalf("expired restore message = %+v (%v)", envelope, err)
 	}
-	if rec := s.get(t, phoneKid, "/api/sleep/"+id, ""); rec.Code != http.StatusNotFound {
+	if rec := s.get(t, appClient, "/api/sleep/"+id, ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("expired session GET status %d", rec.Code)
 	}
 	if daily := sleepDailyMetric(t, s, dayKey); daily.SleepMins != nil {
@@ -546,7 +548,7 @@ func TestSleepRestoreAfterSevenDaysIsConflict(t *testing.T) {
 	}
 
 	execute(t, s, `UPDATE sleep_edits SET deleted_at = now() - interval '6 days 23 hours'`)
-	if rec := restoreSleep(t, s, phoneKid, id); rec.Code != http.StatusNoContent {
+	if rec := restoreSleep(t, s, appClient, id); rec.Code != http.StatusNoContent {
 		t.Fatalf("inside-window restore status %d: %s", rec.Code, rec.Body.String())
 	}
 	if daily := sleepDailyMetric(t, s, dayKey); daily.SleepMins == nil || *daily.SleepMins != 420 {
@@ -575,7 +577,7 @@ func TestSleepDeletedListFieldsAndOrder(t *testing.T) {
 	napID := sleepID(day, "n", napStart)
 	main2ID := sleepID(day2, "m", main2Start)
 	for _, id := range []string{mainID, napID, main2ID} {
-		if rec := deleteSleep(t, s, phoneKid, id); rec.Code != http.StatusNoContent {
+		if rec := deleteSleep(t, s, appClient, id); rec.Code != http.StatusNoContent {
 			t.Fatalf("DELETE %s status %d: %s", id, rec.Code, rec.Body.String())
 		}
 	}
@@ -605,7 +607,7 @@ func TestSleepDeletedListFieldsAndOrder(t *testing.T) {
 		got.Nap || got.Score == nil || *got.Score != 60 {
 		t.Fatalf("second day deleted item = %+v", got)
 	}
-	rec := s.get(t, webKid, "/api/sleep/deleted", "")
+	rec := s.get(t, dashboardClient, "/api/sleep/deleted", "")
 	var raw struct {
 		Items []json.RawMessage `json:"items"`
 	}
@@ -626,14 +628,14 @@ func TestSleepEditStageLessKeepsStrapMinutes(t *testing.T) {
 	uploadSleepRecord(t, s, "sleep-no-stages", sleepRecord(t, day, start, end), start, end)
 	id := sleepID(day, "m", start)
 
-	initial := sleepTimesOf(t, s, webKid, id)
+	initial := sleepTimesOf(t, s, dashboardClient, id)
 	if initial.Score == nil || *initial.Score != 60 ||
 		initial.EfficiencyPct == nil || *initial.EfficiencyPct != 100 ||
 		initial.StageMin != (sleepStageMinJSON{Deep: 10, Rem: 20, Light: 30}) {
 		t.Fatalf("initial stage-less session = %+v", initial)
 	}
 
-	rec := patchSleep(t, s, phoneKid, id,
+	rec := patchSleep(t, s, appClient, id,
 		`{"start":"2026-12-05T18:00:00Z","end":"2026-12-06T00:00:00Z"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH status %d: %s", rec.Code, rec.Body.String())
@@ -649,7 +651,7 @@ func TestSleepEditStageLessKeepsStrapMinutes(t *testing.T) {
 		trimmed.StageMin != (sleepStageMinJSON{Deep: 10, Rem: 20, Light: 30}) {
 		t.Fatalf("trimmed stage-less session = %+v", trimmed)
 	}
-	rec = s.get(t, webKid, "/api/sleep", "from=2026-12-05&to=2026-12-05")
+	rec = s.get(t, dashboardClient, "/api/sleep", "from=2026-12-05&to=2026-12-05")
 	list := sleepJSON(t, rec.Code, rec.Body.Bytes())
 	if len(list.Days) != 1 || list.Days[0].Main == nil ||
 		list.Days[0].Main.StartedAt != "2026-12-05T18:00:00Z" ||
@@ -684,7 +686,7 @@ func TestSleepEditRoutesWrongMethod(t *testing.T) {
 		{http.MethodPost, "/api/sleep/deleted", "GET"},
 	}
 	for _, tc := range cases {
-		rec := s.serve(s.newRequest(t, phoneKid, tc.method, tc.path, "", nil, ""))
+		rec := s.serve(s.newRequest(t, appClient, tc.method, tc.path, "", nil, ""))
 		if rec.Code != http.StatusMethodNotAllowed || errorCode(t, rec) != "method_not_allowed" {
 			t.Fatalf("%s %s = %d %s", tc.method, tc.path, rec.Code, rec.Body.String())
 		}

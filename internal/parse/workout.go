@@ -139,13 +139,16 @@ func (s *workoutSummary) row(window Window, started time.Time) (health.ActivityR
 	if !anchorPlausible(started.Unix()) || s.durationSec <= 0 || s.durationSec > maxAnchorSec {
 		return health.ActivityRow{}, false
 	}
-	end := started.Add(time.Duration(s.durationSec) * time.Second)
-	if end.Unix() > maxAnchorSec {
-		return health.ActivityRow{}, false
-	}
 	start := started.UTC()
-	stopped := end.UTC()
-	if !window.containsInterval(start, stopped) {
+	stopped := start.Add(time.Duration(s.durationSec) * time.Second)
+	// durationSec is active time; the total includes pauses.
+	if total := s.totalDurationS; total != nil && int64(*total) > s.durationSec {
+		if wall := start.Add(time.Duration(*total) * time.Second); wall.Unix() <= maxAnchorSec &&
+			window.containsInterval(start, wall) {
+			stopped = wall
+		}
+	}
+	if stopped.Unix() > maxAnchorSec || !window.containsInterval(start, stopped) {
 		return health.ActivityRow{}, false
 	}
 	return health.ActivityRow{

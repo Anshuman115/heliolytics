@@ -1,0 +1,61 @@
+name: release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install, update, back up, restore and go back
+        run: bash selfhost/test.sh
+
+  publish:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IMAGE: ghcr.io/anshuman115/heliolytics-api
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Refuse a commit that is not on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - name: Push the image
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          docker buildx build --push \
+            --platform linux/amd64,linux/arm64 \
+            --build-arg "VERSION=${GITHUB_REF_NAME#v}" \
+            --build-arg "GIT_SHA=$GITHUB_SHA" \
+            --build-arg "BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -t "$IMAGE:${GITHUB_REF_NAME#v}" .
+
+      - name: Publish the release
+        run: |
+          bash selfhost/package.sh "${GITHUB_REF_NAME#v}" dist
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes --latest

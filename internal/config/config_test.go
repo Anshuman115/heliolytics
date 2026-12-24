@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -9,15 +10,14 @@ import (
 
 var configEnvs = []string{
 	"DATABASE_URL",
-	"HELIOLYTICS_WEB_API_KEY",
-	"HELIOLYTICS_PHONE_API_KEY",
 	"ADDR",
 	"RATE_LIMIT_PER_MIN",
-	"RATE_LIMIT_PER_KEY_PER_MIN",
+	"RATE_LIMIT_PER_DEVICE_PER_MIN",
 	"REQUEST_TIMEOUT_SECONDS",
 	"MAX_CONCURRENT_BODY_READS",
 	"TRUST_PROXY",
 	"TRUSTED_PROXY_CIDRS",
+	"DASHBOARD_ORIGINS",
 }
 
 func clearEnv(t *testing.T) {
@@ -34,8 +34,6 @@ func loadWith(t *testing.T, overrides map[string]string) error {
 	t.Helper()
 	clearEnv(t)
 	t.Setenv("DATABASE_URL", "postgres://app@127.0.0.1:5432/heliolytics")
-	t.Setenv("HELIOLYTICS_WEB_API_KEY", "web."+strings.Repeat("22", 32))
-	t.Setenv("HELIOLYTICS_PHONE_API_KEY", "phone."+strings.Repeat("11", 32))
 	for name, value := range overrides {
 		t.Setenv(name, value)
 	}
@@ -46,8 +44,6 @@ func loadWith(t *testing.T, overrides map[string]string) error {
 func TestLoadDefaults(t *testing.T) {
 	clearEnv(t)
 	t.Setenv("DATABASE_URL", "postgres://app@127.0.0.1:5432/heliolytics")
-	t.Setenv("HELIOLYTICS_WEB_API_KEY", "web."+strings.Repeat("22", 32))
-	t.Setenv("HELIOLYTICS_PHONE_API_KEY", "phone."+strings.Repeat("11", 32))
 
 	cfg, err := Load()
 	if err != nil {
@@ -59,8 +55,8 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.RateLimitPerMin != 120 {
 		t.Fatalf("RateLimitPerMin = %d", cfg.RateLimitPerMin)
 	}
-	if cfg.RateLimitPerKeyPerMin != 600 {
-		t.Fatalf("RateLimitPerKeyPerMin = %d", cfg.RateLimitPerKeyPerMin)
+	if cfg.RateLimitPerDevicePerMin != 600 {
+		t.Fatalf("RateLimitPerDevicePerMin = %d", cfg.RateLimitPerDevicePerMin)
 	}
 	if cfg.RequestTimeout != 90*time.Second {
 		t.Fatalf("RequestTimeout = %s", cfg.RequestTimeout)
@@ -77,19 +73,74 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Commit != "" || cfg.BuiltAt != "" {
 		t.Fatalf("build metadata defaulted: %q %q", cfg.Commit, cfg.BuiltAt)
 	}
-	if len(cfg.Keys.Kids()) != 2 {
-		t.Fatal("keys not loaded")
+	builtin := []string{"https://dashboard-heliolytics.anshuman115.in"}
+	if !slices.Equal(cfg.DashboardOrigins, builtin) || !slices.Equal(Defaults().DashboardOrigins, builtin) {
+		t.Fatalf("DashboardOrigins = %v, Defaults = %v", cfg.DashboardOrigins, Defaults().DashboardOrigins)
+	}
+}
+
+func TestLoadAddsDashboardOrigins(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("DATABASE_URL", "postgres://app@127.0.0.1:5432/heliolytics")
+	t.Setenv("DASHBOARD_ORIGINS", " https://dash.example.com , https://dash.example.com:8443,http://localhost:5173,http://127.0.0.1,http://[::1]:3000")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := []string{
+		"https://dashboard-heliolytics.anshuman115.in",
+		"https://dash.example.com",
+		"https://dash.example.com:8443",
+		"http://localhost:5173",
+		"http://127.0.0.1",
+		"http://[::1]:3000",
+	}
+	if !slices.Equal(cfg.DashboardOrigins, want) {
+		t.Fatalf("DashboardOrigins = %v, want %v", cfg.DashboardOrigins, want)
+	}
+}
+
+func TestLoadRejectsBadDashboardOrigins(t *testing.T) {
+	cases := map[string]string{
+		"empty value":         "",
+		"empty entry":         "https://dash.example.com,",
+		"trailing slash":      "https://dash.example.com/",
+		"path":                "https://dash.example.com/app",
+		"query":               "https://dash.example.com?a=1",
+		"empty query":         "https://dash.example.com?",
+		"fragment":            "https://dash.example.com#a",
+		"public http":         "http://dash.example.com",
+		"uppercase host":      "https://Dash.example.com",
+		"wildcard":            "*",
+		"wildcard host":       "https://*.example.com",
+		"null":                "null",
+		"credentials":         "https://user:secret@dash.example.com",
+		"no scheme":           "dash.example.com",
+		"other scheme":        "ftp://dash.example.com",
+		"no host":             "https://",
+		"one bad among good":  "https://dash.example.com,https://other.example.com/",
+		"space inside origin": "https://dash example.com",
+	}
+	for name, value := range cases {
+		t.Run(name, func(t *testing.T) {
+			err := loadWith(t, map[string]string{"DASHBOARD_ORIGINS": value})
+			if err == nil || !strings.Contains(err.Error(), "DASHBOARD_ORIGINS") {
+				t.Fatalf("Load error = %v", err)
+			}
+			if value != "" && strings.Contains(err.Error(), value) {
+				t.Fatalf("error shows the value: %v", err)
+			}
+		})
 	}
 }
 
 func TestLoadOverrides(t *testing.T) {
 	clearEnv(t)
 	t.Setenv("DATABASE_URL", "postgres://app@127.0.0.1:5432/heliolytics")
-	t.Setenv("HELIOLYTICS_WEB_API_KEY", "web."+strings.Repeat("22", 32))
-	t.Setenv("HELIOLYTICS_PHONE_API_KEY", "phone."+strings.Repeat("11", 32))
 	t.Setenv("ADDR", "127.0.0.1:9090")
 	t.Setenv("RATE_LIMIT_PER_MIN", "5")
-	t.Setenv("RATE_LIMIT_PER_KEY_PER_MIN", "7")
+	t.Setenv("RATE_LIMIT_PER_DEVICE_PER_MIN", "7")
 	t.Setenv("REQUEST_TIMEOUT_SECONDS", "30")
 	t.Setenv("MAX_CONCURRENT_BODY_READS", "3")
 	t.Setenv("TRUST_PROXY", "true")
@@ -99,7 +150,7 @@ func TestLoadOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.Addr != "127.0.0.1:9090" || cfg.RateLimitPerMin != 5 || cfg.RateLimitPerKeyPerMin != 7 {
+	if cfg.Addr != "127.0.0.1:9090" || cfg.RateLimitPerMin != 5 || cfg.RateLimitPerDevicePerMin != 7 {
 		t.Fatalf("address or rates ignored: %+v", cfg)
 	}
 	if cfg.RequestTimeout != 30*time.Second || cfg.MaxConcurrentBodyReads != 3 {
@@ -113,41 +164,29 @@ func TestLoadOverrides(t *testing.T) {
 	}
 }
 
-func TestLoadRequiresBaseSettings(t *testing.T) {
+func TestLoadRequiresDatabaseURL(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("HELIOLYTICS_WEB_API_KEY", "web."+strings.Repeat("22", 32))
-	t.Setenv("HELIOLYTICS_PHONE_API_KEY", "phone."+strings.Repeat("11", 32))
-	if _, err := Load(); err == nil {
-		t.Fatal("missing DATABASE_URL accepted")
-	}
-
-	clearEnv(t)
-	t.Setenv("DATABASE_URL", "postgres://app@127.0.0.1:5432/heliolytics")
-	if _, err := Load(); err == nil {
-		t.Fatal("missing API keys accepted")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "DATABASE_URL") {
+		t.Fatalf("missing DATABASE_URL: %v", err)
 	}
 }
 
 func TestLoadRejectsInvalidOverrides(t *testing.T) {
-	publishedSecret := "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
 	cases := map[string]map[string]string{
-		"zero rate":             {"RATE_LIMIT_PER_MIN": "0"},
-		"negative rate":         {"RATE_LIMIT_PER_KEY_PER_MIN": "-5"},
-		"non numeric rate":      {"RATE_LIMIT_PER_MIN": "fast"},
-		"empty rate":            {"RATE_LIMIT_PER_MIN": ""},
-		"non numeric timeout":   {"REQUEST_TIMEOUT_SECONDS": "soon"},
-		"zero timeout":          {"REQUEST_TIMEOUT_SECONDS": "0"},
-		"ninety one timeout":    {"REQUEST_TIMEOUT_SECONDS": "91"},
-		"overflow slots":        {"MAX_CONCURRENT_BODY_READS": "99999999999999999999999"},
-		"zero slots":            {"MAX_CONCURRENT_BODY_READS": "0"},
-		"bad boolean":           {"TRUST_PROXY": "TRUE"},
-		"trusted without CIDR":  {"TRUST_PROXY": "true"},
-		"bad CIDR":              {"TRUSTED_PROXY_CIDRS": "127.0.0.1"},
-		"empty CIDR entry":      {"TRUSTED_PROXY_CIDRS": "127.0.0.1/32,,"},
-		"empty address":         {"ADDR": ""},
-		"wrong prefix":          {"HELIOLYTICS_PHONE_API_KEY": "web." + strings.Repeat("11", 32)},
-		"published example key": {"HELIOLYTICS_PHONE_API_KEY": "phone." + publishedSecret},
-		"short secret":          {"HELIOLYTICS_PHONE_API_KEY": "phone." + strings.Repeat("11", 31)},
+		"zero rate":            {"RATE_LIMIT_PER_MIN": "0"},
+		"negative rate":        {"RATE_LIMIT_PER_DEVICE_PER_MIN": "-5"},
+		"non numeric rate":     {"RATE_LIMIT_PER_MIN": "fast"},
+		"empty rate":           {"RATE_LIMIT_PER_MIN": ""},
+		"non numeric timeout":  {"REQUEST_TIMEOUT_SECONDS": "soon"},
+		"zero timeout":         {"REQUEST_TIMEOUT_SECONDS": "0"},
+		"ninety one timeout":   {"REQUEST_TIMEOUT_SECONDS": "91"},
+		"overflow slots":       {"MAX_CONCURRENT_BODY_READS": "99999999999999999999999"},
+		"zero slots":           {"MAX_CONCURRENT_BODY_READS": "0"},
+		"bad boolean":          {"TRUST_PROXY": "TRUE"},
+		"trusted without CIDR": {"TRUST_PROXY": "true"},
+		"bad CIDR":             {"TRUSTED_PROXY_CIDRS": "127.0.0.1"},
+		"empty CIDR entry":     {"TRUSTED_PROXY_CIDRS": "127.0.0.1/32,,"},
+		"empty address":        {"ADDR": ""},
 	}
 	for name, overrides := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -155,22 +194,6 @@ func TestLoadRejectsInvalidOverrides(t *testing.T) {
 				t.Fatal("invalid configuration accepted")
 			}
 		})
-	}
-}
-
-func TestLoadErrorsNeverEchoSecrets(t *testing.T) {
-	publishedSecret := "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
-	err := loadWith(t, map[string]string{
-		"HELIOLYTICS_PHONE_API_KEY": "phone." + publishedSecret,
-	})
-	if err == nil {
-		t.Fatal("published example key accepted")
-	}
-	if strings.Contains(err.Error(), publishedSecret) {
-		t.Fatalf("error echoed the secret: %v", err)
-	}
-	if !strings.Contains(err.Error(), "HELIOLYTICS_PHONE_API_KEY") {
-		t.Fatalf("error does not name the variable: %v", err)
 	}
 }
 

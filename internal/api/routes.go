@@ -18,12 +18,18 @@ type IngestFunc func(ctx context.Context, meta store.SessionMeta, catalog []byte
 type ProfileFunc func(ctx context.Context, patch store.ProfilePatch) error
 
 const (
-	// The signed multipart envelope counts toward the body cap. Only an upload of
+	// The multipart envelope counts toward the body cap. Only an upload of
 	// session, catalog and one 0x07 part may exceed maxIngestBody, up to
 	// maxIngestLargeBody; ingestHandler.prepare enforces that.
 	maxIngestBody      int64 = 16 << 20
 	maxIngestLargeBody int64 = 32 << 20
 	maxProfileBody     int64 = 64 << 10
+)
+
+const (
+	loginLimit          = 10
+	loginWindow         = 15 * time.Minute
+	maxConcurrentLogins = 2
 )
 
 // Day limits are inclusive.
@@ -37,6 +43,7 @@ type routeEntry struct {
 	protected bool
 	maxBody   int64
 	prepare   middleware.PrepareFunc
+	anyClient bool
 	handler   http.Handler
 }
 
@@ -201,7 +208,7 @@ func NewMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	return newMux(st, cfg, ingestFn, profileFn, st)
 }
 
-func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn ProfileFunc, nonces middleware.NonceStore) http.Handler {
+func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn ProfileFunc, devices middleware.DeviceStore) http.Handler {
 	now := time.Now
 
 	metrics := &metricsHandler{st: st, now: now}
@@ -215,11 +222,22 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	sleepPlan := &sleepPlanHandler{st: st, now: now}
 	stepsDay := &stepsHandler{st: st, now: now}
 	yourNormal := &yourNormalHandler{st: st, now: now}
-	version := &versionHandler{commit: optionalString(cfg.Commit), builtAt: optionalString(cfg.BuiltAt)}
+	version := versionResponse{Product: "heliolytics", Version: optionalString(cfg.Version), APIVersion: apiVersion,
+		Commit: optionalString(cfg.Commit), BuiltAt: optionalString(cfg.BuiltAt)}
+	policy := middleware.IPPolicy{TrustProxy: cfg.TrustProxy, Trusted: cfg.TrustedProxyCIDRs}
+	login := &loginHandler{
+		st:     st,
+		policy: policy,
+		limit:  middleware.NewLimiter(loginLimit, loginWindow, middleware.MaxIPKeys, now),
+		slots:  middleware.NewSemaphore(maxConcurrentLogins),
+	}
 
 	routes := map[string]map[string]routeEntry{
 		"/health":  {http.MethodGet: {handler: http.HandlerFunc(serveHealth)}},
 		"/version": {http.MethodGet: {handler: http.HandlerFunc(version.serve)}},
+
+		"/api/auth/login":  {http.MethodPost: {handler: http.HandlerFunc(login.login)}},
+		"/api/auth/logout": {http.MethodPost: {protected: true, anyClient: true, handler: http.HandlerFunc(login.logout)}},
 
 		"/api/daily-metrics": {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.days)}},
 		"/api/sleep":         {http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.sleep)}},
@@ -337,19 +355,19 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	}
 
 	guard := middleware.NewGuard(middleware.Guard{
-		Keys:     cfg.Keys,
-		Policy:   middleware.IPPolicy{TrustProxy: cfg.TrustProxy, Trusted: cfg.TrustedProxyCIDRs},
-		IPLimit:  middleware.NewLimiter(cfg.RateLimitPerMin, middleware.MaxIPKeys, now),
-		KeyLimit: middleware.NewLimiter(cfg.RateLimitPerKeyPerMin, len(cfg.Keys.Kids()), now),
-		Slots:    middleware.NewSemaphore(cfg.MaxConcurrentBodyReads),
-		Nonces:   nonces,
-		Clock:    now,
+		Devices:     devices,
+		Policy:      policy,
+		IPLimit:     middleware.NewLimiter(cfg.RateLimitPerMin, time.Minute, middleware.MaxIPKeys, now),
+		DeviceLimit: middleware.NewLimiter(cfg.RateLimitPerDevicePerMin, time.Minute, middleware.MaxDeviceKeys, now),
+		Slots:       middleware.NewSemaphore(cfg.MaxConcurrentBodyReads),
 	})
 
 	for _, byMethod := range routes {
 		for method, entry := range byMethod {
 			if entry.protected {
-				entry.handler = guard.Protect(entry.maxBody, entry.prepare, entry.handler)
+				entry.handler = guard.Protect(middleware.Rule{
+					MaxBody: entry.maxBody, Prepare: entry.prepare, AnyClient: entry.anyClient,
+				}, entry.handler)
 				byMethod[method] = entry
 			}
 		}
@@ -358,5 +376,17 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	var handler http.Handler = newRouter(routes)
 	handler = middleware.Recover(nil)(handler)
 	handler = middleware.Timeout(cfg.RequestTimeout, handler)
-	return middleware.RequestLog(nil)(handler)
+	handler = middleware.CORS(cfg.DashboardOrigins, handler)
+	return middleware.RequestLog(nil)(secureHeaders(handler))
+}
+
+// secureHeaders keeps health data out of shared caches and browsers on HTTPS.
+func secureHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header := w.Header()
+		header.Set("Cache-Control", "no-store")
+		header.Set("Strict-Transport-Security", "max-age=31536000")
+		header.Set("X-Content-Type-Options", "nosniff")
+		next.ServeHTTP(w, r)
+	})
 }

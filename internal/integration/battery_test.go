@@ -27,7 +27,7 @@ type batteryHistoryBody struct {
 
 func (s *stack) batteryHistory(t *testing.T, query string) batteryHistoryBody {
 	t.Helper()
-	recorder := s.get(t, phoneKid, "/api/battery-history", query)
+	recorder := s.get(t, appClient, "/api/battery-history", query)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("battery history status %d: %s", recorder.Code, recorder.Body.String())
 	}
@@ -152,7 +152,7 @@ func TestBatteryProbeTruncatedReplyIsPartial(t *testing.T) {
 		`{"kind":"battery_version","receivedAt":"2026-06-22T06:00:02Z","hex":"020301"}`)
 	blobs := map[string][]byte{"probe": probe, "0x01": activityMinute(83, 17)}
 	session := sessionPart(t, "battery-truncated", at, at)
-	recorder := s.upload(t, phoneKid, session, catalog, blobs)
+	recorder := s.upload(t, appClient, session, catalog, blobs)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", recorder.Code, recorder.Body.String())
 	}

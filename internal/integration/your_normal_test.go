@@ -32,7 +32,7 @@ type yourNormalRouteBody struct {
 func TestYourNormalRoute(t *testing.T) {
 	s := newStack(t)
 
-	recorder := s.get(t, webKid, "/api/your-normal", "date=2026-11-30")
+	recorder := s.get(t, dashboardClient, "/api/your-normal", "date=2026-11-30")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("empty status %d: %s", recorder.Code, recorder.Body.String())
 	}
@@ -76,7 +76,7 @@ func TestYourNormalRoute(t *testing.T) {
 		t.Fatalf("seed target: %v", err)
 	}
 
-	recorder = s.get(t, webKid, "/api/your-normal", "date=2026-11-30")
+	recorder = s.get(t, dashboardClient, "/api/your-normal", "date=2026-11-30")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("populated status %d: %s", recorder.Code, recorder.Body.String())
 	}
@@ -95,17 +95,17 @@ func TestYourNormalRoute(t *testing.T) {
 	}
 
 	for _, query := range []string{"date=2026-13-01", "date=nope", "date=2026-11-30&date=2026-11-29"} {
-		recorder = s.get(t, webKid, "/api/your-normal", query)
+		recorder = s.get(t, dashboardClient, "/api/your-normal", query)
 		if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != "invalid_date" {
 			t.Fatalf("bad date %q = %d %s", query, recorder.Code, recorder.Body.String())
 		}
 	}
 
-	unsigned := s.serve(mustNewRequest(t, http.MethodGet, "/api/your-normal?date=2026-11-30"))
-	if unsigned.Code != http.StatusUnauthorized {
-		t.Fatalf("unsigned status = %d", unsigned.Code)
+	anonymous := s.serve(mustNewRequest(t, http.MethodGet, "/api/your-normal?date=2026-11-30"))
+	if anonymous.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous status = %d", anonymous.Code)
 	}
-	wrong := s.serve(s.newRequest(t, phoneKid, http.MethodPost, "/api/your-normal", "", nil, ""))
+	wrong := s.serve(s.newRequest(t, appClient, http.MethodPost, "/api/your-normal", "", nil, ""))
 	if wrong.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("wrong method status = %d", wrong.Code)
 	}

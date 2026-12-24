@@ -44,7 +44,7 @@ func TestHRBlocksUploadIsolationCursorsAndReplay(t *testing.T) {
 	}
 
 	for _, db := range []*stack{s, replayIntoFreshDB(t, s)} {
-		covResp := db.get(t, webKid, "/api/metrics/coverage", "")
+		covResp := db.get(t, dashboardClient, "/api/metrics/coverage", "")
 		if covResp.Code != http.StatusOK {
 			t.Fatalf("coverage status = %d: %s", covResp.Code, covResp.Body.String())
 		}
@@ -66,7 +66,7 @@ func TestHRBlocksUploadIsolationCursorsAndReplay(t *testing.T) {
 		}
 
 		// Legacy /api/metrics/hr reflects only 0x01.
-		hrResp := db.get(t, webKid, "/api/metrics/hr", "from=2026-06-20&to=2026-06-21")
+		hrResp := db.get(t, dashboardClient, "/api/metrics/hr", "from=2026-06-20&to=2026-06-21")
 		if hrResp.Code != http.StatusOK {
 			t.Fatalf("hr status = %d: %s", hrResp.Code, hrResp.Body.String())
 		}

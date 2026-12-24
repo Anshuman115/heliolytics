@@ -21,6 +21,17 @@ WHERE sampled_at >= sqlc.arg(from_at) AND sampled_at < sqlc.arg(to_at)
   AND NOT out_of_range
 ORDER BY sampled_at ASC;
 
+-- name: SumStepsInWindows :many
+SELECT w.id::text AS id, sum(s.steps)::bigint AS steps
+FROM ROWS FROM (
+  unnest(sqlc.arg(ids)::text[]),
+  unnest(sqlc.arg(from_at)::timestamptz[]),
+  unnest(sqlc.arg(to_at)::timestamptz[])
+) AS w(id, from_at, to_at)
+JOIN step_samples s
+  ON s.sampled_at >= w.from_at AND s.sampled_at < w.to_at AND NOT s.out_of_range
+GROUP BY w.id;
+
 -- name: MaxStepSampleAt :one
 SELECT sampled_at FROM step_samples
 WHERE NOT out_of_range

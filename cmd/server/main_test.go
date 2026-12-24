@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -15,16 +16,9 @@ import (
 
 	"github.com/Anshuman115/heliolytics/internal/auth"
 	"github.com/Anshuman115/heliolytics/internal/config"
+	"github.com/Anshuman115/heliolytics/internal/store"
+	"github.com/Anshuman115/heliolytics/internal/testutil"
 )
-
-func testKeys() auth.KeySet {
-	var phone, web [32]byte
-	for i := range phone {
-		phone[i] = byte(0x60 + i)
-		web[i] = byte(0xa0 + i)
-	}
-	return auth.NewKeySet(phone, web)
-}
 
 type syncBuffer struct {
 	mu   sync.Mutex
@@ -162,15 +156,13 @@ func TestNewHandlerRejectsNilStore(t *testing.T) {
 			t.Fatalf("panic = %q", text)
 		}
 	}()
-	cfg := config.Defaults()
-	cfg.Keys = testKeys()
-	_ = newHandler(nil, cfg)
+	_ = newHandler(nil, config.Defaults())
 }
 
 func TestRunRejectsInvalidConfig(t *testing.T) {
 	t.Setenv("DATABASE_URL", "")
 	var stderr syncBuffer
-	if code := run(nil, &stderr); code == 0 {
+	if code := run(nil, nil, io.Discard, &stderr); code == 0 {
 		t.Fatal("run accepted an empty DATABASE_URL")
 	}
 	if !strings.Contains(stderr.String(), "DATABASE_URL") {
@@ -178,22 +170,70 @@ func TestRunRejectsInvalidConfig(t *testing.T) {
 	}
 }
 
-func TestRunRejectsPositionalArguments(t *testing.T) {
-	var stderr syncBuffer
-	if code := run([]string{"unexpected"}, &stderr); code == 0 {
-		t.Fatal("run accepted a positional argument")
+func TestAdminRejectsUnknownCommands(t *testing.T) {
+	for _, args := range [][]string{{"unexpected"}, {"revoke"}, {"devices", "extra"}, {"migrate", "now"}} {
+		var stderr syncBuffer
+		if code := run(args, nil, io.Discard, &stderr); code != 2 || !strings.Contains(stderr.String(), "set-password") {
+			t.Fatalf("%v: exit = %d, stderr = %q", args, code, stderr.String())
+		}
 	}
+}
+
+// TestAdminLifecycle runs the owner commands the way setup does.
+func TestAdminLifecycle(t *testing.T) {
+	t.Setenv("DATABASE_URL", testutil.NewDB(t))
+	t.Setenv("APP_DB_PASSWORD", "it's a ' quoted \\ password")
+	command := func(want int, input string, args ...string) string {
+		t.Helper()
+		var stdout, stderr syncBuffer
+		if code := run(args, strings.NewReader(input), &stdout, &stderr); code != want {
+			t.Fatalf("%v: exit = %d, want %d: %s", args, code, want, stderr.String())
+		}
+		return stdout.String() + stderr.String()
+	}
+
+	if out := command(0, "", "migrate"); !strings.Contains(out, "(0 changes applied)") {
+		t.Fatalf("second migrate = %q", out)
+	}
+	if out := command(1, "short\n", "set-password"); !strings.Contains(out, "12 characters") {
+		t.Fatalf("short password = %q", out)
+	}
+	command(0, "a long test password\n", "set-password")
+	if out := command(0, "", "devices"); !strings.Contains(out, "no devices") {
+		t.Fatalf("devices = %q", out)
+	}
+
+	st, err := store.New(t.Context(), os.Getenv("DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	login, err := st.ServerLogin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := auth.CheckPassword(login.PasswordHash, "a long test password"); err != nil || !ok {
+		t.Fatalf("the stored password does not match: ok=%v err=%v", ok, err)
+	}
+	_, token := auth.NewToken()
+	if err := st.AddDevice(t.Context(), "Pixel 9", auth.ClientApp, token); err != nil {
+		t.Fatal(err)
+	}
+	if out := command(0, "", "devices"); !strings.Contains(out, "Pixel 9") {
+		t.Fatalf("devices = %q", out)
+	}
+	command(0, "", "revoke", "1")
+	command(1, "", "revoke", "1")
+	command(1, "", "revoke", "x")
 }
 
 func TestRunHealthcheckUsesProbeWithoutConfig(t *testing.T) {
 	t.Setenv("DATABASE_URL", "")
-	t.Setenv("HELIOLYTICS_WEB_API_KEY", "")
-	t.Setenv("HELIOLYTICS_PHONE_API_KEY", "")
 
 	t.Setenv("ADDR", healthAddr(t, serveHealth(t, http.StatusOK, "ok")))
 
 	var stderr syncBuffer
-	if code := run([]string{"-healthcheck"}, &stderr); code != 0 {
+	if code := run([]string{"-healthcheck"}, nil, io.Discard, &stderr); code != 0 {
 		t.Fatalf("healthcheck exit = %d, stderr = %q", code, stderr.String())
 	}
 }
@@ -202,7 +242,7 @@ func TestRunHealthcheckFailsWithoutAPI(t *testing.T) {
 	t.Setenv("ADDR", healthAddr(t, serveHealth(t, http.StatusServiceUnavailable, "ok")))
 
 	var stderr syncBuffer
-	if code := run([]string{"-healthcheck"}, &stderr); code == 0 {
+	if code := run([]string{"-healthcheck"}, nil, io.Discard, &stderr); code == 0 {
 		t.Fatal("healthcheck accepted a non-200 response")
 	}
 }
@@ -210,8 +250,6 @@ func TestRunHealthcheckFailsWithoutAPI(t *testing.T) {
 func TestServeStartsAndStopsBoundedly(t *testing.T) {
 	t.Setenv("ADDR", "127.0.0.1:0")
 	t.Setenv("DATABASE_URL", "postgres://nobody:nobody@127.0.0.1:1/heliolytics_test?sslmode=disable")
-	t.Setenv("HELIOLYTICS_WEB_API_KEY", "web."+strings.Repeat("22", 32))
-	t.Setenv("HELIOLYTICS_PHONE_API_KEY", "phone."+strings.Repeat("11", 32))
 
 	cfg, err := config.Load()
 	if err != nil {

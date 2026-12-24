@@ -28,7 +28,7 @@ func TestPostIngestTodayReadsShowTheNewDay(t *testing.T) {
 	var empty struct {
 		Days []postIngestDay `json:"days"`
 	}
-	decodeRouteBody(t, s.get(t, webKid, "/api/daily-metrics", "from="+day+"&to="+day), &empty)
+	decodeRouteBody(t, s.get(t, dashboardClient, "/api/daily-metrics", "from="+day+"&to="+day), &empty)
 	if len(empty.Days) != 0 {
 		t.Fatalf("days before the ingest = %d, want none", len(empty.Days))
 	}
@@ -57,10 +57,10 @@ func TestPostIngestTodayReadsShowTheNewDay(t *testing.T) {
 	var daily struct {
 		Days []postIngestDay `json:"days"`
 	}
-	decodeRouteBody(t, s.get(t, webKid, "/api/daily-metrics", "from="+day+"&to="+day), &daily)
+	decodeRouteBody(t, s.get(t, dashboardClient, "/api/daily-metrics", "from="+day+"&to="+day), &daily)
 	if len(daily.Days) != 1 {
 		t.Fatalf("days after the ingest = %d, want 1: %s", len(daily.Days),
-			s.get(t, webKid, "/api/daily-metrics", "from="+day+"&to="+day).Body.String())
+			s.get(t, dashboardClient, "/api/daily-metrics", "from="+day+"&to="+day).Body.String())
 	}
 	got := daily.Days[0]
 	if got.DayKey != day {
@@ -91,7 +91,7 @@ func TestPostIngestTodayReadsShowTheNewDay(t *testing.T) {
 			Values    []float64 `json:"values"`
 		} `json:"days"`
 	}
-	decodeRouteBody(t, s.get(t, webKid, "/api/metrics/series", "from="+day+"&to="+day), &series)
+	decodeRouteBody(t, s.get(t, dashboardClient, "/api/metrics/series", "from="+day+"&to="+day), &series)
 	packets := 0
 	for _, packet := range series.Days {
 		if packet.DayKey != day {
@@ -122,7 +122,7 @@ func TestPostIngestTodayReadsShowTheNewDay(t *testing.T) {
 			ID string `json:"id"`
 		} `json:"signals"`
 	}
-	decodeRouteBody(t, s.get(t, webKid, "/api/your-normal", "date="+day), &normal)
+	decodeRouteBody(t, s.get(t, dashboardClient, "/api/your-normal", "date="+day), &normal)
 	// A day with no night carries no signal value, so the band list may be
 	// empty; the reply must still name the day that was just ingested.
 	if normal.DayKey != day {
@@ -149,7 +149,7 @@ func TestPostIngestTodayReadsShowTheNewDay(t *testing.T) {
 			Steps    *int   `json:"steps"`
 		} `json:"days"`
 	}
-	decodeRouteBody(t, s.get(t, webKid, "/api/week-summary", "weekStart="+weekStart), &week)
+	decodeRouteBody(t, s.get(t, dashboardClient, "/api/week-summary", "weekStart="+weekStart), &week)
 	if week.WeekStart != weekStart {
 		t.Fatalf("weekStart = %q, want %q", week.WeekStart, weekStart)
 	}
@@ -173,7 +173,7 @@ func TestPostIngestTodayReadsShowTheNewDay(t *testing.T) {
 	var vitals struct {
 		DayKey string `json:"dayKey"`
 	}
-	decodeRouteBody(t, s.get(t, webKid, "/api/nights/"+day+"/vitals", ""), &vitals)
+	decodeRouteBody(t, s.get(t, dashboardClient, "/api/nights/"+day+"/vitals", ""), &vitals)
 	if vitals.DayKey != day {
 		t.Fatalf("vitals dayKey = %q, want %q", vitals.DayKey, day)
 	}

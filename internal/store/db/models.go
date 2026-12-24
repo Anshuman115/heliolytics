@@ -77,12 +77,6 @@ type ActivityMinute struct {
 	FlagKey    string             `json:"flag_key"`
 }
 
-type AuthNonce struct {
-	Kid       string             `json:"kid"`
-	Nonce     string             `json:"nonce"`
-	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
-}
-
 type BatteryModuleInfo struct {
 	SessionID     string             `json:"session_id"`
 	EntryIndex    int32              `json:"entry_index"`
@@ -188,6 +182,15 @@ type DailyRestingHr struct {
 	OutOfRange     bool               `json:"out_of_range"`
 	DayKey         pgtype.Date        `json:"day_key"`
 	FlagKey        string             `json:"flag_key"`
+}
+
+type Device struct {
+	ID         int64              `json:"id"`
+	Name       string             `json:"name"`
+	Client     string             `json:"client"`
+	TokenHash  []byte             `json:"token_hash"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	LastSeenAt pgtype.Timestamptz `json:"last_seen_at"`
 }
 
 type Goal struct {
@@ -379,6 +382,12 @@ type SdnnSample struct {
 	OutOfRange     bool               `json:"out_of_range"`
 	DayKey         pgtype.Date        `json:"day_key"`
 	FlagKey        string             `json:"flag_key"`
+}
+
+type ServerSetting struct {
+	Singleton    bool        `json:"singleton"`
+	ServerID     pgtype.UUID `json:"server_id"`
+	PasswordHash pgtype.Text `json:"password_hash"`
 }
 
 type SleepEdit struct {

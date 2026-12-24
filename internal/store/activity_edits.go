@@ -69,21 +69,6 @@ func manualWorkoutOf(row db.ManualWorkout) ManualWorkout {
 	}
 }
 
-// Metric returns the served list row for an untrimmed manual workout.
-func (m ManualWorkout) Metric() ActivityMetric {
-	return ActivityMetric{
-		DayKey:      health.DayOf(m.StartedAt).Format(health.DateLayout),
-		DurationSec: int(m.EndedAt.Sub(m.StartedAt).Seconds()),
-		Row: health.ActivityRow{
-			StartedAt: m.StartedAt,
-			EndedAt:   m.EndedAt,
-			Kind:      health.KindWorkout,
-		},
-		ID:      m.ID,
-		SportID: new(m.SportID),
-	}
-}
-
 // Days returns every IST day the interval touches.
 func (m ManualWorkout) Days() []time.Time {
 	return activityDays(m.StartedAt, m.EndedAt)
@@ -187,6 +172,15 @@ func activityOriginAndEdit(ctx context.Context, q *db.Queries, id string) (*acti
 	}
 	if origin == nil {
 		return nil, nil, ErrActivityNotFound
+	}
+	if origin.Source == "strap" && origin.Kind == health.KindWorkout {
+		joined, err := hasPhoneCopy(ctx, q, id, origin.Start)
+		if err != nil {
+			return nil, nil, err
+		}
+		if joined {
+			return nil, nil, ErrActivityNotFound
+		}
 	}
 	edit, err := getActivityEdit(ctx, q, id)
 	if err != nil {

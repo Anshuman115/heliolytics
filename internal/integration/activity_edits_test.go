@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/auth"
 	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
@@ -44,9 +45,9 @@ type suggestionRowJSON struct {
 	SportID *string `json:"sportId"`
 }
 
-func activityList(t *testing.T, s *stack, kid, day string) []activityRowJSON {
+func activityList(t *testing.T, s *stack, client auth.Client, day string) []activityRowJSON {
 	t.Helper()
-	rec := s.get(t, kid, "/api/activities", "from="+day+"&to="+day)
+	rec := s.get(t, client, "/api/activities", "from="+day+"&to="+day)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("activities status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -59,39 +60,39 @@ func activityList(t *testing.T, s *stack, kid, day string) []activityRowJSON {
 	return body.Activities
 }
 
-func patchActivity(t *testing.T, s *stack, kid, id, body string) *httptest.ResponseRecorder {
+func patchActivity(t *testing.T, s *stack, client auth.Client, id, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	return s.serve(s.newRequest(t, kid, http.MethodPatch, "/api/activities/"+id, "",
+	return s.serve(s.newRequest(t, client, http.MethodPatch, "/api/activities/"+id, "",
 		[]byte(body), "application/json"))
 }
 
-func deleteActivity(t *testing.T, s *stack, kid, id string) *httptest.ResponseRecorder {
+func deleteActivity(t *testing.T, s *stack, client auth.Client, id string) *httptest.ResponseRecorder {
 	t.Helper()
-	return s.serve(s.newRequest(t, kid, http.MethodDelete, "/api/activities/"+id, "", nil, ""))
+	return s.serve(s.newRequest(t, client, http.MethodDelete, "/api/activities/"+id, "", nil, ""))
 }
 
-func restoreActivity(t *testing.T, s *stack, kid, id string) *httptest.ResponseRecorder {
+func restoreActivity(t *testing.T, s *stack, client auth.Client, id string) *httptest.ResponseRecorder {
 	t.Helper()
-	return s.serve(s.newRequest(t, kid, http.MethodPost, "/api/activities/"+id+"/restore", "", nil, ""))
+	return s.serve(s.newRequest(t, client, http.MethodPost, "/api/activities/"+id+"/restore", "", nil, ""))
 }
 
-func keepActivity(t *testing.T, s *stack, kid, id string) *httptest.ResponseRecorder {
+func keepActivity(t *testing.T, s *stack, client auth.Client, id string) *httptest.ResponseRecorder {
 	t.Helper()
-	return s.serve(s.newRequest(t, kid, http.MethodPost, "/api/activities/"+id+"/keep", "", nil, ""))
+	return s.serve(s.newRequest(t, client, http.MethodPost, "/api/activities/"+id+"/keep", "", nil, ""))
 }
 
-func dismissSuggestion(t *testing.T, s *stack, kid, id string) *httptest.ResponseRecorder {
+func dismissSuggestion(t *testing.T, s *stack, client auth.Client, id string) *httptest.ResponseRecorder {
 	t.Helper()
-	return s.serve(s.newRequest(t, kid, http.MethodPost, "/api/workout-suggestions/"+id+"/dismiss", "", nil, ""))
+	return s.serve(s.newRequest(t, client, http.MethodPost, "/api/workout-suggestions/"+id+"/dismiss", "", nil, ""))
 }
 
-func postActivity(t *testing.T, s *stack, kid string, fields map[string]any) *httptest.ResponseRecorder {
+func postActivity(t *testing.T, s *stack, client auth.Client, fields map[string]any) *httptest.ResponseRecorder {
 	t.Helper()
 	body, err := json.Marshal(fields)
 	if err != nil {
 		t.Fatalf("marshal activity body: %v", err)
 	}
-	return s.serve(s.newRequest(t, kid, http.MethodPost, "/api/activities", "", body, "application/json"))
+	return s.serve(s.newRequest(t, client, http.MethodPost, "/api/activities", "", body, "application/json"))
 }
 
 func errorMessage(t *testing.T, recorder *httptest.ResponseRecorder) string {
@@ -121,9 +122,9 @@ func activityByID(t *testing.T, rows []activityRowJSON, id string) (activityRowJ
 	return activityRowJSON{}, false
 }
 
-func suggestionsList(t *testing.T, s *stack, kid string) []suggestionRowJSON {
+func suggestionsList(t *testing.T, s *stack, client auth.Client) []suggestionRowJSON {
 	t.Helper()
-	rec := s.get(t, kid, "/api/workout-suggestions", "")
+	rec := s.get(t, client, "/api/workout-suggestions", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("workout-suggestions status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -138,7 +139,7 @@ func suggestionsList(t *testing.T, s *stack, kid string) []suggestionRowJSON {
 
 func putEnergyProfile(t *testing.T, s *stack) {
 	t.Helper()
-	rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	rec := s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		[]byte(`{"birthDate":"1996-01-01","sex":"male","heightCm":175,"weightKg":70}`), "application/json"))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("PUT profile status %d: %s", rec.Code, rec.Body.String())
@@ -160,7 +161,7 @@ func TestActivityOverlayTrimDeleteRestoreChangesListCaloriesAndRebuild(t *testin
 	}), clientID)
 	id := reply["id"].(string)
 
-	beforeList := activityList(t, s, webKid, dayKey)
+	beforeList := activityList(t, s, dashboardClient, dayKey)
 	if len(beforeList) != 1 || beforeList[0].ID != id || beforeList[0].StartedAt != formatUTC(started) ||
 		beforeList[0].EndedAt != formatUTC(started.Add(30*time.Minute)) || beforeList[0].DurationSec != 1800 {
 		t.Fatalf("initial activities = %+v", beforeList)
@@ -174,14 +175,14 @@ func TestActivityOverlayTrimDeleteRestoreChangesListCaloriesAndRebuild(t *testin
 	trimEnd := started.Add(25 * time.Minute)
 	trimBody := fmt.Sprintf(`{"start":%q,"end":%q}`,
 		trimStart.Format(time.RFC3339), trimEnd.Format(time.RFC3339))
-	rec := patchActivity(t, s, phoneKid, id, trimBody)
+	rec := patchActivity(t, s, appClient, id, trimBody)
 	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
 		t.Fatalf("PATCH trim status %d body %q", rec.Code, rec.Body.String())
 	}
-	if again := patchActivity(t, s, phoneKid, id, trimBody); again.Code != http.StatusNoContent {
+	if again := patchActivity(t, s, appClient, id, trimBody); again.Code != http.StatusNoContent {
 		t.Fatalf("repeated PATCH status %d: %s", again.Code, again.Body.String())
 	}
-	trimmedList := activityList(t, s, webKid, dayKey)
+	trimmedList := activityList(t, s, dashboardClient, dayKey)
 	trimmedRow, ok := activityByID(t, trimmedList, id)
 	if !ok || trimmedRow.StartedAt != formatUTC(trimStart) || trimmedRow.EndedAt != formatUTC(trimEnd) ||
 		trimmedRow.DurationSec != 1200 || trimmedRow.DayKey != dayKey || trimmedRow.Kind != "workout" {
@@ -198,12 +199,12 @@ func TestActivityOverlayTrimDeleteRestoreChangesListCaloriesAndRebuild(t *testin
 		fmt.Sprintf(`{"start":%q,"end":%q}`, trimEnd.Format(time.RFC3339), trimStart.Format(time.RFC3339)),
 	}
 	for _, body := range badBounds {
-		rec := patchActivity(t, s, phoneKid, id, body)
+		rec := patchActivity(t, s, appClient, id, body)
 		if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "invalid_range" {
 			t.Fatalf("bad patch %s = %d %s, want 400 invalid_range", body, rec.Code, rec.Body.String())
 		}
 		_ = errorMessage(t, rec)
-		if got := activityList(t, s, webKid, dayKey); !reflect.DeepEqual(got, trimmedList) {
+		if got := activityList(t, s, dashboardClient, dayKey); !reflect.DeepEqual(got, trimmedList) {
 			t.Fatalf("rejected patch changed activities: %+v", got)
 		}
 	}
@@ -212,15 +213,15 @@ func TestActivityOverlayTrimDeleteRestoreChangesListCaloriesAndRebuild(t *testin
 		name string
 		rec  *httptest.ResponseRecorder
 	}{
-		{"patch", patchActivity(t, s, webKid, id, trimBody)},
-		{"delete", deleteActivity(t, s, webKid, id)},
-		{"restore", restoreActivity(t, s, webKid, id)},
-		{"keep", keepActivity(t, s, webKid, id)},
-		{"create", postActivity(t, s, webKid, map[string]any{
+		{"patch", patchActivity(t, s, dashboardClient, id, trimBody)},
+		{"delete", deleteActivity(t, s, dashboardClient, id)},
+		{"restore", restoreActivity(t, s, dashboardClient, id)},
+		{"keep", keepActivity(t, s, dashboardClient, id)},
+		{"create", postActivity(t, s, dashboardClient, map[string]any{
 			"dayKey": dayKey, "start": started.Format(time.RFC3339),
 			"end": started.Add(time.Hour).Format(time.RFC3339), "sportId": "run",
 		})},
-		{"dismiss", dismissSuggestion(t, s, webKid, id)},
+		{"dismiss", dismissSuggestion(t, s, dashboardClient, id)},
 	}
 	for _, write := range webWrites {
 		if write.rec.Code != http.StatusForbidden || errorCode(t, write.rec) != "forbidden" {
@@ -232,11 +233,11 @@ func TestActivityOverlayTrimDeleteRestoreChangesListCaloriesAndRebuild(t *testin
 		name string
 		rec  *httptest.ResponseRecorder
 	}{
-		{"patch", patchActivity(t, s, phoneKid, "u0", trimBody)},
-		{"delete", deleteActivity(t, s, phoneKid, "u0")},
-		{"restore", restoreActivity(t, s, phoneKid, "u0")},
-		{"keep", keepActivity(t, s, phoneKid, "u0")},
-		{"dismiss", dismissSuggestion(t, s, phoneKid, "not-an-activity")},
+		{"patch", patchActivity(t, s, appClient, "u0", trimBody)},
+		{"delete", deleteActivity(t, s, appClient, "u0")},
+		{"restore", restoreActivity(t, s, appClient, "u0")},
+		{"keep", keepActivity(t, s, appClient, "u0")},
+		{"dismiss", dismissSuggestion(t, s, appClient, "not-an-activity")},
 	} {
 		if unknown.rec.Code != http.StatusNotFound || errorCode(t, unknown.rec) != "not_found" {
 			t.Fatalf("unknown %s = %d %s, want 404 not_found",
@@ -245,25 +246,25 @@ func TestActivityOverlayTrimDeleteRestoreChangesListCaloriesAndRebuild(t *testin
 	}
 
 	rebuilt := replayIntoFreshDB(t, s)
-	if got := activityList(t, rebuilt, webKid, dayKey); !reflect.DeepEqual(got, trimmedList) {
+	if got := activityList(t, rebuilt, dashboardClient, dayKey); !reflect.DeepEqual(got, trimmedList) {
 		t.Fatalf("rebuilt activities = %+v, want %+v", got, trimmedList)
 	}
 	if got := dailyCalories(t, rebuilt, dayKey, dayKey)[dayKey]; got == nil || *got != *trimmedKcal {
 		t.Fatalf("rebuilt dayCaloriesKcal = %v, want %d", got, *trimmedKcal)
 	}
 
-	rec = deleteActivity(t, s, phoneKid, id)
+	rec = deleteActivity(t, s, appClient, id)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("DELETE status %d: %s", rec.Code, rec.Body.String())
 	}
 	firstDeletedAt := s.queryText(t, `SELECT deleted_at::text FROM activity_edits WHERE activity_id = $1`, id)
-	if again := deleteActivity(t, s, phoneKid, id); again.Code != http.StatusNoContent {
+	if again := deleteActivity(t, s, appClient, id); again.Code != http.StatusNoContent {
 		t.Fatalf("repeated DELETE status %d: %s", again.Code, again.Body.String())
 	}
 	if got := s.queryText(t, `SELECT deleted_at::text FROM activity_edits WHERE activity_id = $1`, id); got != firstDeletedAt {
 		t.Fatalf("repeated delete changed deleted_at from %s to %s", firstDeletedAt, got)
 	}
-	if rows := activityList(t, s, webKid, dayKey); len(rows) != 0 {
+	if rows := activityList(t, s, dashboardClient, dayKey); len(rows) != 0 {
 		t.Fatalf("activities after delete = %+v, want none", rows)
 	}
 	deletedKcal := dailyCalories(t, s, dayKey, dayKey)[dayKey]
@@ -271,17 +272,17 @@ func TestActivityOverlayTrimDeleteRestoreChangesListCaloriesAndRebuild(t *testin
 		t.Fatalf("delete left dayCaloriesKcal unchanged at %d", *deletedKcal)
 	}
 	deletedRebuilt := replayIntoFreshDB(t, s)
-	if rows := activityList(t, deletedRebuilt, webKid, dayKey); len(rows) != 0 {
+	if rows := activityList(t, deletedRebuilt, dashboardClient, dayKey); len(rows) != 0 {
 		t.Fatalf("rebuilt deleted activities = %+v, want none", rows)
 	}
 
-	if rec := restoreActivity(t, s, phoneKid, id); rec.Code != http.StatusNoContent {
+	if rec := restoreActivity(t, s, appClient, id); rec.Code != http.StatusNoContent {
 		t.Fatalf("restore status %d: %s", rec.Code, rec.Body.String())
 	}
-	if again := restoreActivity(t, s, phoneKid, id); again.Code != http.StatusNoContent {
+	if again := restoreActivity(t, s, appClient, id); again.Code != http.StatusNoContent {
 		t.Fatalf("repeated restore status %d: %s", again.Code, again.Body.String())
 	}
-	if got := activityList(t, s, webKid, dayKey); !reflect.DeepEqual(got, trimmedList) {
+	if got := activityList(t, s, dashboardClient, dayKey); !reflect.DeepEqual(got, trimmedList) {
 		t.Fatalf("restored activities = %+v, want %+v", got, trimmedList)
 	}
 	if got := dailyCalories(t, s, dayKey, dayKey)[dayKey]; got == nil || *got != *trimmedKcal {
@@ -290,13 +291,13 @@ func TestActivityOverlayTrimDeleteRestoreChangesListCaloriesAndRebuild(t *testin
 
 	originalBody := fmt.Sprintf(`{"start":%q,"end":%q}`,
 		started.Format(time.RFC3339), started.Add(30*time.Minute).Format(time.RFC3339))
-	if rec := patchActivity(t, s, phoneKid, id, originalBody); rec.Code != http.StatusNoContent {
+	if rec := patchActivity(t, s, appClient, id, originalBody); rec.Code != http.StatusNoContent {
 		t.Fatalf("clear PATCH status %d: %s", rec.Code, rec.Body.String())
 	}
 	if n := s.count(t, "activity_edits"); n != 0 {
 		t.Fatalf("activity_edits after clearing = %d, want 0", n)
 	}
-	if got := activityList(t, s, webKid, dayKey); !reflect.DeepEqual(got, beforeList) {
+	if got := activityList(t, s, dashboardClient, dayKey); !reflect.DeepEqual(got, beforeList) {
 		t.Fatalf("cleared activities = %+v, want %+v", got, beforeList)
 	}
 	if got := dailyCalories(t, s, dayKey, dayKey)[dayKey]; got == nil || *got != *beforeKcal {
@@ -312,7 +313,7 @@ func TestActivityKeepAutoChangesListCaloriesAndRebuild(t *testing.T) {
 	start := day.Add(10 * time.Hour)
 	minuteUpload(t, s, "auto-detected", start, 12, 60, 60)
 
-	beforeList := activityList(t, s, webKid, dayKey)
+	beforeList := activityList(t, s, dashboardClient, dayKey)
 	if len(beforeList) != 1 || beforeList[0].Kind != "auto" || !strings.HasPrefix(beforeList[0].ID, "u") {
 		t.Fatalf("auto activities = %+v", beforeList)
 	}
@@ -322,13 +323,13 @@ func TestActivityKeepAutoChangesListCaloriesAndRebuild(t *testing.T) {
 		t.Fatalf("auto baseline dayCaloriesKcal = %v, want positive", beforeKcal)
 	}
 
-	if rec := keepActivity(t, s, phoneKid, id); rec.Code != http.StatusNoContent {
+	if rec := keepActivity(t, s, appClient, id); rec.Code != http.StatusNoContent {
 		t.Fatalf("keep status %d: %s", rec.Code, rec.Body.String())
 	}
-	if again := keepActivity(t, s, phoneKid, id); again.Code != http.StatusNoContent {
+	if again := keepActivity(t, s, appClient, id); again.Code != http.StatusNoContent {
 		t.Fatalf("repeated keep status %d: %s", again.Code, again.Body.String())
 	}
-	keptList := activityList(t, s, webKid, dayKey)
+	keptList := activityList(t, s, dashboardClient, dayKey)
 	keptRow, ok := activityByID(t, keptList, id)
 	if !ok || keptRow.Kind != "workout" || keptRow.StartedAt != beforeList[0].StartedAt ||
 		keptRow.EndedAt != beforeList[0].EndedAt || keptRow.DurationSec != beforeList[0].DurationSec {
@@ -340,14 +341,14 @@ func TestActivityKeepAutoChangesListCaloriesAndRebuild(t *testing.T) {
 	}
 
 	rebuilt := replayIntoFreshDB(t, s)
-	if got := activityList(t, rebuilt, webKid, dayKey); !reflect.DeepEqual(got, keptList) {
+	if got := activityList(t, rebuilt, dashboardClient, dayKey); !reflect.DeepEqual(got, keptList) {
 		t.Fatalf("rebuilt activities = %+v, want %+v", got, keptList)
 	}
 	if got := dailyCalories(t, rebuilt, dayKey, dayKey)[dayKey]; got == nil || *got != *keptKcal {
 		t.Fatalf("rebuilt dayCaloriesKcal = %v, want %d", got, *keptKcal)
 	}
 
-	manual := postActivity(t, s, phoneKid, map[string]any{
+	manual := postActivity(t, s, appClient, map[string]any{
 		"dayKey": dayKey, "start": start.Add(2 * time.Hour).Format(time.RFC3339),
 		"end": start.Add(3 * time.Hour).Format(time.RFC3339), "sportId": "run",
 	})
@@ -358,7 +359,7 @@ func TestActivityKeepAutoChangesListCaloriesAndRebuild(t *testing.T) {
 	if err := json.Unmarshal(manual.Body.Bytes(), &manualRow); err != nil {
 		t.Fatalf("decode manual row: %v", err)
 	}
-	rec := keepActivity(t, s, phoneKid, manualRow.ID)
+	rec := keepActivity(t, s, appClient, manualRow.ID)
 	if rec.Code != http.StatusConflict && rec.Code != http.StatusBadRequest {
 		t.Fatalf("keep non-auto = %d %s, want 409 or 400", rec.Code, rec.Body.String())
 	}
@@ -376,7 +377,7 @@ func TestManualWorkoutCreateListOverlayAndRebuild(t *testing.T) {
 	start := day.Add(10 * time.Hour)
 	end := start.Add(30 * time.Minute)
 
-	rec := postActivity(t, s, phoneKid, map[string]any{
+	rec := postActivity(t, s, appClient, map[string]any{
 		"dayKey": dayKey, "start": start.Format(time.RFC3339),
 		"end": end.Format(time.RFC3339), "sportId": "run",
 	})
@@ -396,7 +397,7 @@ func TestManualWorkoutCreateListOverlayAndRebuild(t *testing.T) {
 		created.MinHr != nil || created.Steps != nil || created.HasDetail {
 		t.Fatalf("created manual activity = %+v", created)
 	}
-	if beforeList := activityList(t, s, webKid, dayKey); len(beforeList) != 1 ||
+	if beforeList := activityList(t, s, dashboardClient, dayKey); len(beforeList) != 1 ||
 		!reflect.DeepEqual(beforeList[0], created) {
 		t.Fatalf("listed manual activity = %+v, want %+v", beforeList, created)
 	}
@@ -417,7 +418,7 @@ func TestManualWorkoutCreateListOverlayAndRebuild(t *testing.T) {
 		"start":  futureStart.Format(time.RFC3339), "end": futureEnd.Format(time.RFC3339), "sportId": "run",
 	})
 	for _, fields := range badPosts {
-		rec := postActivity(t, s, phoneKid, fields)
+		rec := postActivity(t, s, appClient, fields)
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("bad manual post %+v = %d %s, want 400", fields, rec.Code, rec.Body.String())
 		}
@@ -431,10 +432,10 @@ func TestManualWorkoutCreateListOverlayAndRebuild(t *testing.T) {
 	trimEnd := end.Add(-5 * time.Minute)
 	trimBody := fmt.Sprintf(`{"start":%q,"end":%q}`,
 		trimStart.Format(time.RFC3339), trimEnd.Format(time.RFC3339))
-	if rec := patchActivity(t, s, phoneKid, created.ID, trimBody); rec.Code != http.StatusNoContent {
+	if rec := patchActivity(t, s, appClient, created.ID, trimBody); rec.Code != http.StatusNoContent {
 		t.Fatalf("manual PATCH status %d: %s", rec.Code, rec.Body.String())
 	}
-	trimmedList := activityList(t, s, webKid, dayKey)
+	trimmedList := activityList(t, s, dashboardClient, dayKey)
 	if len(trimmedList) != 1 || trimmedList[0].ID != created.ID ||
 		trimmedList[0].StartedAt != formatUTC(trimStart) || trimmedList[0].EndedAt != formatUTC(trimEnd) ||
 		trimmedList[0].DurationSec != 1200 || trimmedList[0].SportID == nil || *trimmedList[0].SportID != "run" {
@@ -444,13 +445,13 @@ func TestManualWorkoutCreateListOverlayAndRebuild(t *testing.T) {
 	if trimmedKcal == nil || *trimmedKcal == *beforeKcal {
 		t.Fatalf("manual trimmed dayCaloriesKcal = %v, want changed from %d", trimmedKcal, *beforeKcal)
 	}
-	if rec := patchActivity(t, s, phoneKid, created.ID,
+	if rec := patchActivity(t, s, appClient, created.ID,
 		fmt.Sprintf(`{"start":%q,"end":%q}`, start.Add(-time.Minute).Format(time.RFC3339), end.Format(time.RFC3339))); rec.Code != http.StatusBadRequest {
 		t.Fatalf("manual out of bounds = %d %s, want 400", rec.Code, rec.Body.String())
 	}
 
 	rebuilt := replayIntoFreshDB(t, s)
-	if got := activityList(t, rebuilt, webKid, dayKey); !reflect.DeepEqual(got, trimmedList) {
+	if got := activityList(t, rebuilt, dashboardClient, dayKey); !reflect.DeepEqual(got, trimmedList) {
 		t.Fatalf("rebuilt manual activities = %+v, want %+v", got, trimmedList)
 	}
 	if got := dailyCalories(t, rebuilt, dayKey, dayKey)[dayKey]; got == nil || *got != *trimmedKcal {
@@ -460,19 +461,19 @@ func TestManualWorkoutCreateListOverlayAndRebuild(t *testing.T) {
 		t.Fatalf("rebuilt rows: manual=%d edits=%d", rebuilt.count(t, "manual_workouts"), rebuilt.count(t, "activity_edits"))
 	}
 
-	if rec := deleteActivity(t, s, phoneKid, created.ID); rec.Code != http.StatusNoContent {
+	if rec := deleteActivity(t, s, appClient, created.ID); rec.Code != http.StatusNoContent {
 		t.Fatalf("manual DELETE status %d: %s", rec.Code, rec.Body.String())
 	}
-	if rows := activityList(t, s, webKid, dayKey); len(rows) != 0 {
+	if rows := activityList(t, s, dashboardClient, dayKey); len(rows) != 0 {
 		t.Fatalf("manual activities after delete = %+v", rows)
 	}
 	if got := dailyCalories(t, s, dayKey, dayKey)[dayKey]; got != nil {
 		t.Fatalf("manual dayCaloriesKcal after delete = %v, want null", *got)
 	}
-	if rec := restoreActivity(t, s, phoneKid, created.ID); rec.Code != http.StatusNoContent {
+	if rec := restoreActivity(t, s, appClient, created.ID); rec.Code != http.StatusNoContent {
 		t.Fatalf("manual restore status %d: %s", rec.Code, rec.Body.String())
 	}
-	if got := activityList(t, s, webKid, dayKey); !reflect.DeepEqual(got, trimmedList) {
+	if got := activityList(t, s, dashboardClient, dayKey); !reflect.DeepEqual(got, trimmedList) {
 		t.Fatalf("restored manual activities = %+v, want %+v", got, trimmedList)
 	}
 }
@@ -517,25 +518,25 @@ func TestWorkoutSuggestionsRulesAndDismiss(t *testing.T) {
 		(started_at, kind, ended_at, sport_type, sport_name, has_detail, observed_at, session_id)
 		VALUES `+strings.Join(values, ","))
 
-	if rec := deleteActivity(t, s, phoneKid, ids["deleted"]); rec.Code != http.StatusNoContent {
+	if rec := deleteActivity(t, s, appClient, ids["deleted"]); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete suggestion row status %d: %s", rec.Code, rec.Body.String())
 	}
-	if rec := keepActivity(t, s, phoneKid, ids["kept"]); rec.Code != http.StatusNoContent {
+	if rec := keepActivity(t, s, appClient, ids["kept"]); rec.Code != http.StatusNoContent {
 		t.Fatalf("keep suggestion row status %d: %s", rec.Code, rec.Body.String())
 	}
-	if rec := dismissSuggestion(t, s, phoneKid, ids["dismissed"]); rec.Code != http.StatusNoContent {
+	if rec := dismissSuggestion(t, s, appClient, ids["dismissed"]); rec.Code != http.StatusNoContent {
 		t.Fatalf("dismiss status %d: %s", rec.Code, rec.Body.String())
 	}
 	firstDismissedAt := s.queryText(t, `SELECT dismissed_at::text FROM activity_edits WHERE activity_id = $1`, ids["dismissed"])
-	if rec := dismissSuggestion(t, s, phoneKid, ids["dismissed"]); rec.Code != http.StatusNoContent {
+	if rec := dismissSuggestion(t, s, appClient, ids["dismissed"]); rec.Code != http.StatusNoContent {
 		t.Fatalf("repeated dismiss status %d: %s", rec.Code, rec.Body.String())
 	}
 	if got := s.queryText(t, `SELECT dismissed_at::text FROM activity_edits WHERE activity_id = $1`, ids["dismissed"]); got != firstDismissedAt {
 		t.Fatalf("repeated dismiss changed dismissed_at from %s to %s", firstDismissedAt, got)
 	}
 
-	for _, kid := range []string{webKid, phoneKid} {
-		got := suggestionsList(t, s, kid)
+	for _, client := range []auth.Client{dashboardClient, appClient} {
+		got := suggestionsList(t, s, client)
 		wantIDs := []string{ids["newest"], ids["normal"], ids["oldest"]}
 		if len(got) != len(wantIDs) {
 			t.Fatalf("suggestions = %+v, want %v", got, wantIDs)
@@ -555,17 +556,17 @@ func TestWorkoutSuggestionsRulesAndDismiss(t *testing.T) {
 	}
 
 	newestID := ids["newest"]
-	if rec := dismissSuggestion(t, s, phoneKid, newestID); rec.Code != http.StatusNoContent {
+	if rec := dismissSuggestion(t, s, appClient, newestID); rec.Code != http.StatusNoContent {
 		t.Fatalf("dismiss newest status %d: %s", rec.Code, rec.Body.String())
 	}
-	after := suggestionsList(t, s, webKid)
+	after := suggestionsList(t, s, dashboardClient)
 	if len(after) != 2 || after[0].ID != ids["normal"] || after[1].ID != ids["oldest"] {
 		t.Fatalf("suggestions after dismiss = %+v", after)
 	}
-	if rec := dismissSuggestion(t, s, phoneKid, "unknown-id"); rec.Code != http.StatusNotFound {
+	if rec := dismissSuggestion(t, s, appClient, "unknown-id"); rec.Code != http.StatusNotFound {
 		t.Fatalf("dismiss unknown = %d %s, want 404", rec.Code, rec.Body.String())
 	}
-	if rec := dismissSuggestion(t, s, webKid, ids["normal"]); rec.Code != http.StatusForbidden {
+	if rec := dismissSuggestion(t, s, dashboardClient, ids["normal"]); rec.Code != http.StatusForbidden {
 		t.Fatalf("web dismiss = %d %s, want 403", rec.Code, rec.Body.String())
 	}
 }

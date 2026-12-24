@@ -85,8 +85,8 @@ func TestReplayWorkoutEffectSameDayRetry(t *testing.T) {
 	catalog := workoutEffectCatalogJSON("2026-12-18T18:30:01Z", "")
 
 	served := func() (string, string) {
-		recovery := s.get(t, webKid, "/api/recovery-time", "date=2026-12-18")
-		detail := s.get(t, webKid, "/api/activities/"+workoutID, "")
+		recovery := s.get(t, dashboardClient, "/api/recovery-time", "date=2026-12-18")
+		detail := s.get(t, dashboardClient, "/api/activities/"+workoutID, "")
 		if recovery.Code != 200 || detail.Code != 200 {
 			t.Fatalf("served status recovery %d detail %d", recovery.Code, detail.Code)
 		}
@@ -188,8 +188,8 @@ func TestReplayRecoveryHRSameDayRetry(t *testing.T) {
 	catalog := recoveryHRCatalogJSON("")
 
 	served := func() (string, string) {
-		recovery := s.get(t, webKid, "/api/recovery-time", "date=2026-12-18")
-		detail := s.get(t, webKid, "/api/activities/"+workoutID, "")
+		recovery := s.get(t, dashboardClient, "/api/recovery-time", "date=2026-12-18")
+		detail := s.get(t, dashboardClient, "/api/activities/"+workoutID, "")
 		if recovery.Code != 200 || detail.Code != 200 {
 			t.Fatalf("served status recovery %d detail %d", recovery.Code, detail.Code)
 		}
@@ -281,7 +281,7 @@ func TestReplayRecoveryHRSameDayRetry(t *testing.T) {
 		Types   map[string]*string `json:"types"`
 		Cursors map[string]string  `json:"cursors"`
 	}
-	decodeRouteBody(t, s.get(t, webKid, "/api/metrics/coverage", ""), &cov)
+	decodeRouteBody(t, s.get(t, dashboardClient, "/api/metrics/coverage", ""), &cov)
 	if cov.Types["0x46"] != nil || cov.Cursors["0x46"] != nextStart {
 		t.Fatalf("coverage 0x46 type %v cursor %q", cov.Types["0x46"], cov.Cursors["0x46"])
 	}

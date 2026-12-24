@@ -118,7 +118,7 @@ func TestNewDBParallel(t *testing.T) {
 				t.Fatalf("query schema object: %v", err)
 			}
 			if !schemaApplied {
-				t.Fatalf("%s was not applied to %s", schemaFileName, name)
+				t.Fatalf("the schema was not applied to %s", name)
 			}
 		})
 	}

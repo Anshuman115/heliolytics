@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -128,7 +129,7 @@ FROM activities WHERE kind = 'workout'`); got != "1782094816|6|5383|5383|63|true
 		t.Fatalf("activities summary = %s", got)
 	}
 
-	recorder := s.get(t, phoneKid, "/api/activities", "from=2026-06-22&to=2026-06-22")
+	recorder := s.get(t, appClient, "/api/activities", "from=2026-06-22&to=2026-06-22")
 	if recorder.Code != 200 {
 		t.Fatalf("activities status %d: %s", recorder.Code, recorder.Body.String())
 	}
@@ -172,7 +173,14 @@ FROM activities WHERE kind = 'workout'`); got != "1782094816|6|5383|5383|63|true
 	activity := decoded.Activities[0]
 	if activity.Kind != "workout" || activity.SportType != 92 || activity.SportName != "Badminton" ||
 		activity.StartedAt != "2026-06-22T02:20:16Z" || activity.EndedAt != "2026-06-22T03:49:59Z" ||
-		activity.Steps != nil || !activity.HasDetail {
+		!activity.HasDetail {
 		t.Fatalf("activity = %+v, want the June fixture workout", activity)
+	}
+	// The strap sends no step total for badminton, so the minutes inside the
+	// workout are served.
+	counted := s.queryText(t, `SELECT sum(steps)::text FROM step_samples
+WHERE NOT out_of_range AND sampled_at >= '2026-06-22T02:20:16Z' AND sampled_at < '2026-06-22T03:49:59Z'`)
+	if activity.Steps == nil || strconv.Itoa(*activity.Steps) != counted {
+		t.Fatalf("steps = %v, want %s from the stored minutes", activity.Steps, counted)
 	}
 }

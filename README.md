@@ -1,57 +1,75 @@
-# Heliolytics API
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/images/wordmark-white.svg">
+    <img src=".github/images/wordmark-black.svg" alt="Heliolytics" width="340">
+  </picture>
+</p>
 
-Heliolytics is the Go backend of a personal wearable dashboard. It accepts raw band uploads, parses them, stores the results in PostgreSQL with TimescaleDB, and serves the phone and web clients.
+<h3 align="center">Self-hosted health analytics for the Amazfit Helio Strap</h3>
 
-## What the service does
+<p align="center">
+  <a href="https://heliolytics.anshuman115.in">Website</a> ·
+  <a href="https://dashboard-heliolytics.anshuman115.in/demo/">Live demo</a> ·
+  <a href="https://heliolytics.anshuman115.in/self-hosting/">Setup guide</a> ·
+  <a href="https://github.com/Anshuman115/heliolytics-app/releases/latest">Android app</a>
+</p>
 
-- It accepts twelve band data types:
-  - activity minutes
-  - workout summaries and workout details
-  - PAI
-  - stress
-  - spot SpO2 and sleep SpO2
-  - skin temperature
-  - respiration
-  - continuous heart rate
-  - main sleep with naps
-  - HRV
-- It keeps every accepted raw upload. `cmd/rebuild` can replay the stored bytes into a disposable test database to check a parser change.
-- It writes the daily summaries from the canonical stored rows inside the ingest transaction. A day exists only while a stored observation supports it. Unknown metrics stay null, never zero. A losing observation never creates a day.
-- It stores the readiness of each IST day with its components and status. A day without enough inputs reports that status and no score.
-- It reports coverage for eleven measured type codes. It keeps `0x26` raw only, and `0x26` never counts as SpO2 data.
-- It authenticates two fixed credentials with HMAC-signed requests. `phone` can read and write, and `web` can only read. There are no user accounts and no third-party AI service.
-- It has no historical import. A fresh database gets health and profile data only through signed app requests.
+<a href="https://dashboard-heliolytics.anshuman115.in/demo/"><img src=".github/images/hero.webp" alt="The Heliolytics dashboard and Android app, with sample data"></a>
 
-## Three repositories
+## What is Heliolytics?
 
-| Repository | Responsibility |
-|---|---|
-| heliolytics-app | Pair with the strap, fetch bytes, upload, show server results |
-| heliolytics | Parse bytes, store samples, calculate daily summaries, serve JSON |
-| heliolytics-web | Read the API on the Next.js server, then draw charts |
+The Helio Strap has no screen. Heliolytics reads it over Bluetooth, stores everything on a server you own, and shows you how you slept, how recovered you are and how hard you trained.
 
-The server owns the parsing and the sync watermarks. The phone does not decode stored health history.
+It has three parts: an Android app, a server and a browser dashboard. This repository is the server. You can click through the [demo](https://dashboard-heliolytics.anshuman115.in/demo/) without installing anything.
 
-## Read the code
+## What you get
 
-| Document | Read for |
-|---|---|
-| [Learn Go through this backend](docs/features/go-basics.md) | Language basics with examples from this code |
-| [Follow a Go request](docs/features/go-request-walkthrough.md) | Handler, query and JSON response path |
-| [Metrics API](docs/features/metrics-api.md) | Routes, parameters and responses |
-| [Storage and schema](docs/features/storage-and-schema.md) | Tables, keys, grants and rebuild guard |
-| [Ingest and parsing](docs/features/ingest-and-parsing.md) | Upload handling and per-type parsers |
-| [Authentication](docs/features/auth-and-security.md) | Signing, nonces, rate limits and configuration |
-| [Readiness score](docs/features/readiness-score.md) | Inputs, weights and thresholds |
-| [Deployment](docs/features/deploy.md) | Compose services, scripts and configuration |
+- **Recovery score:** one number each morning, from your HRV, resting heart rate, sleep, breathing, skin temperature and the previous day's training. It compares you with your own normal and needs 14 nights to learn it.
+- **Sleep:** stages, naps, a sleep score and what pulled it up or down.
+- **Heart and body:** heart rate through the day, HRV, SpO2, stress, breathing and skin temperature.
+- **Workouts:** the ones the strap records, plus runs, gym sets and intervals you record on the phone.
+- **Trends:** any metric over a week, a month or a year.
+- **Backups:** one every day and one before every update.
 
-## Stack
+![Today, a night's sleep, a year of recovery and a live run in the Android app](.github/images/app.webp)
 
-The module path is `github.com/Anshuman115/heliolytics`. `go.mod` sets Go 1.26.12 and requires pgx/v5 v5.9.2, plus indirect dependencies such as `golang.org/x/text` v0.41.0. HTTP uses the standard library. PostgreSQL 16 with TimescaleDB 2.30 stores the data. sqlc generates most of the query layer. Docker Compose runs the database, the API, the web app and the optional Adminer. The Cloudflare tunnel connector runs as a separate Compose project.
+## Install
 
-## Run and verify
+You need a Linux machine with Docker and 2 GB of memory, an Android phone, and a Helio Strap that was paired once with the Zepp app.
 
-These commands need Go 1.26.12. The server also needs a database and the configuration in [Authentication](docs/features/auth-and-security.md).
+```sh
+curl -fsSL https://github.com/Anshuman115/heliolytics/releases/latest/download/setup.sh | bash
+```
+
+Setup asks for a password and how your phone will reach the server, then prints an address. Type both into the [Android app](https://github.com/Anshuman115/heliolytics-app/releases/latest) and pair your strap. The [setup guide](https://heliolytics.anshuman115.in/self-hosting/) walks through every step.
+
+To update later, run `./heliolytics update`. If the new version does not start, it goes back to the old one.
+
+## Your data
+
+Your data is stored on your server. There is no Heliolytics account to create, and no AI service reads your data. The dashboard runs in your browser and talks straight to your server.
+
+If you use Cloudflare Tunnel to reach the server, traffic passes through Cloudflare. Tailscale or your own domain avoids that.
+
+Recovery is a fitness estimate and not medical advice.
+
+## The other repositories
+
+- [heliolytics-app](https://github.com/Anshuman115/heliolytics-app): the Android app
+- [heliolytics-web](https://github.com/Anshuman115/heliolytics-web): the website and the dashboard
+
+## Documentation
+
+- [Self-hosting](docs/features/self-hosting.md): updates, backups and moving to another machine
+- [How the recovery score works](docs/features/readiness-score.md)
+- [Sign-in and security](docs/features/auth-and-security.md)
+- [How strap data is read](docs/features/ingest-and-parsing.md) and [stored](docs/features/storage-and-schema.md)
+- [API reference](docs/features/metrics-api.md)
+- New to Go? [Learn it through this code](docs/features/go-basics.md), then [follow one request](docs/features/go-request-walkthrough.md)
+
+## Development
+
+The server is written in Go 1.26 and uses PostgreSQL 16 with TimescaleDB.
 
 ```sh
 go run ./cmd/server
@@ -59,8 +77,8 @@ go test -count=1 ./...
 go vet ./...
 ```
 
-`-count=1` turns off the test cache. The database tests need `TEST_DATABASE_URL`, `HELIOLYTICS_TEST_DB_CONTAINER_ID` and `HELIOLYTICS_TEST_DB_IMAGE`. Each test creates its own database and applies `schema.sql`. A test fails, and never skips, when a database setting or fixture is missing.
+The server needs a database and the settings in [Sign-in and security](docs/features/auth-and-security.md). The database tests also need `TEST_DATABASE_URL`, `HELIOLYTICS_TEST_DB_CONTAINER_ID` and `HELIOLYTICS_TEST_DB_IMAGE`; without them they fail. `.github/ci/backend.sh` runs everything CI runs, and `selfhost/test.sh` tests the installer.
 
-`.github/ci/backend.sh` runs the full CI gate. It needs Docker, and it adds the race detector, `govulncheck` and a short fuzz run.
+## License
 
-[Apache License 2.0](LICENSE).
+[Apache 2.0](LICENSE). Heliolytics is an independent project and is not affiliated with Amazfit or Zepp.

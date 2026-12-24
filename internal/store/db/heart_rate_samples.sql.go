@@ -207,6 +207,52 @@ func (q *Queries) ListHeartRateMinuteSeries(ctx context.Context, arg ListHeartRa
 	return items, nil
 }
 
+const listHeartRateMinutesInWindows = `-- name: ListHeartRateMinutesInWindows :many
+SELECT w.id::text AS id, s.sampled_at, s.bpm
+FROM (
+  SELECT unnest($1::text[]) AS id,
+    unnest($2::timestamptz[]) AS started_at,
+    unnest($3::timestamptz[]) AS ended_at
+) w
+JOIN heart_rate_samples s
+  ON s.sampled_at >= w.started_at AND s.sampled_at <= w.ended_at
+  AND s.source = '0x01'
+  AND NOT s.out_of_range
+ORDER BY s.sampled_at ASC
+`
+
+type ListHeartRateMinutesInWindowsParams struct {
+	Ids    []string             `json:"ids"`
+	Starts []pgtype.Timestamptz `json:"starts"`
+	Ends   []pgtype.Timestamptz `json:"ends"`
+}
+
+type ListHeartRateMinutesInWindowsRow struct {
+	ID        string             `json:"id"`
+	SampledAt pgtype.Timestamptz `json:"sampled_at"`
+	Bpm       int16              `json:"bpm"`
+}
+
+func (q *Queries) ListHeartRateMinutesInWindows(ctx context.Context, arg ListHeartRateMinutesInWindowsParams) ([]ListHeartRateMinutesInWindowsRow, error) {
+	rows, err := q.db.Query(ctx, listHeartRateMinutesInWindows, arg.Ids, arg.Starts, arg.Ends)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListHeartRateMinutesInWindowsRow{}
+	for rows.Next() {
+		var i ListHeartRateMinutesInWindowsRow
+		if err := rows.Scan(&i.ID, &i.SampledAt, &i.Bpm); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listHeartRateSamples = `-- name: ListHeartRateSamples :many
 SELECT sampled_at, source, bpm, session_id, observed_at
 FROM heart_rate_samples

@@ -3,8 +3,11 @@ package store
 import (
 	"context"
 	"errors"
+	"net/url"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/testutil"
 )
 
 func TestWithTxRollsBackOnError(t *testing.T) {
@@ -40,6 +43,88 @@ func TestWithTxCommitsOnSuccess(t *testing.T) {
 	}
 	if n := countRows(t, st, "coverage"); n != 1 {
 		t.Fatalf("coverage rows after commit = %d, want 1", n)
+	}
+}
+
+func TestWithTxRunsAgainAfterADeadlock(t *testing.T) {
+	const deadlock = `DO $$ BEGIN RAISE EXCEPTION 'deadlock detected' USING ERRCODE = '40P01'; END $$`
+	const otherError = `DO $$ BEGIN RAISE EXCEPTION 'boom' USING ERRCODE = 'P0001'; END $$`
+	cases := []struct {
+		name     string
+		sql      string
+		failures int
+		runs     int
+		rows     int64
+	}{
+		{"one deadlock", deadlock, 1, 2, 1},
+		{"deadlock every time", deadlock, maxWriteAttempt, maxWriteAttempt, 0},
+		{"another error", otherError, 1, 1, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := newTestStore(t)
+			ctx := context.Background()
+			runs := 0
+			err := st.WithTx(ctx, func(tx *Tx) error {
+				runs++
+				if _, err := tx.tx.Exec(ctx,
+					`INSERT INTO coverage (type_code, data_through) VALUES ('0x13', now())`); err != nil {
+					return err
+				}
+				if runs <= tc.failures {
+					_, err := tx.tx.Exec(ctx, tc.sql)
+					return err
+				}
+				return nil
+			})
+			if runs != tc.runs || (err == nil) != (tc.rows == 1) {
+				t.Fatalf("runs = %d err = %v, want %d runs", runs, err, tc.runs)
+			}
+			if n := countRows(t, st, "coverage"); n != tc.rows {
+				t.Fatalf("coverage rows = %d, want %d", n, tc.rows)
+			}
+		})
+	}
+}
+
+func TestWithTxTimesOutBehindALongSave(t *testing.T) {
+	dsn := testutil.NewDB(t)
+	ctx := context.Background()
+	open := func(dsn string) *Store {
+		st, err := New(ctx, dsn)
+		if err != nil {
+			t.Fatalf("open store: %v", err)
+		}
+		t.Cleanup(st.Close)
+		return st
+	}
+	target, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatalf("parse dsn: %v", err)
+	}
+	query := target.Query()
+	query.Set("statement_timeout", "100")
+	target.RawQuery = query.Encode()
+	long, waiting := open(dsn), open(target.String())
+
+	ran := false
+	if err := long.WithTx(ctx, func(*Tx) error {
+		err := waiting.WithTx(ctx, func(*Tx) error {
+			ran = true
+			return nil
+		})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err = %v, want a deadline", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("long save: %v", err)
+	}
+	if ran {
+		t.Fatal("the second save ran without the lock")
+	}
+	if err := waiting.WithTx(ctx, func(*Tx) error { return nil }); err != nil {
+		t.Fatalf("save after the lock is free: %v", err)
 	}
 }
 

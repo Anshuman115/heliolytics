@@ -30,10 +30,10 @@ type breathingAPIBody struct {
 	Reason  *string             `json:"reason"`
 }
 
-func breathingMux(t *testing.T, keys auth.KeySet) (http.Handler, *store.Store) {
+func breathingMux(t *testing.T) (http.Handler, *store.Store) {
 	t.Helper()
 	st := testStore(t)
-	handler := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
+	handler := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	return handler, st
 }
 
@@ -62,10 +62,10 @@ func seedBreathingNight(t *testing.T, st *store.Store, session string, belong ti
 		VALUES ($1, 18600, 77, 98, 1, 0, $2, $3, $1)`, belong, events, session)
 }
 
-func getBreathing(t *testing.T, handler http.Handler, keys auth.KeySet, target string) (*breathingAPIBody, *httptest.ResponseRecorder) {
+func getBreathing(t *testing.T, handler http.Handler, target string) (*breathingAPIBody, *httptest.ResponseRecorder) {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, target, nil)
-	signRequest(t, keys, "web", req, nil)
+	authorize(req, auth.ClientDashboard)
 	recorder := serve(handler, req)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
@@ -76,10 +76,9 @@ func getBreathing(t *testing.T, handler http.Handler, keys auth.KeySet, target s
 }
 
 func TestBreathingEmptyAndInvalidDate(t *testing.T) {
-	keys := testKeys()
-	handler, _ := breathingMux(t, keys)
+	handler, _ := breathingMux(t)
 
-	body, _ := getBreathing(t, handler, keys, "/api/breathing?date=2026-12-06")
+	body, _ := getBreathing(t, handler, "/api/breathing?date=2026-12-06")
 	if body.DayKey != "2026-12-06" || body.Events != nil || body.PerHour != nil ||
 		body.Band != nil || body.Reason == nil || *body.Reason != "no_night" {
 		t.Fatalf("empty body = %+v", body)
@@ -100,7 +99,7 @@ func TestBreathingEmptyAndInvalidDate(t *testing.T) {
 		"/api/breathing?date=2026-12-06&date=2026-12-05",
 	} {
 		req := httptest.NewRequest(http.MethodGet, target, nil)
-		signRequest(t, keys, "web", req, nil)
+		authorize(req, auth.ClientDashboard)
 		recorder := serve(handler, req)
 		if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != "invalid_date" {
 			t.Fatalf("%s = %d %s", target, recorder.Code, recorder.Body.String())
@@ -108,7 +107,7 @@ func TestBreathingEmptyAndInvalidDate(t *testing.T) {
 	}
 
 	wrong := httptest.NewRequest(http.MethodPost, "/api/breathing", nil)
-	signRequest(t, keys, "web", wrong, nil)
+	authorize(wrong, auth.ClientDashboard)
 	recorder := serve(handler, wrong)
 	if recorder.Code != http.StatusMethodNotAllowed || recorder.Header().Get("Allow") != http.MethodGet {
 		t.Fatalf("wrong method = %d allow=%q", recorder.Code, recorder.Header().Get("Allow"))
@@ -121,7 +120,6 @@ func TestBreathingEmptyAndInvalidDate(t *testing.T) {
 }
 
 func TestBreathingPerHourThresholds(t *testing.T) {
-	keys := testKeys()
 	day, err := health.ParseDay("2026-12-06")
 	if err != nil {
 		t.Fatal(err)
@@ -140,11 +138,11 @@ func TestBreathingPerHourThresholds(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			handler, st := breathingMux(t, keys)
+			handler, st := breathingMux(t)
 			seedBreathingSession(t, st, "breathing-api")
 			seedBreathingSleep(t, st, "breathing-api", day, tc.asleepMins)
 			seedBreathingNight(t, st, "breathing-api", day, tc.events)
-			body, _ := getBreathing(t, handler, keys, "/api/breathing?date=2026-12-06")
+			body, _ := getBreathing(t, handler, "/api/breathing?date=2026-12-06")
 			if body.Events == nil || *body.Events != tc.events {
 				t.Fatalf("events = %v, want %d", body.Events, tc.events)
 			}
@@ -162,55 +160,54 @@ func TestBreathingPerHourThresholds(t *testing.T) {
 }
 
 func TestBreathingDeletedTrimmedAndMultipleNights(t *testing.T) {
-	keys := testKeys()
 	day, err := health.ParseDay("2026-12-06")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Run("deleted sleep keeps events and drops perHour", func(t *testing.T) {
-		handler, st := breathingMux(t, keys)
+		handler, st := breathingMux(t)
 		seedBreathingSession(t, st, "breathing-api")
 		start := seedBreathingSleep(t, st, "breathing-api", day, 300)
 		id := health.SleepSessionID(health.SleepRow{DayKey: day, StartedAt: start}, false)
 		seed(t, st, `INSERT INTO sleep_edits (id, deleted_at, updated_at) VALUES ($1, now(), now())`, id)
 		seedBreathingNight(t, st, "breathing-api", day, 6)
-		body, _ := getBreathing(t, handler, keys, "/api/breathing?date=2026-12-06")
+		body, _ := getBreathing(t, handler, "/api/breathing?date=2026-12-06")
 		if body.Events == nil || *body.Events != 6 || body.PerHour != nil ||
 			body.Reason == nil || *body.Reason != "no_main_sleep" {
 			t.Fatalf("deleted body = %+v", body)
 		}
 	})
 	t.Run("trimmed sleep keeps events and drops perHour", func(t *testing.T) {
-		handler, st := breathingMux(t, keys)
+		handler, st := breathingMux(t)
 		seedBreathingSession(t, st, "breathing-api")
 		start := seedBreathingSleep(t, st, "breathing-api", day, 300)
 		id := health.SleepSessionID(health.SleepRow{DayKey: day, StartedAt: start}, false)
 		seed(t, st, `INSERT INTO sleep_edits (id, edited_start, edited_end, updated_at)
 			VALUES ($1, $2, $3, now())`, id, start.Add(10*time.Minute), start.Add(290*time.Minute))
 		seedBreathingNight(t, st, "breathing-api", day, 6)
-		body, _ := getBreathing(t, handler, keys, "/api/breathing?date=2026-12-06")
+		body, _ := getBreathing(t, handler, "/api/breathing?date=2026-12-06")
 		if body.Events == nil || *body.Events != 6 || body.PerHour != nil ||
 			body.Reason == nil || *body.Reason != "trimmed" {
 			t.Fatalf("trimmed body = %+v", body)
 		}
 	})
 	t.Run("multiple nights null events and perHour", func(t *testing.T) {
-		handler, st := breathingMux(t, keys)
+		handler, st := breathingMux(t)
 		seedBreathingSession(t, st, "breathing-api")
 		seedBreathingSleep(t, st, "breathing-api", day, 300)
 		seedBreathingNight(t, st, "breathing-api", day, 4)
 		seedBreathingNight(t, st, "breathing-api", day.Add(time.Hour), 7)
-		body, _ := getBreathing(t, handler, keys, "/api/breathing?date=2026-12-06")
+		body, _ := getBreathing(t, handler, "/api/breathing?date=2026-12-06")
 		if body.Events != nil || body.PerHour != nil ||
 			body.Reason == nil || *body.Reason != "multiple_nights" {
 			t.Fatalf("multiple body = %+v", body)
 		}
 	})
 	t.Run("no main sleep keeps events", func(t *testing.T) {
-		handler, st := breathingMux(t, keys)
+		handler, st := breathingMux(t)
 		seedBreathingSession(t, st, "breathing-api")
 		seedBreathingNight(t, st, "breathing-api", day, 6)
-		body, _ := getBreathing(t, handler, keys, "/api/breathing?date=2026-12-06")
+		body, _ := getBreathing(t, handler, "/api/breathing?date=2026-12-06")
 		if body.Events == nil || *body.Events != 6 || body.PerHour != nil ||
 			body.Reason == nil || *body.Reason != "no_main_sleep" {
 			t.Fatalf("no main sleep body = %+v", body)
@@ -219,12 +216,11 @@ func TestBreathingDeletedTrimmedAndMultipleNights(t *testing.T) {
 }
 
 func TestBreathingBandAndNights7(t *testing.T) {
-	keys := testKeys()
 	target, err := health.ParseDay("2026-12-20")
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, st := breathingMux(t, keys)
+	handler, st := breathingMux(t)
 	seedBreathingSession(t, st, "breathing-band")
 	for offset := 14; offset >= 1; offset-- {
 		day := target.AddDate(0, 0, -offset)
@@ -238,7 +234,7 @@ func TestBreathingBandAndNights7(t *testing.T) {
 	seedBreathingSleep(t, st, "breathing-band", target, 300)
 	seedBreathingNight(t, st, "breathing-band", target, 14)
 
-	body, _ := getBreathing(t, handler, keys, "/api/breathing?date=2026-12-20")
+	body, _ := getBreathing(t, handler, "/api/breathing?date=2026-12-20")
 	if body.Events == nil || *body.Events != 14 || body.PerHour == nil || *body.PerHour != 2.8 ||
 		body.Reason != nil {
 		t.Fatalf("target body = %+v", body)
@@ -262,7 +258,7 @@ func TestBreathingBandAndNights7(t *testing.T) {
 	}
 
 	t.Run("fewer than seven nights gives no band", func(t *testing.T) {
-		handler, st := breathingMux(t, keys)
+		handler, st := breathingMux(t)
 		seedBreathingSession(t, st, "breathing-band-short")
 		for offset := 6; offset >= 1; offset-- {
 			day := target.AddDate(0, 0, -offset)
@@ -271,7 +267,7 @@ func TestBreathingBandAndNights7(t *testing.T) {
 		}
 		seedBreathingSleep(t, st, "breathing-band-short", target, 300)
 		seedBreathingNight(t, st, "breathing-band-short", target, 14)
-		body, _ := getBreathing(t, handler, keys, "/api/breathing?date=2026-12-20")
+		body, _ := getBreathing(t, handler, "/api/breathing?date=2026-12-20")
 		if body.Band != nil {
 			t.Fatalf("band = %+v, want null with 6 prior values", body.Band)
 		}

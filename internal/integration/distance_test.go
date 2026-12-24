@@ -34,7 +34,7 @@ type distanceRouteBody struct {
 func decodeDistanceRoute(t *testing.T, s *stack, query string) distanceRouteBody {
 	t.Helper()
 	var body distanceRouteBody
-	decodeRouteBody(t, s.get(t, webKid, "/api/distance", query), &body)
+	decodeRouteBody(t, s.get(t, dashboardClient, "/api/distance", query), &body)
 	return body
 }
 
@@ -109,7 +109,7 @@ func TestDistanceRoutePopulated(t *testing.T) {
 
 func TestDistanceRouteEmptyDay(t *testing.T) {
 	s := newStack(t)
-	rec := s.get(t, webKid, "/api/distance", "date=2026-11-30")
+	rec := s.get(t, dashboardClient, "/api/distance", "date=2026-11-30")
 	var raw map[string]json.RawMessage
 	decodeRouteBody(t, rec, &raw)
 	if string(raw["totalM"]) != "null" || string(raw["hourly"]) != "[]" ||
@@ -135,17 +135,17 @@ func TestDistanceRouteEmptyDay(t *testing.T) {
 func TestDistanceRouteValidationAndAuth(t *testing.T) {
 	s := newStack(t)
 	for _, query := range []string{"date=2026-13-01", "date=nope", "date=2026-11-30&date=2026-11-29"} {
-		rec := s.get(t, webKid, "/api/distance", query)
+		rec := s.get(t, dashboardClient, "/api/distance", query)
 		if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "invalid_date" {
 			t.Fatalf("bad query %q = %d %s", query, rec.Code, rec.Body.String())
 		}
 	}
-	wrong := s.serve(s.newRequest(t, phoneKid, http.MethodPost, "/api/distance", "", nil, ""))
+	wrong := s.serve(s.newRequest(t, appClient, http.MethodPost, "/api/distance", "", nil, ""))
 	if wrong.Code != http.StatusMethodNotAllowed || wrong.Header().Get("Allow") != http.MethodGet {
 		t.Fatalf("wrong method = %d allow=%q", wrong.Code, wrong.Header().Get("Allow"))
 	}
-	unsigned := s.serve(mustNewRequest(t, http.MethodGet, "/api/distance?date=2026-11-30"))
-	if unsigned.Code != http.StatusUnauthorized {
-		t.Fatalf("unsigned status = %d", unsigned.Code)
+	anonymous := s.serve(mustNewRequest(t, http.MethodGet, "/api/distance?date=2026-11-30"))
+	if anonymous.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous status = %d", anonymous.Code)
 	}
 }

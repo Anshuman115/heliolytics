@@ -31,7 +31,7 @@ func TestActivityDetailTrimmedBoundsAndWindow(t *testing.T) {
 	trimStart := time.Date(2026, 12, 6, 18, 40, 0, 0, time.UTC)
 	trimEnd := time.Date(2026, 12, 6, 19, 20, 0, 0, time.UTC)
 	body := fmt.Sprintf(`{"start":%q,"end":%q}`, trimStart.Format(time.RFC3339), trimEnd.Format(time.RFC3339))
-	if rec := patchActivity(t, s, phoneKid, id, body); rec.Code != http.StatusNoContent {
+	if rec := patchActivity(t, s, appClient, id, body); rec.Code != http.StatusNoContent {
 		t.Fatalf("trim status %d: %s", rec.Code, rec.Body.String())
 	}
 
@@ -67,10 +67,10 @@ func TestActivityDetailDeletedWorkoutIsNotFound(t *testing.T) {
 	track := start.Unix()
 	seedDetailWorkout(t, s, start, start.Add(time.Hour), 92, &track, nil, nil, false)
 	id := "w" + strconv.FormatInt(start.Unix(), 10)
-	if rec := deleteActivity(t, s, phoneKid, id); rec.Code != http.StatusNoContent {
+	if rec := deleteActivity(t, s, appClient, id); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete status %d: %s", rec.Code, rec.Body.String())
 	}
-	rec := s.get(t, webKid, "/api/activities/"+id, "")
+	rec := s.get(t, dashboardClient, "/api/activities/"+id, "")
 	if rec.Code != http.StatusNotFound || errorCode(t, rec) != "not_found" {
 		t.Fatalf("deleted detail = %d %s", rec.Code, rec.Body.String())
 	}
@@ -88,7 +88,7 @@ func TestActivityDetailKeptAutoWorkout(t *testing.T) {
 		t.Fatalf("seed auto activity: %v", err)
 	}
 	id := "u" + strconv.FormatInt(start.Unix(), 10)
-	if rec := keepActivity(t, s, phoneKid, id); rec.Code != http.StatusNoContent {
+	if rec := keepActivity(t, s, appClient, id); rec.Code != http.StatusNoContent {
 		t.Fatalf("keep status %d: %s", rec.Code, rec.Body.String())
 	}
 	body, raw := decodeActivityDetail(t, s, id)
@@ -120,7 +120,7 @@ func TestActivityDetailManualWorkout(t *testing.T) {
 	day := health.Day(2026, time.December, 6)
 	start := day.Add(10 * time.Hour)
 	end := start.Add(30 * time.Minute)
-	rec := postActivity(t, s, phoneKid, map[string]any{
+	rec := postActivity(t, s, appClient, map[string]any{
 		"dayKey": "2026-12-06", "start": start.Format(time.RFC3339),
 		"end": end.Format(time.RFC3339), "sportId": "run",
 	})
@@ -179,7 +179,7 @@ func TestRecoveryTimeIgnoresDeletedWorkout(t *testing.T) {
 		recoverySampleSeed{at: endB, bpm: 140},
 	)
 	seedRecoveryEffect(t, s, endB, &sixtyOne, false)
-	if rec := deleteActivity(t, s, phoneKid, idB); rec.Code != http.StatusNoContent {
+	if rec := deleteActivity(t, s, appClient, idB); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete recovery workout %s: %d %s", idB, rec.Code, rec.Body.String())
 	}
 
@@ -189,10 +189,7 @@ func TestRecoveryTimeIgnoresDeletedWorkout(t *testing.T) {
 		body.ReadyAt == nil || *body.ReadyAt != "2026-12-06T05:31:00Z" {
 		t.Fatalf("recovery after delete = %+v, want workout %s", body, idA)
 	}
-	figures, err := s.db.WorkoutRecovery(t.Context(), startB)
-	if err != nil {
-		t.Fatalf("WorkoutRecovery: %v", err)
-	}
+	figures := recoveryOf(t, s, startB)
 	if figures.RecoveryHours != nil || figures.HRDropBpm != nil {
 		t.Fatalf("deleted WorkoutRecovery = %+v, want empty", figures)
 	}
@@ -224,7 +221,7 @@ func TestDistanceDropsDeletedPhoneWorkout(t *testing.T) {
 		len(before.RouteIDs) != 1 || before.RouteIDs[0] != id {
 		t.Fatalf("distance before delete = %+v", before)
 	}
-	if rec := deleteActivity(t, s, phoneKid, id); rec.Code != http.StatusNoContent {
+	if rec := deleteActivity(t, s, appClient, id); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete phone workout: %d %s", rec.Code, rec.Body.String())
 	}
 	after := decodeDistanceRoute(t, s, "date=2026-11-30")
@@ -257,7 +254,7 @@ func TestDistanceClampsTrimmedPhoneWorkout(t *testing.T) {
 		distanceRecord(4000))
 	trimStart := workoutStart.Add(3 * time.Minute)
 	trimEnd := workoutStart.Add(8 * time.Minute)
-	if rec := patchActivity(t, s, phoneKid, id,
+	if rec := patchActivity(t, s, appClient, id,
 		fmt.Sprintf(`{"start":%q,"end":%q}`, trimStart.UTC().Format(time.RFC3339), trimEnd.UTC().Format(time.RFC3339))); rec.Code != http.StatusNoContent {
 		t.Fatalf("trim phone workout: %d %s", rec.Code, rec.Body.String())
 	}
@@ -291,7 +288,7 @@ func TestActivitiesListTrainingLoadAndLoadVsUsual(t *testing.T) {
 	currentStart := time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC)
 	currentID := seedWorkoutLoadSamples(currentStart, 92)
 
-	manualRec := postActivity(t, s, phoneKid, map[string]any{
+	manualRec := postActivity(t, s, appClient, map[string]any{
 		"dayKey": "2026-12-06", "start": "2026-12-06T06:00:00Z",
 		"end": "2026-12-06T06:30:00Z", "sportId": "run",
 	})
@@ -308,7 +305,7 @@ func TestActivitiesListTrainingLoadAndLoadVsUsual(t *testing.T) {
 		t.Fatalf("seed daily metrics: %v", err)
 	}
 
-	rows := activityList(t, s, webKid, "2026-12-06")
+	rows := activityList(t, s, dashboardClient, "2026-12-06")
 	loaded, ok := activityByID(t, rows, currentID)
 	if !ok || loaded.TrainingLoad == nil || *loaded.TrainingLoad <= 0 ||
 		loaded.LoadVsUsual == nil || *loaded.LoadVsUsual != 1 {
@@ -341,7 +338,7 @@ func TestRecoveryTimeUsesServedWorkoutBounds(t *testing.T) {
 	afterEffect := start.Add(40 * time.Minute)
 	trimAfter := fmt.Sprintf(`{"start":%q,"end":%q}`,
 		afterEffect.Format(time.RFC3339), start.Add(50*time.Minute).Format(time.RFC3339))
-	if rec := patchActivity(t, s, phoneKid, id, trimAfter); rec.Code != http.StatusNoContent {
+	if rec := patchActivity(t, s, appClient, id, trimAfter); rec.Code != http.StatusNoContent {
 		t.Fatalf("trim after effect: %d %s", rec.Code, rec.Body.String())
 	}
 	body := decodeRecoveryTime(t, s, "date=2026-12-06")
@@ -352,7 +349,7 @@ func TestRecoveryTimeUsesServedWorkoutBounds(t *testing.T) {
 	beforeEffect := start.Add(20 * time.Minute)
 	trimBefore := fmt.Sprintf(`{"start":%q,"end":%q}`,
 		beforeEffect.Format(time.RFC3339), start.Add(50*time.Minute).Format(time.RFC3339))
-	if rec := patchActivity(t, s, phoneKid, id, trimBefore); rec.Code != http.StatusNoContent {
+	if rec := patchActivity(t, s, appClient, id, trimBefore); rec.Code != http.StatusNoContent {
 		t.Fatalf("trim before effect: %d %s", rec.Code, rec.Body.String())
 	}
 	body = decodeRecoveryTime(t, s, "date=2026-12-06")
@@ -360,10 +357,7 @@ func TestRecoveryTimeUsesServedWorkoutBounds(t *testing.T) {
 		body.WindowHours == nil || *body.WindowHours != 2 {
 		t.Fatalf("recovery with served start before effect = %+v, want workout %s", body, id)
 	}
-	figures, err := s.db.WorkoutRecovery(t.Context(), start)
-	if err != nil {
-		t.Fatalf("WorkoutRecovery: %v", err)
-	}
+	figures := recoveryOf(t, s, start)
 	if figures.RecoveryHours == nil || *figures.RecoveryHours != 2 {
 		t.Fatalf("trimmed WorkoutRecovery = %+v, want recoveryHours 2", figures)
 	}

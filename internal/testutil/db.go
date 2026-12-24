@@ -9,12 +9,11 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/schema"
 	"github.com/Anshuman115/heliolytics/internal/testutil/disposable"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -23,7 +22,6 @@ import (
 const (
 	adminDatabase  = "heliolytics_test_admin"
 	databasePrefix = "heliolytics_test_"
-	schemaFileName = "schema.sql"
 	randomSuffix   = 8
 	createAttempts = 5
 	setupTimeout   = 2 * time.Minute
@@ -49,8 +47,6 @@ func NewDB(t testing.TB) string {
 		t.Fatalf("testutil: %s: %v", envAdminDSN, err)
 	}
 
-	schema := readSchema(t)
-
 	ctx, cancel := context.WithTimeout(context.Background(), setupTimeout)
 	defer cancel()
 
@@ -63,7 +59,7 @@ func NewDB(t testing.TB) string {
 		dropDatabase(t, containerID, adminDSN, wantImage, name)
 	})
 
-	applySchema(ctx, t, dsn, schema)
+	applySchema(ctx, t, dsn)
 	return dsn
 }
 
@@ -86,41 +82,6 @@ func validateAdminDSN(dsn string) error {
 		return fmt.Errorf("database %q is not the maintenance database %q", cfg.Database, adminDatabase)
 	}
 	return nil
-}
-
-func readSchema(t testing.TB) string {
-	t.Helper()
-
-	path, err := schemaPath()
-	if err != nil {
-		t.Fatalf("testutil: locate %s: %v", schemaFileName, err)
-	}
-	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("testutil: read %s: %v", path, err)
-	}
-	if strings.TrimSpace(string(content)) == "" {
-		t.Fatalf("testutil: %s is empty", path)
-	}
-	return string(content)
-}
-
-func schemaPath() (string, error) {
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		return "", errors.New("runtime.Caller did not report a file")
-	}
-
-	start := filepath.Dir(file)
-	for dir := start; ; dir = filepath.Dir(dir) {
-		candidate := filepath.Join(dir, schemaFileName)
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			return candidate, nil
-		}
-		if filepath.Dir(dir) == dir {
-			return "", fmt.Errorf("no %s above %s", schemaFileName, start)
-		}
-	}
 }
 
 func createDatabase(ctx context.Context, t testing.TB, adminDSN string) (string, string) {
@@ -147,7 +108,7 @@ func createDatabase(ctx context.Context, t testing.TB, adminDSN string) (string,
 	return name, dsn
 }
 
-func applySchema(ctx context.Context, t testing.TB, dsn, schema string) {
+func applySchema(ctx context.Context, t testing.TB, dsn string) {
 	t.Helper()
 
 	conn, err := pgx.Connect(ctx, dsn)
@@ -155,10 +116,10 @@ func applySchema(ctx context.Context, t testing.TB, dsn, schema string) {
 		t.Fatalf("testutil: connect to new database: %v", err)
 	}
 
-	_, applyErr := conn.Exec(ctx, schema)
+	_, applyErr := schema.Migrate(ctx, conn)
 	closeErr := conn.Close(context.WithoutCancel(ctx))
 	if applyErr != nil {
-		t.Fatalf("testutil: apply %s: %v", schemaFileName, applyErr)
+		t.Fatalf("testutil: apply schema: %v", applyErr)
 	}
 	if closeErr != nil {
 		t.Fatalf("testutil: close new database: %v", closeErr)

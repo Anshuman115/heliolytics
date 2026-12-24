@@ -83,7 +83,7 @@ func seedRecoveryAllDaySample(t *testing.T, s *stack, at time.Time, source strin
 
 func decodeRecoveryTime(t *testing.T, s *stack, query string) recoveryTimeBody {
 	t.Helper()
-	recorder := s.get(t, webKid, "/api/recovery-time", query)
+	recorder := s.get(t, dashboardClient, "/api/recovery-time", query)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("recovery-time status %d: %s", recorder.Code, recorder.Body.String())
 	}
@@ -135,10 +135,7 @@ func TestRecoveryTimeRoutePopulated(t *testing.T) {
 		t.Fatalf("populated body = %+v", body)
 	}
 
-	figures, err := s.db.WorkoutRecovery(t.Context(), startB)
-	if err != nil {
-		t.Fatalf("WorkoutRecovery: %v", err)
-	}
+	figures := recoveryOf(t, s, startB)
 	if figures.RecoveryHours == nil || *figures.RecoveryHours != 2 ||
 		figures.HRDropBpm == nil || *figures.HRDropBpm != 24 {
 		t.Fatalf("workout recovery figures = %+v, want hours 2 and drop 24", figures)
@@ -147,7 +144,7 @@ func TestRecoveryTimeRoutePopulated(t *testing.T) {
 
 func TestRecoveryTimeRouteEmpty(t *testing.T) {
 	s := newStack(t)
-	recorder := s.get(t, webKid, "/api/recovery-time", "date=2026-12-06")
+	recorder := s.get(t, dashboardClient, "/api/recovery-time", "date=2026-12-06")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", recorder.Code, recorder.Body.String())
 	}
@@ -166,18 +163,18 @@ func TestRecoveryTimeRouteEmpty(t *testing.T) {
 func TestRecoveryTimeRouteValidationAndAuth(t *testing.T) {
 	s := newStack(t)
 	for _, query := range []string{"date=2026-13-01", "date=nope", "date=2026-12-06&date=2026-12-07"} {
-		rec := s.get(t, webKid, "/api/recovery-time", query)
+		rec := s.get(t, dashboardClient, "/api/recovery-time", query)
 		if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "invalid_date" {
 			t.Fatalf("bad query %q = %d %s", query, rec.Code, rec.Body.String())
 		}
 	}
-	wrong := s.serve(s.newRequest(t, phoneKid, http.MethodPost, "/api/recovery-time", "", nil, ""))
+	wrong := s.serve(s.newRequest(t, appClient, http.MethodPost, "/api/recovery-time", "", nil, ""))
 	if wrong.Code != http.StatusMethodNotAllowed || wrong.Header().Get("Allow") != http.MethodGet {
 		t.Fatalf("wrong method = %d allow=%q", wrong.Code, wrong.Header().Get("Allow"))
 	}
-	unsigned := s.serve(mustNewRequest(t, http.MethodGet, "/api/recovery-time?date=2026-12-06"))
-	if unsigned.Code != http.StatusUnauthorized {
-		t.Fatalf("unsigned status = %d", unsigned.Code)
+	anonymous := s.serve(mustNewRequest(t, http.MethodGet, "/api/recovery-time?date=2026-12-06"))
+	if anonymous.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous status = %d", anonymous.Code)
 	}
 }
 
@@ -199,9 +196,8 @@ func TestRecoveryTimeAmbiguousWorkoutIsNull(t *testing.T) {
 		body.WindowHours != nil || body.HoursLeft != nil || body.Recovered != nil {
 		t.Fatalf("ambiguous body = %+v, want only dayKey", body)
 	}
-	if figures, err := s.db.WorkoutRecovery(t.Context(), end.Add(-30*time.Minute)); err != nil ||
-		figures.RecoveryHours != nil || figures.HRDropBpm != nil {
-		t.Fatalf("ambiguous WorkoutRecovery = %+v, %v", figures, err)
+	if figures := recoveryOf(t, s, end.Add(-30*time.Minute)); figures.RecoveryHours != nil || figures.HRDropBpm != nil {
+		t.Fatalf("ambiguous WorkoutRecovery = %+v", figures)
 	}
 }
 
@@ -305,10 +301,7 @@ func TestRecoveryTimeHRDropNullWhenAfterSampleMissing(t *testing.T) {
 	)
 	sixty := 60
 	seedRecoveryEffect(t, s, end, &sixty, false)
-	figures, err := s.db.WorkoutRecovery(t.Context(), start)
-	if err != nil {
-		t.Fatalf("WorkoutRecovery: %v", err)
-	}
+	figures := recoveryOf(t, s, start)
 	if figures.RecoveryHours == nil || *figures.RecoveryHours != 1 || figures.HRDropBpm != nil {
 		t.Fatalf("figures = %+v, want recoveryHours 1 and hrDropBpm null", figures)
 	}

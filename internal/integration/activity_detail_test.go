@@ -92,7 +92,7 @@ type activityDetailBody struct {
 
 func decodeActivityDetail(t *testing.T, s *stack, id string) (activityDetailBody, map[string]json.RawMessage) {
 	t.Helper()
-	recorder := s.get(t, webKid, "/api/activities/"+id, "")
+	recorder := s.get(t, dashboardClient, "/api/activities/"+id, "")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("activity detail %s status %d: %s", id, recorder.Code, recorder.Body.String())
 	}
@@ -251,7 +251,7 @@ func TestActivityDetailPhoneRunSplitsAndCaloriesEstimated(t *testing.T) {
 
 	body, raw := decodeActivityDetail(t, s, id)
 	if body.Kind != "workout" || body.SportType != 0 || body.SportName != "" ||
-		body.DayKey != "2026-12-06" || body.DurationSec != 1200 ||
+		body.DayKey != "2026-12-06" || body.DurationSec != 1140 ||
 		body.DistanceM == nil || *body.DistanceM != 2500 || body.Steps == nil || *body.Steps != 300 ||
 		!body.HasDetail || body.Source != "recorded" || !body.CaloriesEstimated {
 		t.Fatalf("phone detail = %+v", body)
@@ -266,7 +266,7 @@ func TestActivityDetailPhoneRunSplitsAndCaloriesEstimated(t *testing.T) {
 	if string(raw["originalStart"]) != `"2026-12-06T04:00:00Z"` || string(raw["originalEnd"]) != `"2026-12-06T04:20:00Z"` {
 		t.Fatalf("untrimmed original bounds = %s %s, want startedAt/endedAt", raw["originalStart"], raw["originalEnd"])
 	}
-	list := s.get(t, phoneKid, "/api/activities", "from=2026-12-06&to=2026-12-06")
+	list := s.get(t, appClient, "/api/activities", "from=2026-12-06&to=2026-12-06")
 	var listed struct {
 		Activities []struct {
 			ID        string `json:"id"`
@@ -348,7 +348,7 @@ func TestActivityDetailUnknownMalformedAndWrongMethod(t *testing.T) {
 		"act_0000000000000000", "w123", "u123", "nope", "act_bad",
 		"act_ABCDEF0123456789", "act_000000000000000", "w", "w01",
 	} {
-		recorder := s.get(t, webKid, "/api/activities/"+id, "")
+		recorder := s.get(t, dashboardClient, "/api/activities/"+id, "")
 		if recorder.Code != http.StatusNotFound {
 			t.Fatalf("id %q status = %d, want 404", id, recorder.Code)
 		}
@@ -366,18 +366,18 @@ func TestActivityDetailUnknownMalformedAndWrongMethod(t *testing.T) {
 	if unfinishedID == "" {
 		t.Fatalf("recording reply = %+v", recording)
 	}
-	recorder := s.get(t, webKid, "/api/activities/"+unfinishedID, "")
+	recorder := s.get(t, dashboardClient, "/api/activities/"+unfinishedID, "")
 	if recorder.Code != http.StatusNotFound || errorCode(t, recorder) != "not_found" {
 		t.Fatalf("unfinished phone detail = %d %s", recorder.Code, recorder.Body.String())
 	}
 
-	wrong := s.serve(s.newRequest(t, phoneKid, http.MethodPost, "/api/activities/w123", "", nil, ""))
+	wrong := s.serve(s.newRequest(t, appClient, http.MethodPost, "/api/activities/w123", "", nil, ""))
 	if wrong.Code != http.StatusMethodNotAllowed || wrong.Header().Get("Allow") != "DELETE, GET, PATCH" {
 		t.Fatalf("wrong method = %d allow=%q", wrong.Code, wrong.Header().Get("Allow"))
 	}
-	unsigned := s.serve(mustNewRequest(t, http.MethodGet, "/api/activities/w123"))
-	if unsigned.Code != http.StatusUnauthorized {
-		t.Fatalf("unsigned status = %d", unsigned.Code)
+	anonymous := s.serve(mustNewRequest(t, http.MethodGet, "/api/activities/w123"))
+	if anonymous.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous status = %d", anonymous.Code)
 	}
 }
 
@@ -458,20 +458,20 @@ func TestActivityDetailTrainingLoadAndLoadUsual(t *testing.T) {
 	}
 	priorStart := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
 	priorTrack := priorStart.Unix()
-	seedDetailWorkout(t, s, priorStart, priorStart.Add(12*time.Hour), 92, &priorTrack, nil, nil, true)
+	seedDetailWorkout(t, s, priorStart, priorStart.Add(time.Hour), 92, &priorTrack, nil, nil, true)
 	if _, err := s.sql.Exec(t.Context(), `INSERT INTO workout_hr_samples
 		(track_id, workout_started_at, sampled_at, bpm, session_id, observed_at)
 		SELECT $1::bigint, $2::timestamptz, $2::timestamptz + g * interval '1 minute', 120, 'detail-session', $2::timestamptz
-		FROM generate_series(0, 719) g`, priorTrack, priorStart); err != nil {
+		FROM generate_series(0, 59) g`, priorTrack, priorStart); err != nil {
 		t.Fatalf("seed prior hr samples: %v", err)
 	}
 	currentStart := time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC)
 	currentTrack := currentStart.Unix()
-	seedDetailWorkout(t, s, currentStart, currentStart.Add(12*time.Hour), 92, &currentTrack, nil, nil, true)
+	seedDetailWorkout(t, s, currentStart, currentStart.Add(time.Hour), 92, &currentTrack, nil, nil, true)
 	if _, err := s.sql.Exec(t.Context(), `INSERT INTO workout_hr_samples
 		(track_id, workout_started_at, sampled_at, bpm, session_id, observed_at)
 		SELECT $1::bigint, $2::timestamptz, $2::timestamptz + g * interval '1 minute', 120, 'detail-session', $2::timestamptz
-		FROM generate_series(0, 719) g`, currentTrack, currentStart); err != nil {
+		FROM generate_series(0, 59) g`, currentTrack, currentStart); err != nil {
 		t.Fatalf("seed current hr samples: %v", err)
 	}
 

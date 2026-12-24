@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/auth"
 	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
@@ -78,9 +79,9 @@ func seedRegularityWear(t *testing.T, s *stack, day time.Time) {
 	}
 }
 
-func getRegularity(t *testing.T, s *stack, kid, query string) (*httptest.ResponseRecorder, regularityBody) {
+func getRegularity(t *testing.T, s *stack, client auth.Client, query string) (*httptest.ResponseRecorder, regularityBody) {
 	t.Helper()
-	recorder := s.get(t, kid, "/api/regularity", query)
+	recorder := s.get(t, client, "/api/regularity", query)
 	var body regularityBody
 	if recorder.Code == http.StatusOK {
 		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
@@ -105,7 +106,7 @@ func TestRegularityRouteContract(t *testing.T) {
 		seedRegularitySession(t, s)
 		seedRegularityDays(t, s, 16, 20)
 
-		response, body := getRegularity(t, s, webKid, "date=2026-11-20")
+		response, body := getRegularity(t, s, dashboardClient, "date=2026-11-20")
 		if response.Code != http.StatusOK {
 			t.Fatalf("status %d: %s", response.Code, response.Body.String())
 		}
@@ -135,7 +136,7 @@ func TestRegularityRouteContract(t *testing.T) {
 
 	t.Run("empty", func(t *testing.T) {
 		s := newStack(t)
-		response, body := getRegularity(t, s, phoneKid, "date=2026-11-20")
+		response, body := getRegularity(t, s, appClient, "date=2026-11-20")
 		if response.Code != http.StatusOK {
 			t.Fatalf("status %d: %s", response.Code, response.Body.String())
 		}
@@ -161,24 +162,24 @@ func TestRegularityRouteContract(t *testing.T) {
 	t.Run("bad parameter", func(t *testing.T) {
 		s := newStack(t)
 		for _, query := range []string{"date=2026-13-01", "date=nope", "date=2026-11-20&date=2026-11-19"} {
-			recorder := s.get(t, webKid, "/api/regularity", query)
+			recorder := s.get(t, dashboardClient, "/api/regularity", query)
 			if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != "invalid_date" {
 				t.Fatalf("%q = %d %s", query, recorder.Code, recorder.Body.String())
 			}
 		}
 	})
 
-	t.Run("wrong method and unsigned", func(t *testing.T) {
+	t.Run("wrong method and no token", func(t *testing.T) {
 		s := newStack(t)
-		recorder := s.serve(s.newRequest(t, phoneKid, http.MethodPost, "/api/regularity", "", nil, ""))
+		recorder := s.serve(s.newRequest(t, appClient, http.MethodPost, "/api/regularity", "", nil, ""))
 		if recorder.Code != http.StatusMethodNotAllowed || errorCode(t, recorder) != "method_not_allowed" ||
 			recorder.Header().Get("Allow") != http.MethodGet {
 			t.Fatalf("wrong method = %d allow=%q body=%s", recorder.Code,
 				recorder.Header().Get("Allow"), recorder.Body.String())
 		}
-		unsigned := s.serve(mustNewRequest(t, http.MethodGet, "/api/regularity?date=2026-11-20"))
-		if unsigned.Code != http.StatusUnauthorized {
-			t.Fatalf("unsigned status = %d", unsigned.Code)
+		anonymous := s.serve(mustNewRequest(t, http.MethodGet, "/api/regularity?date=2026-11-20"))
+		if anonymous.Code != http.StatusUnauthorized {
+			t.Fatalf("anonymous status = %d", anonymous.Code)
 		}
 	})
 }
@@ -190,7 +191,7 @@ func TestRegularityIndexNeedsFiveMainSleepsAndDropsOnDelete(t *testing.T) {
 	seedRegularitySleep(t, s, time.Date(2026, time.November, 15, 0, 0, 0, 0, istZone), 13, 14, true)
 	seedRegularityWear(t, s, time.Date(2026, time.November, 20, 0, 0, 0, 0, istZone))
 
-	_, before := getRegularity(t, s, webKid, "date=2026-11-20")
+	_, before := getRegularity(t, s, dashboardClient, "date=2026-11-20")
 	if before.Index != nil || before.NightsUsed != 4 {
 		t.Fatalf("four nights = index %v nightsUsed %d, want nil/4",
 			before.Index, before.NightsUsed)
@@ -203,19 +204,19 @@ func TestRegularityIndexNeedsFiveMainSleepsAndDropsOnDelete(t *testing.T) {
 	fifthDay := time.Date(2026, time.November, 20, 0, 0, 0, 0, istZone)
 	fifthStart := seedRegularitySleep(t, s, fifthDay, 2, 6, false)
 
-	_, fifth := getRegularity(t, s, webKid, "date=2026-11-20")
+	_, fifth := getRegularity(t, s, dashboardClient, "date=2026-11-20")
 	if fifth.Index == nil || fifth.NightsUsed != 5 {
 		t.Fatalf("five nights = index %v nightsUsed %d, want an index with 5",
 			fifth.Index, fifth.NightsUsed)
 	}
 
 	id := health.SleepSessionID(health.SleepRow{DayKey: fifthDay, StartedAt: fifthStart}, false)
-	deleted := deleteSleep(t, s, phoneKid, id)
+	deleted := deleteSleep(t, s, appClient, id)
 	if deleted.Code != http.StatusNoContent {
 		t.Fatalf("delete status %d: %s", deleted.Code, deleted.Body.String())
 	}
 
-	_, after := getRegularity(t, s, webKid, "date=2026-11-20")
+	_, after := getRegularity(t, s, dashboardClient, "date=2026-11-20")
 	if after.Index != nil || after.NightsUsed != 4 {
 		t.Fatalf("after delete = index %v nightsUsed %d, want nil/4",
 			after.Index, after.NightsUsed)

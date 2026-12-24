@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/auth"
 	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
@@ -41,6 +42,7 @@ type morningSummaryPlanJSON struct {
 	Bed          *string `json:"bed"`
 	Wake         *string `json:"wake"`
 	SleepNeedMin *int    `json:"sleepNeedMin"`
+	TargetMin    *int    `json:"targetMin"`
 }
 
 type morningSummaryActualJSON struct {
@@ -63,15 +65,15 @@ type morningSummaryJSON struct {
 	Streak int                      `json:"streak"`
 }
 
-func putSleepPlan(t *testing.T, s *stack, kid, body string) *httptest.ResponseRecorder {
+func putSleepPlan(t *testing.T, s *stack, client auth.Client, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	return s.serve(s.newRequest(t, kid, http.MethodPut, "/api/sleep-plan", "",
+	return s.serve(s.newRequest(t, client, http.MethodPut, "/api/sleep-plan", "",
 		[]byte(body), "application/json"))
 }
 
-func sleepPlanOf(t *testing.T, s *stack, kid string) sleepPlanJSON {
+func sleepPlanOf(t *testing.T, s *stack, client auth.Client) sleepPlanJSON {
 	t.Helper()
-	rec := s.get(t, kid, "/api/sleep-plan", "")
+	rec := s.get(t, client, "/api/sleep-plan", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET sleep-plan status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -82,9 +84,9 @@ func sleepPlanOf(t *testing.T, s *stack, kid string) sleepPlanJSON {
 	return body
 }
 
-func morningSummaryOf(t *testing.T, s *stack, kid, date string) morningSummaryJSON {
+func morningSummaryOf(t *testing.T, s *stack, client auth.Client, date string) morningSummaryJSON {
 	t.Helper()
-	rec := s.get(t, kid, "/api/morning-summary", "date="+date)
+	rec := s.get(t, client, "/api/morning-summary", "date="+date)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET morning-summary status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -106,9 +108,8 @@ func seedSleepNeed(t *testing.T, s *stack, need int) {
 
 func TestSleepPlanPutGetKeepsLeadRestartsAndRebuild(t *testing.T) {
 	s := newStack(t)
-	keys := testKeys()
 
-	rec := s.get(t, webKid, "/api/sleep-plan", "")
+	rec := s.get(t, dashboardClient, "/api/sleep-plan", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("empty GET status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -127,7 +128,7 @@ func TestSleepPlanPutGetKeepsLeadRestartsAndRebuild(t *testing.T) {
 		}
 	}
 
-	rec = s.get(t, webKid, "/api/morning-summary", "date=2026-12-06")
+	rec = s.get(t, dashboardClient, "/api/morning-summary", "date=2026-12-06")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("empty morning summary status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -153,7 +154,7 @@ func TestSleepPlanPutGetKeepsLeadRestartsAndRebuild(t *testing.T) {
 		t.Fatalf("empty streak = %v, want 0", emptySummary["streak"])
 	}
 
-	rec = putSleepPlan(t, s, phoneKid,
+	rec = putSleepPlan(t, s, appClient,
 		`{"wakeWeekday":"06:30","wakeWeekend":"07:30","daysMask":"1111111","windDownLeadMin":45}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT status = %d: %s", rec.Code, rec.Body.String())
@@ -173,7 +174,7 @@ func TestSleepPlanPutGetKeepsLeadRestartsAndRebuild(t *testing.T) {
 		t.Fatalf("updatedAt %q: %v", *first.UpdatedAt, err)
 	}
 
-	rec = putSleepPlan(t, s, phoneKid,
+	rec = putSleepPlan(t, s, appClient,
 		`{"wakeWeekday":"06:45","wakeWeekend":"08:00","daysMask":"1111100"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT without lead status = %d: %s", rec.Code, rec.Body.String())
@@ -188,11 +189,11 @@ func TestSleepPlanPutGetKeepsLeadRestartsAndRebuild(t *testing.T) {
 		second.WindDownLeadMin == nil || *second.WindDownLeadMin != 45 {
 		t.Fatalf("PUT without lead changed the stored lead: %+v", second)
 	}
-	if got := sleepPlanOf(t, s, webKid); !reflect.DeepEqual(got, second) {
+	if got := sleepPlanOf(t, s, dashboardClient); !reflect.DeepEqual(got, second) {
 		t.Fatalf("GET plan = %+v, want %+v", got, second)
 	}
 
-	rec = putSleepPlan(t, s, webKid,
+	rec = putSleepPlan(t, s, dashboardClient,
 		`{"wakeWeekday":"06:45","wakeWeekend":"08:00","daysMask":"1111100"}`)
 	if rec.Code != http.StatusForbidden || errorCode(t, rec) != "forbidden" {
 		t.Fatalf("web PUT status = %d body = %s", rec.Code, rec.Body.String())
@@ -204,13 +205,13 @@ func TestSleepPlanPutGetKeepsLeadRestartsAndRebuild(t *testing.T) {
 		t.Fatalf("reopen store: %v", err)
 	}
 	t.Cleanup(reopened.Close)
-	restarted := &stack{handler: newHandler(reopened, keys), db: reopened, keys: keys}
-	if got := sleepPlanOf(t, restarted, webKid); !reflect.DeepEqual(got, second) {
+	restarted := &stack{handler: newHandler(reopened), db: reopened}
+	if got := sleepPlanOf(t, restarted, dashboardClient); !reflect.DeepEqual(got, second) {
 		t.Fatalf("plan after restart = %+v, want %+v", got, second)
 	}
 
 	rebuilt := replayIntoFreshDB(t, s)
-	if got := sleepPlanOf(t, rebuilt, webKid); !reflect.DeepEqual(got, second) {
+	if got := sleepPlanOf(t, rebuilt, dashboardClient); !reflect.DeepEqual(got, second) {
 		t.Fatalf("rebuilt plan = %+v, want %+v", got, second)
 	}
 }
@@ -219,7 +220,7 @@ func TestSleepPlanMorningSummaryBedtimeWeekendAndDisabled(t *testing.T) {
 	s := newStack(t)
 	seedSleepNeed(t, s, 480)
 
-	rec := putSleepPlan(t, s, phoneKid,
+	rec := putSleepPlan(t, s, appClient,
 		`{"wakeWeekday":"06:30","wakeWeekend":"07:30","daysMask":"1111111"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT status = %d: %s", rec.Code, rec.Body.String())
@@ -230,7 +231,7 @@ func TestSleepPlanMorningSummaryBedtimeWeekendAndDisabled(t *testing.T) {
 	if tomorrow.Weekday() == time.Saturday || tomorrow.Weekday() == time.Sunday {
 		wantBed, wantGoalBed = "23:30", "23:00"
 	}
-	plan := sleepPlanOf(t, s, webKid)
+	plan := sleepPlanOf(t, s, dashboardClient)
 	if plan.SleepNeedMin == nil || *plan.SleepNeedMin != 480 ||
 		plan.TargetMin == nil || *plan.TargetMin != 480 ||
 		plan.TargetSource == nil || *plan.TargetSource != "need" ||
@@ -238,44 +239,49 @@ func TestSleepPlanMorningSummaryBedtimeWeekendAndDisabled(t *testing.T) {
 		t.Fatalf("plan = %+v, want need 480 and bedtime %s", plan, wantBed)
 	}
 
-	sunday := morningSummaryOf(t, s, webKid, "2026-12-06")
+	sunday := morningSummaryOf(t, s, dashboardClient, "2026-12-06")
 	if sunday.Plan.Wake == nil || *sunday.Plan.Wake != "07:30" ||
 		sunday.Plan.Bed == nil || *sunday.Plan.Bed != "23:30" ||
 		sunday.Plan.SleepNeedMin == nil || *sunday.Plan.SleepNeedMin != 480 {
 		t.Fatalf("Sunday summary plan = %+v, want weekend wake 07:30 and bed 23:30", sunday.Plan)
 	}
 
-	friday := morningSummaryOf(t, s, webKid, "2026-12-04")
+	friday := morningSummaryOf(t, s, dashboardClient, "2026-12-04")
 	if friday.Plan.Wake == nil || *friday.Plan.Wake != "06:30" ||
 		friday.Plan.Bed == nil || *friday.Plan.Bed != "22:30" {
 		t.Fatalf("Friday summary plan = %+v, want weekday wake 06:30 and bed 22:30", friday.Plan)
 	}
 
-	rec = putSleepPlan(t, s, phoneKid,
+	rec = putSleepPlan(t, s, appClient,
 		`{"wakeWeekday":"06:30","wakeWeekend":"07:30","daysMask":"1111100"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("disabled PUT status = %d: %s", rec.Code, rec.Body.String())
 	}
-	disabled := morningSummaryOf(t, s, webKid, "2026-12-06")
+	disabled := morningSummaryOf(t, s, dashboardClient, "2026-12-06")
 	if disabled.Plan.Bed != nil || disabled.Plan.Wake != nil {
 		t.Fatalf("disabled Sunday plan = %+v, want no bed or wake", disabled.Plan)
 	}
-	if enabled := morningSummaryOf(t, s, webKid, "2026-12-04"); enabled.Plan.Bed == nil ||
+	if enabled := morningSummaryOf(t, s, dashboardClient, "2026-12-04"); enabled.Plan.Bed == nil ||
 		*enabled.Plan.Bed != "22:30" {
 		t.Fatalf("enabled Friday plan = %+v, want bed 22:30", enabled.Plan)
 	}
 
-	rec = s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/goals", "",
+	rec = s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/goals", "",
 		[]byte(`{"steps":8000,"sleepMin":510,"activeHours":8,"workoutsPerWeek":4,"activeKcal":500}`),
 		"application/json"))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("PUT goals status = %d: %s", rec.Code, rec.Body.String())
 	}
-	goalPlan := sleepPlanOf(t, s, webKid)
+	goalPlan := sleepPlanOf(t, s, dashboardClient)
 	if goalPlan.TargetMin == nil || *goalPlan.TargetMin != 510 ||
 		goalPlan.TargetSource == nil || *goalPlan.TargetSource != "goal" ||
 		goalPlan.SleepNeedMin == nil || *goalPlan.SleepNeedMin != 480 {
 		t.Fatalf("goal plan = %+v, want target 510 from goal and profile need 480", goalPlan)
+	}
+	goalNight := morningSummaryOf(t, s, dashboardClient, "2026-12-04")
+	if goalNight.Plan.TargetMin == nil || *goalNight.Plan.TargetMin != 510 ||
+		goalNight.Plan.SleepNeedMin == nil || *goalNight.Plan.SleepNeedMin != 480 {
+		t.Fatalf("goal night plan = %+v, want target 510 and need 480", goalNight.Plan)
 	}
 	// The mask above switched the weekend off, so tonight has no bedtime when
 	// tomorrow is a Saturday or Sunday.
@@ -291,7 +297,7 @@ func TestSleepPlanMorningSummaryBedtimeWeekendAndDisabled(t *testing.T) {
 func TestSleepPlanMorningSummaryDeltasNoSleepAndAlarm(t *testing.T) {
 	s := newStack(t)
 	seedSleepNeed(t, s, 480)
-	rec := putSleepPlan(t, s, phoneKid,
+	rec := putSleepPlan(t, s, appClient,
 		`{"wakeWeekday":"06:30","wakeWeekend":"07:30","daysMask":"1111111"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT status = %d: %s", rec.Code, rec.Body.String())
@@ -313,7 +319,7 @@ func TestSleepPlanMorningSummaryDeltasNoSleepAndAlarm(t *testing.T) {
 		time.Date(2026, 12, 3, 23, 4, 0, 0, istZone),
 		time.Date(2026, 12, 4, 6, 41, 0, 0, istZone))
 
-	streakDay := morningSummaryOf(t, s, webKid, "2026-12-03")
+	streakDay := morningSummaryOf(t, s, dashboardClient, "2026-12-03")
 	if streakDay.Actual.Bed == nil || *streakDay.Actual.Bed != "22:35" ||
 		streakDay.Actual.Wake == nil || *streakDay.Actual.Wake != "06:30" ||
 		streakDay.Actual.AsleepMin == nil || *streakDay.Actual.AsleepMin != 475 ||
@@ -323,7 +329,7 @@ func TestSleepPlanMorningSummaryDeltasNoSleepAndAlarm(t *testing.T) {
 		t.Fatalf("2026-12-03 summary = %+v, want streak 2 and hit deltas", streakDay)
 	}
 
-	night := morningSummaryOf(t, s, webKid, "2026-12-04")
+	night := morningSummaryOf(t, s, dashboardClient, "2026-12-04")
 	if night.Plan.Bed == nil || *night.Plan.Bed != "22:30" ||
 		night.Plan.Wake == nil || *night.Plan.Wake != "06:30" ||
 		night.Plan.SleepNeedMin == nil || *night.Plan.SleepNeedMin != 480 ||
@@ -336,7 +342,7 @@ func TestSleepPlanMorningSummaryDeltasNoSleepAndAlarm(t *testing.T) {
 		t.Fatalf("2026-12-04 summary = %+v, want +34 bed delta and null alarm", night)
 	}
 
-	rec = s.get(t, webKid, "/api/morning-summary", "date=2026-12-05")
+	rec = s.get(t, dashboardClient, "/api/morning-summary", "date=2026-12-05")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("no-sleep summary status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -363,11 +369,11 @@ func TestSleepPlanMorningSummaryDeltasNoSleepAndAlarm(t *testing.T) {
 func TestSleepPlanValidationMethodsAndBadDates(t *testing.T) {
 	s := newStack(t)
 	seedSleepNeed(t, s, 480)
-	if rec := putSleepPlan(t, s, phoneKid,
+	if rec := putSleepPlan(t, s, appClient,
 		`{"wakeWeekday":"06:30","wakeWeekend":"07:30","daysMask":"1111111","windDownLeadMin":45}`); rec.Code != http.StatusOK {
 		t.Fatalf("seed PUT status = %d: %s", rec.Code, rec.Body.String())
 	}
-	baseline := sleepPlanOf(t, s, webKid)
+	baseline := sleepPlanOf(t, s, dashboardClient)
 
 	for _, body := range []string{
 		`not json`,
@@ -379,7 +385,7 @@ func TestSleepPlanValidationMethodsAndBadDates(t *testing.T) {
 		`{"wakeWeekday":"06:30","wakeWeekend":"07:30","daysMask":"1111111","windDownLeadMin":null}`,
 		`{"wakeWeekday":"06:30","wakeWeekend":"07:30","daysMask":"1111111","windDownLeadMin":4.5}`,
 	} {
-		rec := putSleepPlan(t, s, phoneKid, body)
+		rec := putSleepPlan(t, s, appClient, body)
 		if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "invalid_body" {
 			t.Fatalf("%s status = %d body = %s, want 400 invalid_body", body, rec.Code, rec.Body.String())
 		}
@@ -393,22 +399,22 @@ func TestSleepPlanValidationMethodsAndBadDates(t *testing.T) {
 		`{"wakeWeekday":"06:30","wakeWeekend":"07:30","daysMask":"1111111","windDownLeadMin":-1}`,
 		`{"wakeWeekday":"06:30","wakeWeekend":"07:30","daysMask":"1111111","windDownLeadMin":1441}`,
 	} {
-		rec := putSleepPlan(t, s, phoneKid, body)
+		rec := putSleepPlan(t, s, appClient, body)
 		if rec.Code != http.StatusUnprocessableEntity || errorCode(t, rec) != "invalid_sleep_plan" {
 			t.Fatalf("%s status = %d body = %s, want 422 invalid_sleep_plan", body, rec.Code, rec.Body.String())
 		}
 	}
-	if got := sleepPlanOf(t, s, webKid); !reflect.DeepEqual(got, baseline) {
+	if got := sleepPlanOf(t, s, dashboardClient); !reflect.DeepEqual(got, baseline) {
 		t.Fatalf("rejected writes changed plan: %+v, want %+v", got, baseline)
 	}
 
-	rec := s.serve(s.newRequest(t, phoneKid, http.MethodPost, "/api/sleep-plan", "", nil, ""))
+	rec := s.serve(s.newRequest(t, appClient, http.MethodPost, "/api/sleep-plan", "", nil, ""))
 	if rec.Code != http.StatusMethodNotAllowed || errorCode(t, rec) != "method_not_allowed" ||
 		rec.Header().Get("Allow") != "GET, PUT" {
 		t.Fatalf("POST sleep-plan status = %d Allow = %q body = %s",
 			rec.Code, rec.Header().Get("Allow"), rec.Body.String())
 	}
-	rec = s.serve(s.newRequest(t, phoneKid, http.MethodPost, "/api/morning-summary", "", nil, ""))
+	rec = s.serve(s.newRequest(t, appClient, http.MethodPost, "/api/morning-summary", "", nil, ""))
 	if rec.Code != http.StatusMethodNotAllowed || errorCode(t, rec) != "method_not_allowed" ||
 		rec.Header().Get("Allow") != "GET" {
 		t.Fatalf("POST morning-summary status = %d Allow = %q body = %s",
@@ -417,7 +423,7 @@ func TestSleepPlanValidationMethodsAndBadDates(t *testing.T) {
 	for _, query := range []string{
 		"date=2026-13-01", "date=nope", "date=2026-12-06&date=2026-12-07",
 	} {
-		rec = s.get(t, webKid, "/api/morning-summary", query)
+		rec = s.get(t, dashboardClient, "/api/morning-summary", query)
 		if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "invalid_date" {
 			t.Fatalf("%s status = %d body = %s, want 400 invalid_date", query, rec.Code, rec.Body.String())
 		}

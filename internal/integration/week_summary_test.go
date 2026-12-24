@@ -75,7 +75,7 @@ func TestWeekSummaryRouteContract(t *testing.T) {
 			('2026-12-01T08:30:00Z', '2026-12-01T09:30:00Z', '2026-12-01', true, 60, 0, 0, 60, 0, '[]'::jsonb, false, '2026-12-01T08:30:00Z', 'ws-populated'),
 			('2026-12-01T18:10:00Z', '2026-12-02T02:10:00Z', '2026-12-02', false, 420, 60, 60, 300, 0, '[]'::jsonb, false, '2026-12-01T18:10:00Z', 'ws-populated')`)
 
-		recorder := s.get(t, webKid, "/api/week-summary", "weekStart=2026-11-30")
+		recorder := s.get(t, dashboardClient, "/api/week-summary", "weekStart=2026-11-30")
 		body := decodeWeekSummary(t, recorder, http.StatusOK)
 		if body.WeekStart != "2026-11-30" || len(body.Days) != 7 {
 			t.Fatalf("header = %+v, want 7 days from 2026-11-30", body)
@@ -123,7 +123,7 @@ func TestWeekSummaryRouteContract(t *testing.T) {
 
 	t.Run("empty", func(t *testing.T) {
 		s := newStack(t)
-		recorder := s.get(t, phoneKid, "/api/week-summary", "weekStart=2026-11-30")
+		recorder := s.get(t, appClient, "/api/week-summary", "weekStart=2026-11-30")
 		body := decodeWeekSummary(t, recorder, http.StatusOK)
 		if body.WeekStart != "2026-11-30" || len(body.Days) != 7 {
 			t.Fatalf("header = %+v, want 7 days from 2026-11-30", body)
@@ -145,7 +145,7 @@ func TestWeekSummaryRouteContract(t *testing.T) {
 			"", "weekStart=bad", "weekStart=2026-11-31",
 			"weekStart=2026-11-30&weekStart=2026-11-23", "weekStart=2026-12-01",
 		} {
-			recorder := s.get(t, phoneKid, "/api/week-summary", query)
+			recorder := s.get(t, appClient, "/api/week-summary", query)
 			if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != "invalid_date" {
 				t.Fatalf("bad query %q = %d %s", query, recorder.Code, recorder.Body.String())
 			}
@@ -154,7 +154,7 @@ func TestWeekSummaryRouteContract(t *testing.T) {
 
 	t.Run("wrong method", func(t *testing.T) {
 		s := newStack(t)
-		recorder := s.serve(s.newRequest(t, phoneKid, http.MethodPost, "/api/week-summary",
+		recorder := s.serve(s.newRequest(t, appClient, http.MethodPost, "/api/week-summary",
 			"weekStart=2026-11-30", nil, ""))
 		if recorder.Code != http.StatusMethodNotAllowed || errorCode(t, recorder) != "method_not_allowed" ||
 			recorder.Header().Get("Allow") != http.MethodGet {
@@ -162,11 +162,11 @@ func TestWeekSummaryRouteContract(t *testing.T) {
 		}
 	})
 
-	t.Run("unsigned", func(t *testing.T) {
+	t.Run("no token", func(t *testing.T) {
 		s := newStack(t)
 		recorder := s.serve(mustNewRequest(t, http.MethodGet, "/api/week-summary?weekStart=2026-11-30"))
 		if recorder.Code != http.StatusUnauthorized {
-			t.Fatalf("unsigned status = %d: %s", recorder.Code, recorder.Body.String())
+			t.Fatalf("anonymous status = %d: %s", recorder.Code, recorder.Body.String())
 		}
 	})
 }
@@ -178,7 +178,7 @@ func TestWeekSummaryYearEndOrderTieAndMissingSteps(t *testing.T) {
 			('2026-12-28', 5000), ('2026-12-29', 9000), ('2026-12-30', 9000),
 			('2026-12-31', NULL), ('2027-01-01', 0), ('2027-01-02', 100),
 			('2027-01-03', 9000)`)
-		recorder := s.get(t, webKid, "/api/week-summary", "weekStart=2026-12-28")
+		recorder := s.get(t, dashboardClient, "/api/week-summary", "weekStart=2026-12-28")
 		body := decodeWeekSummary(t, recorder, http.StatusOK)
 		wantKeys := []string{"2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"}
 		if len(body.Days) != len(wantKeys) {
@@ -198,7 +198,7 @@ func TestWeekSummaryYearEndOrderTieAndMissingSteps(t *testing.T) {
 		s := newStack(t)
 		execute(t, s, `INSERT INTO daily_metrics (day_key, steps) VALUES
 			('2026-12-28', NULL), ('2026-12-30', NULL)`)
-		recorder := s.get(t, webKid, "/api/week-summary", "weekStart=2026-12-28")
+		recorder := s.get(t, dashboardClient, "/api/week-summary", "weekStart=2026-12-28")
 		body := decodeWeekSummary(t, recorder, http.StatusOK)
 		if !body.Days[0].Recorded || body.Days[0].Steps != nil {
 			t.Fatalf("recorded missing-steps day = %+v", body.Days[0])
@@ -220,7 +220,7 @@ func TestWeekSummaryZeroStepLastWeekNullAndTuesday(t *testing.T) {
 	execute(t, s, `INSERT INTO goals (steps, sleep_min, active_hours, workouts_per_week, active_kcal)
 		VALUES (5000, 480, 1, 3, 500)`)
 
-	recorder := s.get(t, webKid, "/api/week-summary", "weekStart=2026-06-01")
+	recorder := s.get(t, dashboardClient, "/api/week-summary", "weekStart=2026-06-01")
 	body := decodeWeekSummary(t, recorder, http.StatusOK)
 	day0 := body.Days[0]
 	if !day0.Recorded || day0.Steps == nil || *day0.Steps != 0 ||
@@ -234,7 +234,7 @@ func TestWeekSummaryZeroStepLastWeekNullAndTuesday(t *testing.T) {
 		t.Fatalf("busiestDay = %v, want 2026-06-01", body.BusiestDay)
 	}
 
-	recorder = s.get(t, webKid, "/api/week-summary", "weekStart=2026-06-02")
+	recorder = s.get(t, dashboardClient, "/api/week-summary", "weekStart=2026-06-02")
 	if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != "invalid_date" {
 		t.Fatalf("Tuesday weekStart = %d %s, want 400 invalid_date", recorder.Code, recorder.Body.String())
 	}
@@ -289,7 +289,7 @@ func TestWeekSummaryActiveMinutesIntensity(t *testing.T) {
 		sleepStart.UTC().Format(time.RFC3339), sleepStart.Add(time.Minute).UTC().Format(time.RFC3339),
 		sleepStart.UTC().Format(time.RFC3339)))
 
-	recorder := s.get(t, webKid, "/api/week-summary", "weekStart=2026-06-01")
+	recorder := s.get(t, dashboardClient, "/api/week-summary", "weekStart=2026-06-01")
 	body := decodeWeekSummary(t, recorder, http.StatusOK)
 	day := body.Days[0]
 	if day.ActiveMin == nil || *day.ActiveMin != 6 {

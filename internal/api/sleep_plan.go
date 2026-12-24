@@ -65,6 +65,7 @@ type morningSummaryPlan struct {
 	Bed          *string `json:"bed"`
 	Wake         *string `json:"wake"`
 	SleepNeedMin *int    `json:"sleepNeedMin"`
+	TargetMin    *int    `json:"targetMin"`
 }
 
 type morningSummaryActual struct {
@@ -284,7 +285,7 @@ func (h *sleepPlanHandler) morningSummary(w http.ResponseWriter, r *http.Request
 
 	out := morningSummaryResponse{
 		DayKey: dayKey,
-		Plan:   morningSummaryPlan{SleepNeedMin: need},
+		Plan:   morningSummaryPlan{SleepNeedMin: need, TargetMin: target},
 	}
 	if plan != nil {
 		if wakeMin, ok := sleepPlanWake(plan, day); ok {

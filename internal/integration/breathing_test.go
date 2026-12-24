@@ -62,11 +62,11 @@ func decodeBreathingRoute(t *testing.T, recorder *httptest.ResponseRecorder) bre
 func TestBreathingUploadAndRoute(t *testing.T) {
 	s := newStack(t)
 
-	empty := decodeBreathingRoute(t, s.get(t, webKid, "/api/breathing", "date=2026-06-22"))
+	empty := decodeBreathingRoute(t, s.get(t, dashboardClient, "/api/breathing", "date=2026-06-22"))
 	if empty.DayKey != "2026-06-22" || empty.Events != nil || empty.PerHour != nil ||
 		empty.Band != nil || len(empty.Nights7) != 7 || empty.Reason == nil ||
 		*empty.Reason != "no_night" {
-		t.Fatalf("empty body = %s", s.get(t, webKid, "/api/breathing", "date=2026-06-22").Body.String())
+		t.Fatalf("empty body = %s", s.get(t, dashboardClient, "/api/breathing", "date=2026-06-22").Body.String())
 	}
 	for i, night := range empty.Nights7 {
 		if night.PerHour != nil || night.DayKey == "" {
@@ -75,17 +75,17 @@ func TestBreathingUploadAndRoute(t *testing.T) {
 	}
 
 	for _, query := range []string{"date=2026-13-01", "date=nope", "date=2026-06-22&date=2026-06-21"} {
-		rec := s.get(t, webKid, "/api/breathing", query)
+		rec := s.get(t, dashboardClient, "/api/breathing", query)
 		if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "invalid_date" {
 			t.Fatalf("bad query %q = %d %s", query, rec.Code, rec.Body.String())
 		}
 	}
-	wrong := s.serve(s.newRequest(t, phoneKid, http.MethodPost, "/api/breathing", "", nil, ""))
+	wrong := s.serve(s.newRequest(t, appClient, http.MethodPost, "/api/breathing", "", nil, ""))
 	if wrong.Code != http.StatusMethodNotAllowed || wrong.Header().Get("Allow") != http.MethodGet {
 		t.Fatalf("wrong method = %d allow=%q", wrong.Code, wrong.Header().Get("Allow"))
 	}
-	if unsigned := s.serve(mustNewRequest(t, http.MethodGet, "/api/breathing?date=2026-06-22")); unsigned.Code != http.StatusUnauthorized {
-		t.Fatalf("unsigned status = %d", unsigned.Code)
+	if anonymous := s.serve(mustNewRequest(t, http.MethodGet, "/api/breathing?date=2026-06-22")); anonymous.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous status = %d", anonymous.Code)
 	}
 
 	day, err := health.ParseDay("2026-06-22")
@@ -109,7 +109,7 @@ func TestBreathingUploadAndRoute(t *testing.T) {
 		t.Fatalf("upload result = %+v", res)
 	}
 
-	coverage := s.get(t, webKid, "/api/metrics/coverage", "")
+	coverage := s.get(t, dashboardClient, "/api/metrics/coverage", "")
 	var cov struct {
 		Types   map[string]*string `json:"types"`
 		Cursors map[string]string  `json:"cursors"`
@@ -135,7 +135,7 @@ func TestBreathingUploadAndRoute(t *testing.T) {
 		if got := target.queryText(t, `SELECT od_time || ':' || od_value || ':' || od_duration FROM sleep_oxygen_events WHERE slot = 239`); got != "2239:-239:539" {
 			t.Fatalf("slot 239 = %s", got)
 		}
-		body := decodeBreathingRoute(t, target.get(t, webKid, "/api/breathing", "date=2026-06-22"))
+		body := decodeBreathingRoute(t, target.get(t, dashboardClient, "/api/breathing", "date=2026-06-22"))
 		if body.DayKey != "2026-06-22" || body.Events == nil || *body.Events != 4 ||
 			body.PerHour == nil || *body.PerHour != 0.8 || body.Band != nil ||
 			body.Reason != nil || len(body.Nights7) != 7 {

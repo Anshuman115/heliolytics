@@ -159,17 +159,30 @@ func (h *metricsHandler) createActivity(w http.ResponseWriter, r *http.Request) 
 		writeStoreFailure(w, "/api/activities", err, "")
 		return
 	}
-	stored, err := ingest.CreateManualWorkout(r.Context(), h.st, store.ManualWorkout{
+	if _, err := ingest.CreateManualWorkout(r.Context(), h.st, store.ManualWorkout{
 		ID:        id,
 		SportID:   payload.sportID,
 		StartedAt: payload.start,
 		EndedAt:   payload.end,
-	}, now)
-	if err != nil {
+	}, now); err != nil {
 		writeActivityFailure(w, "/api/activities", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, activityOf(stored.Metric()))
+	served, err := h.st.GetServedActivity(r.Context(), id)
+	if err != nil {
+		writeStoreFailure(w, "/api/activities", err, "")
+		return
+	}
+	if served == nil {
+		middleware.WriteCode(w, http.StatusNotFound, middleware.CodeNotFound)
+		return
+	}
+	metric, err := served.Metric()
+	if err != nil {
+		writeStoreFailure(w, "/api/activities", err, "")
+		return
+	}
+	writeJSON(w, http.StatusOK, activityOf(metric))
 }
 
 func (h *metricsHandler) patchActivity(w http.ResponseWriter, r *http.Request) {

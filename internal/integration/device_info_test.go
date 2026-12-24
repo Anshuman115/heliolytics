@@ -82,7 +82,7 @@ func TestDeviceInfoTruncatedReplyIsPartial(t *testing.T) {
 	probe := probePart(t,
 		`{"kind":"connection_size","receivedAt":"2026-06-22T06:00:00Z","hex":"02f4"}`)
 	blobs := map[string][]byte{"probe": probe, "0x01": activityMinute(83, 17)}
-	recorder := s.upload(t, phoneKid, sessionPart(t, "device-truncated", at, at), catalog, blobs)
+	recorder := s.upload(t, appClient, sessionPart(t, "device-truncated", at, at), catalog, blobs)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", recorder.Code, recorder.Body.String())
 	}

@@ -9,55 +9,59 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | Method and path | Auth | Range cap | Response |
 |---|---|---|---|
 | `GET /health` | public | none | Text `ok`. It never reads the database |
-| `GET /version` | public | none | `commit` and `builtAt`. Each is null when the build did not set it |
-| `GET /api/daily-metrics` | signed | 366 days | `days`: one row for each stored IST day |
-| `GET /api/sleep` | signed | 366 days | `days`: `dayKey`, `main`, `naps`; each session has `id` |
-| `GET /api/sleep/{id}` | signed | none | One session's served times, stage minutes and efficiency |
+| `GET /version` | public | none | `product` (`heliolytics`), `apiVersion`, `version`, `commit` and `builtAt`. The last three are null when the build did not set them |
+| `POST /api/auth/login` | public | none | `token` and `serverId`. See [authentication](auth-and-security.md#sign-in) |
+| `POST /api/auth/logout` | token | none | 204. Deletes the token that sent it |
+| `GET /api/daily-metrics` | token | 366 days | `days`: one row for each stored IST day |
+| `GET /api/sleep` | token | 366 days | `days`: `dayKey`, `main`, `naps`; each session has `id` |
+| `GET /api/sleep/{id}` | token | none | One session's served times, stage minutes and efficiency |
 | `PATCH /api/sleep/{id}` | `phone` only | none | 200 with the updated `sleep-id` session |
 | `DELETE /api/sleep/{id}` | `phone` only | none | 204 with an empty body |
 | `POST /api/sleep/{id}/restore` | `phone` only | none | 204 with an empty body |
-| `GET /api/sleep/deleted` | signed | none | `{count, items}` of soft deleted sessions |
-| `GET /api/sleep/{date}/score` | signed | none | One sleep day's score, band, factor ratings and thresholds |
-| `GET /api/nights/{date}/vitals` | signed | none | One sleep day's night heart rate, HRV and breathing series |
-| `GET /api/activities` | signed | 366 days | `activities`: strap workouts, auto activities, finished phone workouts and manual workouts |
+| `GET /api/sleep/deleted` | token | none | `{count, items}` of soft deleted sessions |
+| `GET /api/sleep/{date}/score` | token | none | One sleep day's score, band, factor ratings and thresholds |
+| `GET /api/nights/{date}/vitals` | token | none | One sleep day's night heart rate, HRV and breathing series |
+| `GET /api/activities` | token | 366 days | `activities`: strap workouts, auto activities, finished phone workouts and manual workouts |
 | `POST /api/activities` | `phone` only | none | 200 with the new manual workout row |
 | `PATCH /api/activities/{id}` | `phone` only | none | 204 with an empty body |
 | `DELETE /api/activities/{id}` | `phone` only | none | 204 with an empty body |
 | `POST /api/activities/{id}/restore` | `phone` only | none | 204 with an empty body |
 | `POST /api/activities/{id}/keep` | `phone` only | none | 204 with an empty body |
-| `GET /api/workout-suggestions` | signed | none | `suggestions`: unkept auto activities from the last seven IST days, newest first |
+| `GET /api/workout-suggestions` | token | none | `suggestions`: unkept auto activities from the last seven IST days, newest first |
 | `POST /api/workout-suggestions/{id}/dismiss` | `phone` only | none | 204 with an empty body |
-| `GET /api/activities/{id}` | signed | none | One activity's detail: summary row plus zones, splits, sets, rounds, load and comparison |
-| `GET /api/recovery-time` | signed | none | One IST day's recovery time from the newest associated workout |
-| `GET /api/week-summary` | signed | none | Seven days from a Monday `weekStart`, last week's totals and the busiest day |
-| `GET /api/metrics/hr` | signed | 31 days | `days`: compact heart rate blocks; single-day reads add `latest`, `minuteSummary`, `secondBySecond`, `spotReadings` |
-| `GET /api/metrics/temperature` | signed | 31 days | `days`: compact temperature blocks |
-| `GET /api/metrics/series` | signed | 31 days | `days`: compact blocks with a `metric` key (`hrv`, `stress`, `resp`, `spo2`, `sdnn`) |
-| `GET /api/metrics/coverage` | signed | no parameters | `hasData`, `lastIngestAt`, `dataThrough`, `types`, `cursors` |
-| `GET /api/profile` | signed | none | Profile, preferences, extras and sleep need |
-| `GET /api/hr-zones` | signed | none | `maxHrBpm`, `source`, `zoneStartsPct`, `profileRevision`, `modelVersion`, `resolvedAt` |
+| `GET /api/activities/{id}` | token | none | One activity's detail: summary row plus zones, splits, sets, rounds, load and comparison |
+| `GET /api/recovery-time` | token | none | One IST day's recovery time from the newest associated workout |
+| `GET /api/week-summary` | token | none | Seven days from a Monday, Sunday or Saturday `weekStart`, last week's totals and the busiest day |
+| `GET /api/metrics/hr` | token | 31 days | `days`: compact heart rate blocks; single-day reads add `latest`, `minuteSummary`, `secondBySecond`, `spotReadings` |
+| `GET /api/metrics/temperature` | token | 31 days | `days`: compact temperature blocks |
+| `GET /api/metrics/series` | token | 31 days | `days`: compact blocks with a `metric` key (`hrv`, `stress`, `resp`, `spo2`, `sdnn`) |
+| `GET /api/metrics/coverage` | token | no parameters | `hasData`, `lastIngestAt`, `dataThrough`, `types`, `cursors` |
+| `GET /api/profile` | token | none | Profile, preferences, extras and sleep need |
+| `GET /api/hr-zones` | token | none | `maxHrBpm`, `source`, `zoneStartsPct`, `profileRevision`, `modelVersion`, `resolvedAt` |
 | `PUT /api/hr-zones` | `phone` only | none | 200 with the `GET /api/hr-zones` body |
-| `GET /api/battery-history` | signed | 366 days | `points`, `drainPerDayPct`, `charges14`, `lastFullChargeAt` |
+| `GET /api/battery-history` | token | 366 days | `points`, `drainPerDayPct`, `charges14`, `lastFullChargeAt` |
 | `PUT /api/profile` | `phone` only | none | 204 with an empty body |
-| `GET /api/goals` | signed | none | Saved targets, `limits` and `suggested` |
+| `GET /api/goals` | token | none | Saved targets, `limits` and `suggested` |
 | `PUT /api/goals` | `phone` only | none | 204 with an empty body |
-| `GET /api/steps` | signed | none | One IST day of hourly steps, goal progress and thirty daily totals |
-| `GET /api/distance` | signed | none | One IST day of strap and phone route distance and thirty daily totals |
-| `GET /api/your-normal` | signed | none | Overnight signals against their usual band over the last 30 nights |
-| `GET /api/breathing` | signed | none | One IST night's breathing disturbances, personal band and seven-night series |
-| `GET /api/check-ins` | signed | none | One IST day's check-in answer |
+| `GET /api/steps` | token | none | One IST day of hourly steps, goal progress and thirty daily totals |
+| `GET /api/distance` | token | none | One IST day of strap and phone route distance and thirty daily totals |
+| `GET /api/floors` | token | none | One IST day of hourly floors, goal progress and thirty daily totals |
+| `GET /api/on-your-feet` | token | none | One IST day of walking, standing, running and sitting minutes |
+| `GET /api/your-normal` | token | none | Overnight signals against their usual band over the last 30 nights |
+| `GET /api/breathing` | token | none | One IST night's breathing disturbances, personal band and seven-night series |
+| `GET /api/check-ins` | token | none | One IST day's check-in answer |
 | `PUT /api/check-ins/{date}` | `phone` only | none | 204 with an empty body |
 | `PUT /api/workouts/{clientId}` | `phone` only | none | 200 with the stored `workout-session` |
-| `GET /api/notes` | signed | none | One IST day's note lines by slot |
-| `GET /api/workout-plans` | signed | none | `plans`: saved interval plans, newest first |
+| `GET /api/notes` | token | none | One IST day's note lines by slot |
+| `GET /api/workout-plans` | token | none | `plans`: saved interval plans, newest first |
 | `POST /api/workout-plans` | `phone` only | none | 200 with the stored plan and its server `id` |
-| `GET /api/sleep-plan` | signed | none | The sleep plan computed from goals, profile and stored wake times |
+| `GET /api/sleep-plan` | token | none | The sleep plan computed from goals, profile and stored wake times |
 | `PUT /api/sleep-plan` | `phone` only | none | 200 with the stored `sleep-plan` |
-| `GET /api/morning-summary` | signed | none | One night ending on `date` against its plan |
-| `GET /api/wear-segments` | signed | 31 days | One IST day, or `days` oldest first, of wear segments |
-| `GET /api/regularity` | signed | none | Sleep regularity index, seven nights, usual times and thirty-night strip |
-| `GET /api/metrics/{metricId}/trend` | signed | none | Weekly averages and readiness week counts over the last 12 months |
-| `GET /api/compare` | signed | none | Two metrics over a period, with per-day state, shared-day count and moved-together count |
+| `GET /api/morning-summary` | token | none | One night ending on `date` against its plan |
+| `GET /api/wear-segments` | token | 31 days | One IST day, or `days` oldest first, of wear segments |
+| `GET /api/regularity` | token | none | Sleep regularity index, seven nights, usual times and thirty-night strip |
+| `GET /api/metrics/{metricId}/trend` | token | none | Weekly averages and readiness week counts over the last 12 months |
+| `GET /api/compare` | token | none | Two metrics over a period, with per-day state, shared-day count and moved-together count |
 | `POST /api/ingest` | `phone` only | none | The per-type ingest result |
 
 An unknown path gets 404 `not_found`. A known path with another method, including `HEAD`, gets 405 `method_not_allowed`. The `Allow` header lists the accepted methods.
@@ -117,7 +121,17 @@ The served session is the strap row with its edit applied. `GET /api/sleep/{id}`
 
 `GET /api/activities` returns `activities`, oldest first by `startedAt`, then `kind` (`auto` before `workout`) and `id`. Every row has `id`: a phone workout uses its server id (`act_` plus 16 lowercase hex characters), a manual workout uses its server id (`man_` plus 16 lowercase hex characters), and a strap or auto row derives it from `kind` and `started_at`, for example `w1782066600` for a workout or `u1782066600` for an auto activity. The id is stable across rebuilds and is never derived from trimmed bounds.
 
-A finished phone workout appears once as kind `workout` with `sportId` from the phone, `distanceM` when set and `sets` counting its `set` events (0 when none). Unfinished phone workouts are not listed. A manual workout appears the same way: kind `workout`, `sportType` 0, empty `sportName`, `sportId` set, null calories and heart rates, no `steps`, `distanceM` or `sets`, and `hasDetail` false. Other activity rows keep `sportType`, `sportName`, `hasDetail` and the stored metrics; phone rows carry `steps` from the snapshot, `avgHr` (rounded mean), `maxHr` and `minHr` from the HR samples inside the served bounds (null without HR), `hasDetail` true when any sample lies inside those bounds, `sportType` 0, empty `sportName` (the app titles phone rows from `sportId`) and null calories. Every row has `auto`, true for kind `auto` and false otherwise, plus `trainingLoad` (the workout's rounded TRIMP from HR samples inside its served bounds, null without HR or profile inputs) and `loadVsUsual` (`trainingLoad / loadUsual`, rounded to two decimals, null when either is null or `loadUsual` is 0). Load inputs for the whole list are batched, not fetched per row.
+### One workout, two copies
+
+The app can record a workout on the phone and on the strap at once. A strap `workout` and a finished phone workout are one when their original starts, before any trim, are at most 2 seconds apart. Nothing else joins them. A strap copy joins at most one phone workout and a phone workout takes at most one strap copy: the nearest start first, ties to the earlier one. Auto activities are never joined, and the join is made on every read, so upload order does not matter.
+
+The pair is served once, with the phone id, sport, times, route, sets, pauses and distance. The strap copy fills `trainingEffect`, `recoveryHours`, `hrDropBpm`, and the steps, average, maximum and minimum heart rate the phone lacks. A phone workout without heart-rate samples takes the strap's workout samples for zones, training load and estimated calories. The strap's calories, when it has them, are the pair's `calories` in the list and the detail (`caloriesEstimated` false) and count in the day's `workoutCalories` and energy; a trim keeps them whole, as for a strap workout.
+
+The phone workout's edits cover the pair: a delete hides both copies, also when the strap copy syncs later, a restore brings the one entry back, and a trim also bounds the strap figures. Edits stored on the strap id before the join are ignored. The strap id of a pair is not served: detail and every write on it answer 404 `not_found`. While the phone workout is unfinished, the strap copy is listed on its own; it joins when the phone workout finishes.
+
+The strap sends a step total only for some sports, such as walks and runs. For any other strap workout, the list and the detail serve `steps` as the sum of the stored step minutes inside its served bounds, or null when no minute is stored there.
+
+A finished phone workout appears once as kind `workout` with `sportId` from the phone, `distanceM` when set and `sets` counting its `set` events (0 when none). Unfinished phone workouts are not listed. A manual workout appears the same way: kind `workout`, `sportType` 0, empty `sportName`, `sportId` set, null calories and no `steps`, `distanceM` or `sets`. Its `avgHr`, `maxHr` and `minHr` come from the strap's `0x01` minute readings inside the served bounds, and `hasDetail` is true when there is one; without a reading they are null and false. They are read on every request, so readings that sync later fill them in. Other activity rows keep `sportType`, `sportName`, `hasDetail` and the stored metrics; phone rows carry `steps` from the snapshot, `avgHr` (rounded mean), `maxHr` and `minHr` from the HR samples inside the served bounds (null without HR), `hasDetail` true when any sample lies inside those bounds, `sportType` 0, empty `sportName` (the app titles phone rows from `sportId`) and null calories unless a strap copy has them. Every row has `auto`, true for kind `auto` and false otherwise, plus `trainingLoad` (the workout's rounded TRIMP from HR samples inside its served bounds, null without HR or profile inputs) and `loadVsUsual` (`trainingLoad / loadUsual`, rounded to two decimals, null when either is null or `loadUsual` is 0). Load inputs for the whole list are batched, not fetched per row.
 
 The optional query parameters `sport` and `sportType` filter the list. `sport` is an app sport id and matches phone or manual rows by `sportId`; `sportType` is an integer and matches strap rows by `sportType`; a row with `sportType` 0 whose detected label is `Walk` or `Run` (auto rows, kept or not) matches as strap sport 3 or 1. With both, a row matching either is listed. A repeated or empty `sport`, or a `sportType` that is not an integer or repeats, gets 400 `invalid_parameter` and lists nothing. The server keeps no copy of the app sport catalog.
 
@@ -125,13 +139,13 @@ The optional query parameters `sport` and `sportType` filter the list. `sport` i
 
 The activity overlay is user-owned and keyed by the served activity id; strap and phone source rows never change and rebuild copies the overlay. `PATCH /api/activities/{id}` accepts a strict JSON object with only `start` and `end` as RFC 3339 instants. Missing, extra or malformed fields get 400 `invalid_body`. `start` must be before `end` and both must lie inside the original bounds; otherwise 400 `invalid_range` and nothing changes. Writing the original bounds clears the trim. `DELETE /api/activities/{id}` soft deletes an activity and `POST /api/activities/{id}/restore` clears the delete; both are idempotent 204 writes. `POST /api/activities/{id}/keep` marks an `auto` activity as kept so it is served as kind `workout`; it is idempotent 204, and a non-auto row gets 409 `activity_not_auto`. PATCH and keep on a deleted activity answer 404. Unknown ids answer 404 on every write.
 
-Every overlay write except dismiss reruns the rollup for every IST day touched by the activity's old and new bounds in the same transaction. A trimmed row serves its trimmed `startedAt`, `endedAt` and `durationSec`; a deleted row is omitted; a kept auto row serves kind `workout`. Phone workouts and manual workouts are served on their own IST day, so a trimmed row moves to the IST day of its trimmed start. List, detail, recovery, distance, energy and rollup readers share the same overlay path: deleted rows, and deleted phone workouts from distance and load comparisons, are omitted; sample windows for zones, splits, loads, recovery spans and phone distance routes are clipped to served bounds, so trimmed-out samples and metres are dropped and trimmed coverage never suppresses a strap minute.
+Every overlay write except dismiss reruns the rollup for every IST day touched by the activity's old and new bounds in the same transaction. A trimmed row serves its trimmed `startedAt`, `endedAt` and `durationSec`; a phone workout's `durationSec` leaves out the pauses inside its served bounds, in the list, the detail and the comparison pace; a strap workout's `endedAt` includes its pauses and its `durationSec` is the strap's active time, capped at the served span; a deleted row is omitted; a kept auto row serves kind `workout`. Phone workouts and manual workouts are served on their own IST day, so a trimmed row moves to the IST day of its trimmed start. List, detail, recovery, distance, energy and rollup readers share the same overlay path: deleted rows, and deleted phone workouts from distance and load comparisons, are omitted; sample windows for zones, splits, loads, recovery spans and phone distance routes are clipped to served bounds, so trimmed-out samples and metres are dropped and trimmed coverage never suppresses a strap minute.
 
-`GET /api/activities/{id}` accepts exactly the ids `/api/activities` serves: the phone server id, a manual `man_` id, or a `w`/`u` strap or auto id. Any other id, a deleted id and any missing row gets 404 `not_found`. Summary fields match the list row, plus `sportId` (the phone or manual sport id, null for strap and auto rows) and `originalStart`/`originalEnd` (the recorded bounds before any trim, equal to `startedAt`/`endedAt` when untrimmed; PATCH must stay inside them); `source` is `recorded` for a workout and `auto` for an auto activity, and `caloriesEstimated` is true for a phone workout and false otherwise. A kept auto row serves detail as kind `workout` with source `recorded`; a manual row serves its summary fields with `zones` `[]`, null HR/load/effect/recovery/split/set/round fields, and `compareToLast`/`weekSessions` matched by `sportId`.
+`GET /api/activities/{id}` accepts exactly the ids `/api/activities` serves: the phone server id, a manual `man_` id, or a `w`/`u` strap or auto id. Any other id, a deleted id and any missing row gets 404 `not_found`. Summary fields match the list row, plus `sportId` (the phone or manual sport id, null for strap and auto rows) and `originalStart`/`originalEnd` (the recorded bounds before any trim, equal to `startedAt`/`endedAt` when untrimmed; PATCH must stay inside them); `source` is `recorded` for a workout and `auto` for an auto activity, and `caloriesEstimated` is true for a phone workout without strap calories and false otherwise. Such a phone workout's detail `calories` is estimated from its HR samples inside the served bounds, pauses excluded, with the Keytel formula the app uses while recording; it is null without HR samples or without a profile weight, birth date and sex. The list row keeps `calories` null for such a phone workout, and the day's `workoutCalories` does not include it. A kept auto row serves detail as kind `workout` with source `recorded`; a manual row serves its summary fields with `zones` `[]`, null HR/load/effect/recovery/split/set/round fields, and `compareToLast`/`weekSessions` matched by `sportId`.
 
-`zones` are ordinals 0 to 5 ascending, all six present when there is at least one heart-rate sample and `[]` when none. Bounds are `round(maxHrBpm * pct / 100)` for the five zone start percentages from the max-HR resolver; a sample is in the highest zone whose bound it reaches, and zone 0 is below the first bound. Each sample counts seconds to the next sample clamped to 0 to 5, and the last sample counts 1 s. Strap workouts use linked valid `0x06` samples; phone workouts use `samples.hr`. Samples outside the served `[startedAt, endedAt]` bounds never count.
+`zones` are ordinals 0 to 5 ascending, all six present when there is at least one heart-rate sample and `[]` when none. Bounds are `round(maxHrBpm * pct / 100)` for the five zone start percentages from the max-HR resolver; a sample is in the highest zone whose bound it reaches, and zone 0 is below the first bound. Each sample counts seconds to the next sample clamped to 0 to 5, and the last sample counts 1 s. Strap workouts use linked valid `0x06` samples; phone workouts use `samples.hr`. Manual workouts use the `0x01` minute readings, clamped to 0 to 60 seconds instead of 5. Samples outside the served `[startedAt, endedAt]` bounds never count.
 
-`trainingLoad` applies the daily TRIMP formula to the workout's served-window HR samples with the day's resting-HR baseline (null without HR, or missing profile inputs). `loadUsual` is the rounded mean of `trainingLoad` over served, undeleted workouts started in the 30 days before this one with served-window samples and a load, null if none. `trainingEffect` is a strap workout's `aerobic_te` when within 0 to 5, else null. `recoveryHours` and `hrDropBpm` come from the recovery helper and are null for phone and auto rows.
+`trainingLoad` applies the daily TRIMP formula, without the daily minimum of 720 minutes, to the workout's served-window HR samples with the day's resting-HR baseline (null without HR, or missing profile inputs). `loadUsual` is the rounded mean of `trainingLoad` over served, undeleted workouts started in the 30 days before this one with served-window samples and a load, null if none. `trainingEffect` is the strap record's `aerobic_te` when within 0 to 5, else null. `recoveryHours` and `hrDropBpm` come from the recovery helper and are null for auto rows and for phone rows without a strap copy.
 
 `weekSessions` counts served workouts of the same sport in the Monday to Sunday IST week of this workout's served start, including this one; phone and manual rows match `sportId`, strap and auto rows match `sportType`. `compareToLast` is the latest served, undeleted earlier workout of the same sport using served bounds: `id`, `dayKey`, `distanceM`, `paceDeltaSec` (this pace minus that pace in s/km, null when either lacks distance), `avgHrDelta` (null when either lacks average HR), `liftedKgDelta` (difference of sum of kg times reps over set events, null when either has none) and null `label`.
 
@@ -155,9 +169,9 @@ Finishing a workout or replacing a finished one reruns the rollup for its IST da
 
 `GET /api/recovery-time?date=YYYY-MM-DD` serves one IST day, today when `date` is absent. A repeated or malformed `date` gets 400 `invalid_date`. Every key is present: `dayKey`, `hoursLeft`, `readyAt`, `workoutId`, `recovered` and `windowHours`.
 
-A `workout_effects` row joins a served, undeleted canonical strap workout only when exactly one workout's served start is at or before its `end_time` and that workout's linked valid `0x06` heart-rate samples, clipped to its served bounds, span `end_time`, both ends inclusive, with up to two seconds of slack after the clipped end because the strap stamps `end_time` one second after the summary end. A trimmed workout's served start decides its IST day. Several effects on one workout give the latest `end_time`; otherwise the row is unassociated. Flagged rows are excluded. The route takes the most recent associated workout on `date` by workout start. Without one, every field but `dayKey` is null.
+A `workout_effects` row joins a served, undeleted canonical strap workout, or the strap copy of a phone workout (served under the phone id), when it fits that workout: the served start is at or before its `end_time`, and `end_time` is not before the first of the workout's linked valid `0x06` heart-rate samples and at most 122 seconds after the last one, both ends inclusive, with the samples clipped to the served start and to the strap record's end. The strap stamps samples from the start time the phone gave it and `end_time` with its own clock, one second after the summary end, so after a late start of up to 120 seconds `end_time` follows the samples by that delay. A trim that moves the end earlier clips the samples to it and allows 2 seconds instead of 122. An effect that fits several workouts goes to the one whose clipped sample span ends nearest to `end_time`, and to none when two are equally near. A trimmed workout's served start decides its IST day. Several effects on one workout give the latest `end_time`; otherwise the row is unassociated. Flagged rows are excluded. The route takes the most recent associated workout on `date` by workout start. Without one, every field but `dayKey` is null.
 
-For that workout, `readyAt` is `end_time` plus `recovery_min`, `windowHours` is `recovery_min` divided by 60 rounded up, and `hoursLeft` is the remaining time until `readyAt` rounded up in whole hours at request time: 0 with `recovered` true at or after `readyAt`. For activity detail, `recoveryHours` is `windowHours`. `hrDropBpm` is the nearest valid linked sample within 2 seconds of `end_time - 60 s` (ties earlier), null outside the served-clipped sample span or missing, minus the nearest sample within 2 seconds of `end_time + 60 s` (ties earlier) from the linked samples or the all-day high-resolution heart rate (`0x02`, `0x4C`, `0x55`, `0x57`), preferring `0x57`, then `0x4C`, then `0x55`, then `0x02` at one instant, null when missing. `0x46` recovery blocks are never used.
+For that workout, `readyAt` is `end_time` plus `recovery_min`, `windowHours` is `recovery_min` divided by 60 rounded up, and `hoursLeft` is the remaining time until `readyAt` rounded up in whole hours at request time: 0 with `recovered` true at or after `readyAt`. For activity detail, `recoveryHours` is `windowHours`. `hrDropBpm` is null when `end_time` is more than 2 seconds after the last linked sample, because the samples then run early; otherwise it is the nearest valid linked sample within 2 seconds of `end_time - 60 s` (ties earlier), null outside the served-clipped sample span or missing, minus the nearest sample within 2 seconds of `end_time + 60 s` (ties earlier) from the linked samples or the all-day high-resolution heart rate (`0x02`, `0x4C`, `0x55`, `0x57`), preferring `0x57`, then `0x4C`, then `0x55`, then `0x02` at one instant, null when missing. `0x46` recovery blocks are never used.
 
 ## Breathing
 
@@ -230,7 +244,7 @@ A `PUT /api/profile` that changes `birthDate`, `sex`, `heightCm`, `weightKg` or 
 
 `PUT /api/sleep-plan` accepts a strict JSON object with `wakeWeekday` and `wakeWeekend` as local `HH:MM` clock times, `daysMask` as seven Monday-first `0`/`1` flags, and an optional integer `windDownLeadMin` from 0 to 1440. An omitted lead keeps the stored one. Malformed JSON, missing, extra or wrong-type keys get 400 `invalid_body`. An invalid time, mask or lead gets 422 `invalid_sleep_plan` and changes nothing. Success returns 200 with the full `sleep-plan`.
 
-`GET /api/morning-summary?date=YYYY-MM-DD` serves the night ending on `date`, today when `date` is absent; a repeated or malformed `date` gets 400 `invalid_date`. `plan` carries the applicable wake time and lights-out time for that date's day type and requirement bit, `sleepNeedMin` the profile need; a day the plan does not run has no bed or wake. A weekend date uses `wakeWeekend`. `actual` carries the served main sleep's IST wall-clock `bed` and `wake` and `asleepMin`, or null fields without one. `deltas.bedMin` and `deltas.wakeMin` are actual minus plan in minutes, using the shortest signed difference across midnight. `streak` counts consecutive hit nights ending on `date`. `alarm` is always null.
+`GET /api/morning-summary?date=YYYY-MM-DD` serves the night ending on `date`, today when `date` is absent; a repeated or malformed `date` gets 400 `invalid_date`. `plan` carries the applicable wake time and lights-out time for that date's day type and requirement bit, `sleepNeedMin` the profile need and `targetMin` the minutes the lights-out time counts back (the goals sleep target, else the need); a day the plan does not run has no bed or wake. A weekend date uses `wakeWeekend`. `actual` carries the served main sleep's IST wall-clock `bed` and `wake` and `asleepMin`, or null fields without one. `deltas.bedMin` and `deltas.wakeMin` are actual minus plan in minutes, using the shortest signed difference across midnight. `streak` counts consecutive hit nights ending on `date`. `alarm` is always null.
 
 ## Battery history
 
@@ -251,6 +265,19 @@ A `PUT /api/profile` that changes `birthDate`, `sex`, `heightCm`, `weightKg` or 
 - `asOfAt` is the latest eligible minute of the day, or null with no samples.
 
 A zero-step minute is a recorded observation: it sets `asOfAt` and makes the day appear in `totals30`, but it adds nothing to goal progress. Late data moves `asOfAt` only when it is newer.
+
+## Floors
+
+`GET /api/floors?date=YYYY-MM-DD` serves one IST day, today when `date` is absent. Every key is present: `dayKey`, `total`, `goal`, `goalMetAt`, `asOfAt`, `hourly` (`hour`, `floors`) and `totals30` (`dayKey`, `floors`, `classification`). `total`, `goalMetAt` and `asOfAt` can be null.
+
+## On your feet
+
+`GET /api/on-your-feet?date=YYYY-MM-DD` serves one IST day, today when `date` is absent.
+
+- `totals` holds `walkMin`, `standMin`, `runMin`, `sitMin`, `onFeetMin`, `longestSitMin`, `longestSitStartedAt` and `longSit`. It can be null.
+- `coverage` holds `recordedMin` and `offWristMin`.
+- `offWrist` lists the spans with `startedAt` and `endedAt`.
+- `hourly` holds `hour`, `runMin`, `walkMin`, `standMin` and `sitMin`.
 
 ## Distance
 
@@ -302,7 +329,7 @@ The four signals, in order, are `hrv` (`HRV`, `hrv_rmssd_ms`), `rhr` (`Resting H
 
 ## Week summary
 
-`GET /api/week-summary?weekStart=YYYY-MM-DD` requires a Monday and echoes it. A missing, repeated or malformed date, or a date that is not a Monday, gets 400 `invalid_date`. `days` always has seven entries oldest first, each with `dayKey`, `recorded`, `steps`, `goalMet`, `activeMin`, `workouts` and `asleepAfter`. A day with canonical data is `recorded` true; an unrecorded day has null measurements. A recorded zero-step day stays `recorded` true with `steps` 0. `goalMet` compares steps with the saved steps goal and is null without steps or a goal.
+`GET /api/week-summary?weekStart=YYYY-MM-DD` requires a Monday, Sunday or Saturday (the profile's `weekStart` choices) and echoes it. A missing, repeated or malformed date, or any other weekday, gets 400 `invalid_date`. `lastWeek` totals the seven days before `weekStart`. `days` always has seven entries oldest first, each with `dayKey`, `recorded`, `steps`, `goalMet`, `activeMin`, `workouts` and `asleepAfter`. A day with canonical data is `recorded` true; an unrecorded day has null measurements. A recorded zero-step day stays `recorded` true with `steps` 0. `goalMet` compares steps with the saved steps goal and is null without steps or a goal.
 
 `activeMin` counts moderate and vigorous minutes. An eligible minute is an observed usable `activity_minutes` minute outside served sleep and not off-wrist. With a valid heart-rate reserve (minute heart rate from `0x57`, `0x4C`, `0x55` then `0x01`; rest is the median `daily_resting_hr` in `[D-90, D)`, falling back to the median served `resting_hr` in that window when none exists; max is the profile `maxHr` or `208 - 0.7 * age`; max above rest), a minute at 40 per cent or more of the reserve is moderate and 60 per cent or more is vigorous; a valid heart rate wins over steps. Without a valid reserve, 100 steps or more is moderate and 130 or more is vigorous. Minutes below the moderate threshold are light and not counted.
 
@@ -372,18 +399,7 @@ An empty body, empty object `{}`, read-only key, unknown key or wrong JSON type 
 
 ## Request path
 
-Each request passes these layers in order: the access log, the request timeout, panic recovery, the router, then the guard on signed routes. `/health` and `/version` skip the guard. The guard runs these steps in order:
-
-1. It checks the headers.
-2. It applies the client rate limit.
-3. It checks the MAC.
-4. It checks the permission.
-5. It applies the kid rate limit.
-6. On `PUT /api/profile`, `PUT /api/goals`, `PUT /api/check-ins/{date}`, `PUT /api/workouts/{clientId}`, `POST /api/activities`, `PATCH /api/activities/{id}`, `PUT /api/hr-zones`, `POST /api/workout-plans`, `PUT /api/sleep-plan`, `PATCH /api/sleep/{id}` and `POST /api/ingest` only, it takes a body slot, reads the bounded body and checks its hash.
-7. It runs the route preparation.
-8. It consumes the nonce.
-
-Then the handler runs.
+Each request passes these layers in order: the access log, the request timeout, panic recovery, the router, then the guard on routes that need a token. [Authentication](auth-and-security.md#guard-order) lists what the guard checks. Then the handler runs.
 
 ## Source files
 
@@ -397,6 +413,7 @@ Then the handler runs.
 - `internal/api/ingest.go` and `internal/api/profile.go`: the write bodies.
 - `internal/api/workouts.go` and `internal/store/phone_workouts.go`: phone workout snapshots and replies.
 - `internal/store/metrics_list.go` and `internal/store/served_activities.go`: stored rows to models and the shared overlay-applied activity path and id parser.
+- `internal/store/workout_copies.go`: the join of a workout's phone and strap copies.
 - `internal/api/week_summary.go` and `internal/health/intensity.go`: the week summary and minute intensity.
 - `internal/api/trends_compare.go`: the year trend and compare routes; `internal/api/regularity.go` shares the nightly regularity score.
 

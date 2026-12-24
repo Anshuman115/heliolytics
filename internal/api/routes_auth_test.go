@@ -1,42 +1,30 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/auth"
+	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
-type countingReader struct {
-	reader io.Reader
-	mu     sync.Mutex
-	reads  int
-}
+const (
+	validProfileBody = `{"name":null,"birthDate":null,"sex":null,"heightCm":null,"weightKg":null}`
+	testPassword     = "a long test password"
+)
 
-func newCountingReader(data []byte) *countingReader {
-	return &countingReader{reader: bytes.NewReader(data)}
-}
+// unreadBody fails the test when a refused request has its body read.
+type unreadBody struct{ t *testing.T }
 
-func (c *countingReader) Read(p []byte) (int, error) {
-	c.mu.Lock()
-	c.reads++
-	c.mu.Unlock()
-	return c.reader.Read(p)
-}
-
-func (c *countingReader) ReadCount() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.reads
+func (b unreadBody) Read([]byte) (int, error) {
+	b.t.Error("a refused request read its body")
+	return 0, errors.New("unexpected read")
 }
 
 type blockingProfile struct {
@@ -44,373 +32,242 @@ type blockingProfile struct {
 	release chan struct{}
 }
 
-func (b *blockingProfile) update(ctx context.Context, patch store.ProfilePatch) error {
+func (b *blockingProfile) update(context.Context, store.ProfilePatch) error {
 	close(b.entered)
 	<-b.release
 	return nil
 }
 
-const validProfileBody = `{"name":null,"birthDate":null,"sex":null,"heightCm":null,"weightKg":null}`
-
-func TestProtectedRouteRejectsMissingAuth(t *testing.T) {
-	nonces := newFakeNonces()
-	mux := newMux(offlineStore(t), testConfig(testKeys()), (&stubIngest{}).run,
-		(&stubProfile{}).update, nonces)
-	recorder := serve(mux, httptest.NewRequest(http.MethodGet, "/api/daily-metrics", nil))
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d", recorder.Code)
-	}
-	if code := errorCode(t, recorder); code != "unauthorized" {
-		t.Fatalf("code = %q", code)
-	}
-	if nonces.consumeCount() != 0 {
-		t.Fatal("unauthenticated request consumed a nonce")
-	}
+func authMux(t *testing.T, devices middleware.DeviceStore) (http.Handler, *stubProfile) {
+	t.Helper()
+	profile := &stubProfile{}
+	return newMux(offlineStore(t), testConfig(), (&stubIngest{}).run, profile.update, devices), profile
 }
 
-func TestUnknownTokenHeaderIsNotAccepted(t *testing.T) {
-	keys := testKeys()
-	nonces := newFakeNonces()
-	mux := newMux(offlineStore(t), testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, nonces)
-	req := httptest.NewRequest(http.MethodGet, "/api/daily-metrics", nil)
-	req.Header.Set("X-Heliolytics-Token", "1760000000.00112233445566778899aabbccddeeff.deadbeef")
-	recorder := serve(mux, req)
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d", recorder.Code)
+func TestRefusedWritesNeverReadTheBody(t *testing.T) {
+	cases := []struct {
+		name          string
+		authorization string
+		devices       fakeDevices
+		status        int
+		code          string
+	}{
+		{"missing token", "", fakeDevices{}, http.StatusUnauthorized, "unauthorized"},
+		{"malformed token", "Bearer nope", fakeDevices{}, http.StatusUnauthorized, "unauthorized"},
+		{"unknown token", "Bearer " + testToken("other"), fakeDevices{}, http.StatusUnauthorized, "unauthorized"},
+		{"dashboard write", "Bearer " + testToken(auth.ClientDashboard), fakeDevices{}, http.StatusForbidden, "forbidden"},
+		{"database failure", "Bearer " + testToken(auth.ClientApp), fakeDevices{err: errors.New("down")},
+			http.StatusInternalServerError, "internal"},
 	}
-	if nonces.consumeCount() != 0 {
-		t.Fatal("unknown token consumed a nonce")
-	}
-}
-
-func TestAuthHeaderFailuresDoNotReadBody(t *testing.T) {
-	keys := testKeys()
-	body := []byte(validProfileBody)
-	nonces := newFakeNonces()
-	mux := newMux(offlineStore(t), testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, nonces)
-
-	mutations := map[string]func(*http.Request){
-		"duplicate auth header": func(req *http.Request) {
-			req.Header.Add(auth.HeaderAuth, req.Header.Get(auth.HeaderAuth))
-		},
-		"duplicate hash header": func(req *http.Request) {
-			req.Header.Add(auth.HeaderBodySHA256, req.Header.Get(auth.HeaderBodySHA256))
-		},
-		"uppercase hash": func(req *http.Request) {
-			req.Header.Set(auth.HeaderBodySHA256, strings.ToUpper(req.Header.Get(auth.HeaderBodySHA256)))
-		},
-		"unknown prefix": func(req *http.Request) {
-			req.Header.Set(auth.HeaderAuth, "apikey."+req.Header.Get(auth.HeaderAuth))
-		},
-		"unknown kid": func(req *http.Request) {
-			parts := strings.Split(req.Header.Get(auth.HeaderAuth), ".")
-			parts[0] = "admin"
-			req.Header.Set(auth.HeaderAuth, strings.Join(parts, "."))
-		},
-		"uppercase signature": func(req *http.Request) {
-			parts := strings.Split(req.Header.Get(auth.HeaderAuth), ".")
-			parts[3] = strings.ToUpper(parts[3])
-			req.Header.Set(auth.HeaderAuth, strings.Join(parts, "."))
-		},
-		"short nonce": func(req *http.Request) {
-			parts := strings.Split(req.Header.Get(auth.HeaderAuth), ".")
-			parts[2] = "abcd"
-			req.Header.Set(auth.HeaderAuth, strings.Join(parts, "."))
-		},
-		"short signature": func(req *http.Request) {
-			parts := strings.Split(req.Header.Get(auth.HeaderAuth), ".")
-			parts[3] = parts[3][:32]
-			req.Header.Set(auth.HeaderAuth, strings.Join(parts, "."))
-		},
-		"flipped signature": func(req *http.Request) {
-			parts := strings.Split(req.Header.Get(auth.HeaderAuth), ".")
-			signature := []byte(parts[3])
-			if signature[0] == 'a' {
-				signature[0] = 'b'
-			} else {
-				signature[0] = 'a'
-			}
-			parts[3] = string(signature)
-			req.Header.Set(auth.HeaderAuth, strings.Join(parts, "."))
-		},
-	}
-	for name, mutate := range mutations {
-		t.Run(name, func(t *testing.T) {
-			reader := newCountingReader(body)
-			req := httptest.NewRequest(http.MethodPut, "/api/profile", reader)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mux, profile := authMux(t, tc.devices)
+			req := httptest.NewRequest(http.MethodPut, "/api/profile", unreadBody{t})
 			req.Header.Set("Content-Type", "application/json")
-			signRequest(t, keys, "phone", req, body)
-			mutate(req)
+			if tc.authorization != "" {
+				req.Header.Set("Authorization", tc.authorization)
+			}
 			recorder := serve(mux, req)
-			if recorder.Code != http.StatusUnauthorized {
+			if recorder.Code != tc.status || errorCode(t, recorder) != tc.code {
 				t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 			}
-			if code := errorCode(t, recorder); code != "unauthorized" {
-				t.Fatalf("code = %q", code)
-			}
-			if reads := reader.ReadCount(); reads != 0 {
-				t.Fatalf("body read %d times on an auth failure", reads)
+			if profile.calls != 0 {
+				t.Fatal("a refused write reached the handler")
 			}
 		})
 	}
-	if nonces.consumeCount() != 0 {
-		t.Fatalf("auth failures consumed %d nonces", nonces.consumeCount())
-	}
 }
 
-func TestTimestampOutsideWindowIsRejected(t *testing.T) {
-	keys := testKeys()
-	nonces := newFakeNonces()
-	mux := newMux(offlineStore(t), testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, nonces)
-	body := []byte(validProfileBody)
-	now := time.Now().Unix()
-
-	cases := map[string]int64{
-		"too old":       now - 301,
-		"too far ahead": now + 61,
-	}
-	for name, ts := range cases {
-		t.Run(name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPut, "/api/profile", bytes.NewReader(body))
-			req.Header.Set("Content-Type", "application/json")
-			signRequestWithNonce(t, keys, "phone", req, body, randomNonce(t), ts)
-			recorder := serve(mux, req)
-			if recorder.Code != http.StatusUnauthorized {
-				t.Fatalf("status = %d", recorder.Code)
-			}
-		})
-	}
-	if nonces.consumeCount() != 0 {
-		t.Fatalf("out-of-window requests consumed %d nonces", nonces.consumeCount())
-	}
-}
-
-func TestTimestampWindowEdgesAreAccepted(t *testing.T) {
-	keys := testKeys()
-	nonces := newFakeNonces()
-	profile := &stubProfile{}
-	mux := newMux(offlineStore(t), testConfig(keys), (&stubIngest{}).run, profile.update, nonces)
-	body := []byte(validProfileBody)
-	now := time.Now().Unix()
-
-	for _, ts := range []int64{now - 300, now + 60} {
-		req := httptest.NewRequest(http.MethodPut, "/api/profile", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		signRequestWithNonce(t, keys, "phone", req, body, randomNonce(t), ts)
-		recorder := serve(mux, req)
-		if recorder.Code != http.StatusNoContent {
-			t.Fatalf("ts %d status = %d body = %s", ts, recorder.Code, recorder.Body.String())
-		}
-	}
-}
-
-func TestTamperedBodyIsRejectedWithoutNonce(t *testing.T) {
-	keys := testKeys()
-	nonces := newFakeNonces()
-	profile := &stubProfile{}
-	mux := newMux(offlineStore(t), testConfig(keys), (&stubIngest{}).run, profile.update, nonces)
-
-	original := []byte(validProfileBody)
-	// A trailing space keeps the JSON valid while changing the signed bytes.
-	tampered := append(append([]byte(nil), original...), ' ')
-	req := httptest.NewRequest(http.MethodPut, "/api/profile", bytes.NewReader(tampered))
-	req.Header.Set("Content-Type", "application/json")
-	// Sign the original bytes so the declared hash no longer matches.
-	signRequest(t, keys, "phone", req, original)
-
-	recorder := serve(mux, req)
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
-	}
-	if profile.calls != 0 || nonces.consumeCount() != 0 {
-		t.Fatal("tampered body reached the service or the nonce")
-	}
-
-	resigned := httptest.NewRequest(http.MethodPut, "/api/profile", bytes.NewReader(tampered))
-	resigned.Header.Set("Content-Type", "application/json")
-	signRequest(t, keys, "phone", resigned, tampered)
-	if recorder := serve(mux, resigned); recorder.Code != http.StatusNoContent {
-		t.Fatalf("re-signed tampered body status = %d body = %s", recorder.Code, recorder.Body.String())
-	}
-}
-
-func TestNonceReplayIsRejected(t *testing.T) {
-	keys := testKeys()
-	nonces := newFakeNonces()
-	mux := newMux(offlineStore(t), testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, nonces)
-	body := []byte(validProfileBody)
-	nonce := randomNonce(t)
-	ts := time.Now().Unix()
-
-	build := func() *http.Request {
-		req := httptest.NewRequest(http.MethodPut, "/api/profile", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		signRequestWithNonce(t, keys, "phone", req, body, nonce, ts)
-		return req
-	}
-	if recorder := serve(mux, build()); recorder.Code != http.StatusNoContent {
-		t.Fatalf("first status = %d body = %s", recorder.Code, recorder.Body.String())
-	}
-	replay := serve(mux, build())
-	if replay.Code != http.StatusUnauthorized {
-		t.Fatalf("replay status = %d", replay.Code)
-	}
-	if code := errorCode(t, replay); code != "unauthorized" {
-		t.Fatalf("replay code = %q", code)
-	}
-}
-
-func TestWebWriteIsForbiddenBeforeBodyRead(t *testing.T) {
-	keys := testKeys()
-	nonces := newFakeNonces()
-	profile := &stubProfile{}
-	mux := newMux(offlineStore(t), testConfig(keys), (&stubIngest{}).run, profile.update, nonces)
-	body := []byte(validProfileBody)
-
-	reader := newCountingReader(body)
-	req := httptest.NewRequest(http.MethodPut, "/api/profile", reader)
-	req.Header.Set("Content-Type", "application/json")
-	signRequest(t, keys, "web", req, body)
-	recorder := serve(mux, req)
-	if recorder.Code != http.StatusForbidden {
-		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
-	}
-	if code := errorCode(t, recorder); code != "forbidden" {
-		t.Fatalf("code = %q", code)
-	}
-	if reads := reader.ReadCount(); reads != 0 {
-		t.Fatalf("web write read the body %d times", reads)
-	}
-	if profile.calls != 0 || nonces.consumeCount() != 0 {
-		t.Fatal("web write reached the service or the nonce")
-	}
-}
-
-func TestBothKidsMayRead(t *testing.T) {
-	st := testStore(t)
-	keys := testKeys()
-	mux := newMux(st, testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, newFakeNonces())
-	for _, kid := range []string{"phone", "web"} {
-		req := httptest.NewRequest(http.MethodGet, "/api/metrics/coverage", nil)
-		signRequest(t, keys, kid, req, nil)
-		recorder := serve(mux, req)
-		if recorder.Code != http.StatusOK {
-			t.Fatalf("%s status = %d body = %s", kid, recorder.Code, recorder.Body.String())
+func TestEveryDataRouteNeedsAToken(t *testing.T) {
+	mux, _ := authMux(t, fakeDevices{})
+	for _, target := range []string{"/api/daily-metrics", "/api/profile", "/api/sleep/abc", "/api/metrics/hrv/trend"} {
+		recorder := serve(mux, httptest.NewRequest(http.MethodGet, target, nil))
+		if recorder.Code != http.StatusUnauthorized {
+			t.Fatalf("%s status = %d", target, recorder.Code)
 		}
 	}
 }
 
 func TestGetWithBodyIsInvalidBody(t *testing.T) {
-	keys := testKeys()
-	nonces := newFakeNonces()
-	mux := newMux(offlineStore(t), testConfig(keys), (&stubIngest{}).run, (&stubProfile{}).update, nonces)
-	body := []byte("surprise")
-	req := httptest.NewRequest(http.MethodGet, "/api/metrics/coverage", bytes.NewReader(body))
-	signRequest(t, keys, "phone", req, body)
+	mux, _ := authMux(t, fakeDevices{})
+	req := httptest.NewRequest(http.MethodGet, "/api/metrics/coverage", strings.NewReader("surprise"))
+	authorize(req, auth.ClientApp)
 	recorder := serve(mux, req)
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d", recorder.Code)
+	if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != "invalid_body" {
+		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
-	if code := errorCode(t, recorder); code != "invalid_body" {
-		t.Fatalf("code = %q", code)
+}
+
+func TestResponsesAreNeverCached(t *testing.T) {
+	mux, _ := authMux(t, fakeDevices{})
+	for _, target := range []string{"/health", "/api/profile", "/nope"} {
+		header := serve(mux, httptest.NewRequest(http.MethodGet, target, nil)).Header()
+		if header.Get("Cache-Control") != "no-store" || header.Get("Strict-Transport-Security") == "" {
+			t.Fatalf("%s headers = %v", target, header)
+		}
 	}
-	if nonces.consumeCount() != 0 {
-		t.Fatal("invalid body consumed a nonce")
+}
+
+func TestRateLimitPerDevice(t *testing.T) {
+	cfg := testConfig()
+	cfg.RateLimitPerDevicePerMin = 1
+	mux := newMux(offlineStore(t), cfg, (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
+	put := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPut, "/api/profile", strings.NewReader(validProfileBody))
+		req.Header.Set("Content-Type", "application/json")
+		authorize(req, auth.ClientApp)
+		return serve(mux, req)
+	}
+	if recorder := put(); recorder.Code != http.StatusNoContent {
+		t.Fatalf("first status = %d body = %s", recorder.Code, recorder.Body.String())
+	}
+	recorder := put()
+	if recorder.Code != http.StatusTooManyRequests || recorder.Header().Get("Retry-After") == "" {
+		t.Fatalf("second status = %d headers = %v", recorder.Code, recorder.Header())
 	}
 }
 
 func TestBodySlotsReturn503WhenFull(t *testing.T) {
-	keys := testKeys()
-	nonces := newFakeNonces()
 	blocking := &blockingProfile{entered: make(chan struct{}), release: make(chan struct{})}
-	cfg := testConfig(keys)
+	cfg := testConfig()
 	cfg.MaxConcurrentBodyReads = 1
-	mux := newMux(offlineStore(t), cfg, (&stubIngest{}).run, blocking.update, nonces)
-	body := []byte(validProfileBody)
-
-	first := httptest.NewRequest(http.MethodPut, "/api/profile", bytes.NewReader(body))
-	first.Header.Set("Content-Type", "application/json")
-	signRequest(t, keys, "phone", first, body)
+	mux := newMux(offlineStore(t), cfg, (&stubIngest{}).run, blocking.update, fakeDevices{})
+	put := func() *http.Request {
+		req := httptest.NewRequest(http.MethodPut, "/api/profile", strings.NewReader(validProfileBody))
+		req.Header.Set("Content-Type", "application/json")
+		authorize(req, auth.ClientApp)
+		return req
+	}
 
 	done := make(chan *httptest.ResponseRecorder, 1)
-	go func() { done <- serve(mux, first) }()
+	go func() { done <- serve(mux, put()) }()
 	select {
 	case <-blocking.entered:
 	case <-time.After(5 * time.Second):
 		t.Fatal("first request never reached the handler")
 	}
-
-	second := httptest.NewRequest(http.MethodPut, "/api/profile", bytes.NewReader(body))
-	second.Header.Set("Content-Type", "application/json")
-	signRequest(t, keys, "phone", second, body)
-	rejected := serve(mux, second)
-	if rejected.Code != http.StatusServiceUnavailable {
+	rejected := serve(mux, put())
+	if rejected.Code != http.StatusServiceUnavailable || errorCode(t, rejected) != "server_busy" ||
+		rejected.Header().Get("Retry-After") != "1" {
 		t.Fatalf("second status = %d body = %s", rejected.Code, rejected.Body.String())
 	}
-	if code := errorCode(t, rejected); code != "server_busy" {
-		t.Fatalf("code = %q", code)
-	}
-	if retry := rejected.Header().Get("Retry-After"); retry != "1" {
-		t.Fatalf("Retry-After = %q", retry)
-	}
-
 	close(blocking.release)
-	select {
-	case recorder := <-done:
-		if recorder.Code != http.StatusNoContent {
-			t.Fatalf("first status = %d body = %s", recorder.Code, recorder.Body.String())
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("first request never finished")
-	}
-	if nonces.consumeCount() != 1 {
-		t.Fatalf("nonce consumed %d times, want 1", nonces.consumeCount())
+	if recorder := <-done; recorder.Code != http.StatusNoContent {
+		t.Fatalf("first status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
 }
 
-func TestNonceStoreFailureIsInternal(t *testing.T) {
-	keys := testKeys()
-	nonces := newFakeNonces()
-	nonces.fail = errors.New("database unavailable")
-	profile := &stubProfile{}
-	mux := newMux(offlineStore(t), testConfig(keys), (&stubIngest{}).run, profile.update, nonces)
-	body := []byte(validProfileBody)
-
-	req := httptest.NewRequest(http.MethodPut, "/api/profile", bytes.NewReader(body))
+func postLogin(mux http.Handler, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	signRequest(t, keys, "phone", req, body)
-	recorder := serve(mux, req)
-	if recorder.Code != http.StatusInternalServerError {
+	return serve(mux, req)
+}
+
+func loginBody(password, client string) string {
+	return `{"password":"` + password + `","deviceName":"Pixel 9","client":"` + client + `"}`
+}
+
+// realMux uses the store for tokens, as the server does.
+func realMux(st *store.Store) http.Handler {
+	return NewMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update)
+}
+
+func withToken(method, target, token string) *http.Request {
+	req := httptest.NewRequest(method, target, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	return req
+}
+
+func TestLoginLifecycle(t *testing.T) {
+	st := testStore(t)
+	mux := realMux(st)
+	ctx := t.Context()
+
+	recorder := postLogin(mux, loginBody(testPassword, "app"))
+	if recorder.Code != http.StatusServiceUnavailable || errorCode(t, recorder) != "not_set_up" {
+		t.Fatalf("before setup: %d %s", recorder.Code, recorder.Body.String())
+	}
+	if err := st.SetPassword(ctx, auth.HashPassword(testPassword)); err != nil {
+		t.Fatalf("SetPassword: %v", err)
+	}
+	recorder = postLogin(mux, loginBody("not the password", "app"))
+	if recorder.Code != http.StatusUnauthorized || errorCode(t, recorder) != "wrong_password" {
+		t.Fatalf("wrong password: %d %s", recorder.Code, recorder.Body.String())
+	}
+
+	signIn := func(client string) loginResponse {
+		t.Helper()
+		recorder := postLogin(mux, loginBody(testPassword, client))
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("login: %d %s", recorder.Code, recorder.Body.String())
+		}
+		var body loginResponse
+		decodeJSON(t, recorder, &body)
+		return body
+	}
+	app, dashboard := signIn("app"), signIn("dashboard")
+	if app.Token == dashboard.Token || app.ServerID == "" || app.ServerID != dashboard.ServerID {
+		t.Fatalf("app = %+v dashboard = %+v", app, dashboard)
+	}
+	for _, token := range []string{app.Token, dashboard.Token} {
+		if recorder := serve(mux, withToken(http.MethodGet, "/api/metrics/coverage", token)); recorder.Code != http.StatusOK {
+			t.Fatalf("read: %d %s", recorder.Code, recorder.Body.String())
+		}
+	}
+
+	// A read-only client can still sign itself out.
+	if recorder := serve(mux, withToken(http.MethodPost, "/api/auth/logout", dashboard.Token)); recorder.Code != http.StatusNoContent {
+		t.Fatalf("logout: %d %s", recorder.Code, recorder.Body.String())
+	}
+	if recorder := serve(mux, withToken(http.MethodGet, "/api/metrics/coverage", dashboard.Token)); recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("read after logout: %d", recorder.Code)
+	}
+
+	// A new password signs out the devices that are left, and the server ID stays.
+	if err := st.SetPassword(ctx, auth.HashPassword(testPassword)); err != nil {
+		t.Fatalf("SetPassword: %v", err)
+	}
+	if recorder := serve(mux, withToken(http.MethodGet, "/api/metrics/coverage", app.Token)); recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("read after a password change: %d", recorder.Code)
+	}
+	if again := signIn("app"); again.ServerID != app.ServerID {
+		t.Fatalf("server ID changed from %s to %s", app.ServerID, again.ServerID)
+	}
+}
+
+func TestLoginRejectsInvalidBodies(t *testing.T) {
+	for name, body := range map[string]string{
+		"empty":            ``,
+		"missing client":   `{"password":"x","deviceName":"y"}`,
+		"unknown client":   loginBody(testPassword, "admin"),
+		"extra field":      `{"password":"x","deviceName":"y","client":"app","role":"admin"}`,
+		"empty password":   loginBody("", "app"),
+		"blank name":       `{"password":"x","deviceName":"  ","client":"app"}`,
+		"terminal escape":  `{"password":"x","deviceName":"\u001b[2J","client":"app"}`,
+		"long device name": `{"password":"x","deviceName":"` + strings.Repeat("a", 65) + `","client":"app"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			mux, _ := authMux(t, fakeDevices{})
+			recorder := postLogin(mux, body)
+			if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != "invalid_body" {
+				t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
+			}
+		})
+	}
+}
+
+func TestLoginIsLimitedPerClient(t *testing.T) {
+	mux, _ := authMux(t, fakeDevices{})
+	for i := range loginLimit {
+		if recorder := postLogin(mux, "{}"); recorder.Code != http.StatusBadRequest {
+			t.Fatalf("attempt %d: %d", i, recorder.Code)
+		}
+	}
+	recorder := postLogin(mux, "{}")
+	if recorder.Code != http.StatusTooManyRequests || errorCode(t, recorder) != "rate_limited" {
 		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
-	if code := errorCode(t, recorder); code != "internal" {
-		t.Fatalf("code = %q", code)
-	}
-	if profile.calls != 0 {
-		t.Fatal("handler ran without replay protection")
-	}
-}
-
-func TestNonceIsSharedAcrossMuxInstances(t *testing.T) {
-	st := testStore(t)
-	keys := testKeys()
-	cfg := testConfig(keys)
-	first := NewMux(st, cfg, (&stubIngest{}).run, (&stubProfile{}).update)
-	second := NewMux(st, cfg, (&stubIngest{}).run, (&stubProfile{}).update)
-	body := []byte(validProfileBody)
-	nonce := randomNonce(t)
-	ts := time.Now().Unix()
-
-	build := func() *http.Request {
-		req := httptest.NewRequest(http.MethodPut, "/api/profile", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		signRequestWithNonce(t, keys, "phone", req, body, nonce, ts)
-		return req
-	}
-	if recorder := serve(first, build()); recorder.Code != http.StatusNoContent {
-		t.Fatalf("first instance status = %d body = %s", recorder.Code, recorder.Body.String())
-	}
-	if recorder := serve(second, build()); recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("second instance status = %d, want 401", recorder.Code)
+	if retry := recorder.Header().Get("Retry-After"); retry != "90" {
+		t.Fatalf("Retry-After = %q, want 90", retry)
 	}
 }

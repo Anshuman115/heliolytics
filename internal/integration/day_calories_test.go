@@ -25,7 +25,7 @@ func minuteUpload(t *testing.T, s *stack, id string, start time.Time, minutes in
 
 func dailyCalories(t *testing.T, s *stack, from, to string) map[string]*int {
 	t.Helper()
-	rec := s.get(t, webKid, "/api/daily-metrics", "from="+from+"&to="+to)
+	rec := s.get(t, dashboardClient, "/api/daily-metrics", "from="+from+"&to="+to)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("daily-metrics status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -65,7 +65,7 @@ func TestDailyMetricsDayCaloriesRouteAndNulls(t *testing.T) {
 		t.Fatalf("without profile dayCaloriesKcal = %v (present=%v), want null", got, ok)
 	}
 
-	rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	rec := s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		[]byte(`{"birthDate":"1996-01-01","sex":"male","heightCm":175,"weightKg":70}`), "application/json"))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("PUT profile status = %d: %s", rec.Code, rec.Body.String())
@@ -89,7 +89,7 @@ func TestDailyMetricsDayCaloriesRouteAndNulls(t *testing.T) {
 
 func TestWeightChangeRecomputesEveryDayAndMatchesRebuild(t *testing.T) {
 	s := newStack(t)
-	rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	rec := s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		[]byte(`{"birthDate":"1996-01-01","sex":"male","heightCm":175,"weightKg":70}`), "application/json"))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("initial PUT profile status = %d: %s", rec.Code, rec.Body.String())
@@ -110,7 +110,7 @@ func TestWeightChangeRecomputesEveryDayAndMatchesRebuild(t *testing.T) {
 		t.Fatalf("daily_metrics rows = %d, want 2", n)
 	}
 
-	rec = s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	rec = s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		[]byte(`{"weightKg":90}`), "application/json"))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("weight PUT status = %d: %s", rec.Code, rec.Body.String())
@@ -140,7 +140,7 @@ func TestWeightChangeRecomputesEveryDayAndMatchesRebuild(t *testing.T) {
 
 func TestSleepEditRecomputesCaloriesOfTheEveningBefore(t *testing.T) {
 	s := newStack(t)
-	rec := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	rec := s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		[]byte(`{"birthDate":"1996-01-01","sex":"male","heightCm":175,"weightKg":70}`), "application/json"))
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("PUT profile status = %d: %s", rec.Code, rec.Body.String())
@@ -154,7 +154,7 @@ func TestSleepEditRecomputesCaloriesOfTheEveningBefore(t *testing.T) {
 	const evening = "2026-12-05"
 	before := dailyCalories(t, s, evening, evening)[evening]
 
-	rec = patchSleep(t, s, phoneKid, sleepID(day, "m", start),
+	rec = patchSleep(t, s, appClient, sleepID(day, "m", start),
 		`{"start":"2026-12-05T18:00:00Z","end":"2026-12-06T00:00:00Z"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH status %d: %s", rec.Code, rec.Body.String())

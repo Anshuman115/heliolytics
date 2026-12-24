@@ -63,10 +63,12 @@ func (t *Tx) ReadEnergyInputs(ctx context.Context, fromDay, toDay time.Time) (En
 	phoneWorkouts := make([]PhoneWorkoutEnergy, 0, len(served))
 	phoneIndex := make(map[string]int, len(served))
 	for _, activity := range served {
+		// A strap copy without calories leaves its minutes to the phone model.
+		if row, ok := activity.StrapRow(); ok && activity.Kind == health.KindWorkout &&
+			(activity.StrapCopy == nil || row.Calories != nil) {
+			workouts = append(workouts, row)
+		}
 		if activity.Origin == ActivityOriginStrap {
-			if activity.Kind == health.KindWorkout {
-				workouts = append(workouts, activity.Row)
-			}
 			continue
 		}
 		if activity.Origin == ActivityOriginPhone {

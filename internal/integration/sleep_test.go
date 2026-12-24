@@ -106,7 +106,7 @@ func TestSleepJuneFixtureDaysIDsAndRebuild(t *testing.T) {
 		t.Fatalf("0x48 = %+v complete=%v", result.Types["0x48"], result.Complete)
 	}
 
-	response := s.get(t, phoneKid, "/api/sleep", "from=2026-06-21&to=2026-06-22")
+	response := s.get(t, appClient, "/api/sleep", "from=2026-06-21&to=2026-06-22")
 	source := sleepJSON(t, response.Code, response.Body.Bytes())
 	if len(source.Days) != 1 || source.Days[0].DayKey != "2026-06-22" {
 		t.Fatalf("sleep days = %+v, want only 2026-06-22", source.Days)
@@ -133,20 +133,20 @@ func TestSleepJuneFixtureDaysIDsAndRebuild(t *testing.T) {
 		t.Fatalf("nap = %+v, want the June fixture nap", day.Naps[0])
 	}
 
-	prior := s.get(t, phoneKid, "/api/sleep", "from=2026-06-21&to=2026-06-21")
+	prior := s.get(t, appClient, "/api/sleep", "from=2026-06-21&to=2026-06-21")
 	if got := sleepJSON(t, prior.Code, prior.Body.Bytes()); len(got.Days) != 0 {
 		t.Fatalf("sleep days before the record = %+v, want none", got.Days)
 	}
 
 	replayed := replayIntoFreshDB(t, s)
-	response = replayed.get(t, phoneKid, "/api/sleep", "from=2026-06-21&to=2026-06-22")
+	response = replayed.get(t, appClient, "/api/sleep", "from=2026-06-21&to=2026-06-22")
 	rebuilt := sleepJSON(t, response.Code, response.Body.Bytes())
 	if !reflect.DeepEqual(rebuilt, source) {
 		t.Fatalf("rebuilt sleep = %+v, want %+v", rebuilt, source)
 	}
 }
 
-func TestSleepRouteSignedContract(t *testing.T) {
+func TestSleepRouteContract(t *testing.T) {
 	day := time.Date(2026, 10, 1, 0, 0, 0, 0, istZone)
 	main := &sleepInterval{day.Add(time.Hour), day.Add(2 * time.Hour)}
 
@@ -156,7 +156,7 @@ func TestSleepRouteSignedContract(t *testing.T) {
 			sessionPart(t, "sleep-route", day, day.Add(3*time.Hour)),
 			catalogPart(t),
 			map[string][]byte{"0x48": testSleepRecord(t, day, main, nil)})
-		recorder := s.get(t, webKid, "/api/sleep", "from=2026-10-01&to=2026-10-01")
+		recorder := s.get(t, dashboardClient, "/api/sleep", "from=2026-10-01&to=2026-10-01")
 		body := sleepJSON(t, recorder.Code, recorder.Body.Bytes())
 		if len(body.Days) != 1 || body.Days[0].DayKey != "2026-10-01" ||
 			body.Days[0].Main == nil || body.Days[0].Main.ID != sleepID(day, "m", main.start) ||
@@ -167,7 +167,7 @@ func TestSleepRouteSignedContract(t *testing.T) {
 
 	t.Run("empty", func(t *testing.T) {
 		s := newStack(t)
-		recorder := s.get(t, phoneKid, "/api/sleep", "from=2026-10-01&to=2026-10-01")
+		recorder := s.get(t, appClient, "/api/sleep", "from=2026-10-01&to=2026-10-01")
 		body := sleepJSON(t, recorder.Code, recorder.Body.Bytes())
 		if body.Days == nil || len(body.Days) != 0 {
 			t.Fatalf("empty sleep days = %v, want []", body.Days)
@@ -176,7 +176,7 @@ func TestSleepRouteSignedContract(t *testing.T) {
 
 	t.Run("bad parameter", func(t *testing.T) {
 		s := newStack(t)
-		recorder := s.get(t, phoneKid, "/api/sleep", "from=bad&to=2026-10-01")
+		recorder := s.get(t, appClient, "/api/sleep", "from=bad&to=2026-10-01")
 		if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != "invalid_date" {
 			t.Fatalf("bad parameter status %d body %s", recorder.Code, recorder.Body.String())
 		}
@@ -184,7 +184,7 @@ func TestSleepRouteSignedContract(t *testing.T) {
 
 	t.Run("wrong method", func(t *testing.T) {
 		s := newStack(t)
-		recorder := s.serve(s.newRequest(t, phoneKid, http.MethodPost, "/api/sleep", "", nil, ""))
+		recorder := s.serve(s.newRequest(t, appClient, http.MethodPost, "/api/sleep", "", nil, ""))
 		if recorder.Code != http.StatusMethodNotAllowed || errorCode(t, recorder) != "method_not_allowed" {
 			t.Fatalf("wrong method status %d body %s", recorder.Code, recorder.Body.String())
 		}
@@ -201,7 +201,7 @@ func TestSleepIngestDayGroupsAndPrecedence(t *testing.T) {
 	napA := &sleepInterval{day.Add(5 * time.Hour), day.Add(5*time.Hour + 30*time.Minute)}
 	s.uploadOK(t, sessionPart(t, "sleep-group-a", observedA, observedA), catalogPart(t),
 		map[string][]byte{"0x48": testSleepRecord(t, day, mainA, napA)})
-	recorder := s.get(t, phoneKid, "/api/sleep", query)
+	recorder := s.get(t, appClient, "/api/sleep", query)
 	body := sleepJSON(t, recorder.Code, recorder.Body.Bytes())
 	if len(body.Days) != 1 || body.Days[0].Main == nil ||
 		body.Days[0].Main.ID != sleepID(day, "m", mainA.start) ||
@@ -213,7 +213,7 @@ func TestSleepIngestDayGroupsAndPrecedence(t *testing.T) {
 	mainB := &sleepInterval{day.Add(70 * time.Minute), day.Add(130 * time.Minute)}
 	s.uploadOK(t, sessionPart(t, "sleep-group-b", observedB, observedB), catalogPart(t),
 		map[string][]byte{"0x48": testSleepRecord(t, day, mainB, nil)})
-	recorder = s.get(t, phoneKid, "/api/sleep", query)
+	recorder = s.get(t, appClient, "/api/sleep", query)
 	body = sleepJSON(t, recorder.Code, recorder.Body.Bytes())
 	if len(body.Days) != 1 || body.Days[0].Main == nil ||
 		body.Days[0].Main.ID != sleepID(day, "m", mainB.start) ||
@@ -232,7 +232,7 @@ func TestSleepIngestDayGroupsAndPrecedence(t *testing.T) {
 	if !result.Complete || invalid.Status != "accepted" || invalid.Rows != 0 || invalid.Dropped != 1 {
 		t.Fatalf("over-20h upload = %+v complete=%v, want accepted with no rows", invalid, result.Complete)
 	}
-	recorder = s.get(t, phoneKid, "/api/sleep", query)
+	recorder = s.get(t, appClient, "/api/sleep", query)
 	body = sleepJSON(t, recorder.Code, recorder.Body.Bytes())
 	if len(body.Days) != 1 || body.Days[0].Main == nil ||
 		body.Days[0].Main.ID != sleepID(day, "m", mainB.start) {
@@ -243,7 +243,7 @@ func TestSleepIngestDayGroupsAndPrecedence(t *testing.T) {
 	mainD := &sleepInterval{day.Add(80 * time.Minute), day.Add(140 * time.Minute)}
 	s.uploadOK(t, sessionPart(t, "sleep-group-d", observedD, observedD), catalogPart(t),
 		map[string][]byte{"0x48": testSleepRecord(t, day, mainD, nil)})
-	recorder = s.get(t, phoneKid, "/api/sleep", query)
+	recorder = s.get(t, appClient, "/api/sleep", query)
 	body = sleepJSON(t, recorder.Code, recorder.Body.Bytes())
 	if len(body.Days) != 1 || body.Days[0].Main == nil ||
 		body.Days[0].Main.ID != sleepID(day, "m", mainB.start) {
@@ -261,7 +261,7 @@ func TestSleepTruncatedRecordRejectsTypeAndKeepsCursor(t *testing.T) {
 	blob := append(append([]byte{}, valid...), valid[:len(valid)-1]...)
 	at := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 	catalog := []byte(`{"chunked":[{"code":"0x48","status":"ok","cursor":"2026-10-02T00:00:00Z"}]}`)
-	recorder := s.upload(t, phoneKid, sessionPart(t, "sleep-truncated", at, at.Add(5*time.Minute)),
+	recorder := s.upload(t, appClient, sessionPart(t, "sleep-truncated", at, at.Add(5*time.Minute)),
 		catalog, map[string][]byte{"0x48": blob})
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("truncated sleep status %d: %s", recorder.Code, recorder.Body.String())
@@ -285,7 +285,7 @@ func TestSleepTruncatedRecordRejectsTypeAndKeepsCursor(t *testing.T) {
 	if n := s.count(t, "transfer_cursors"); n != 0 {
 		t.Fatalf("transfer_cursors = %d, want no cursor advance", n)
 	}
-	coverage := s.get(t, webKid, "/api/metrics/coverage", "")
+	coverage := s.get(t, dashboardClient, "/api/metrics/coverage", "")
 	if coverage.Code != http.StatusOK {
 		t.Fatalf("coverage status %d: %s", coverage.Code, coverage.Body.String())
 	}

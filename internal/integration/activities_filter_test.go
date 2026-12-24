@@ -20,7 +20,7 @@ func fetchActivities(t *testing.T, s *stack, query string) (int, []filteredActiv
 	if query != "" {
 		target += "&" + query
 	}
-	recorder := s.get(t, webKid, "/api/activities", target)
+	recorder := s.get(t, dashboardClient, "/api/activities", target)
 	if recorder.Code != http.StatusOK {
 		return recorder.Code, nil, errorCode(t, recorder)
 	}
@@ -122,7 +122,7 @@ func TestActivitiesSportFiltersAndAutoFlag(t *testing.T) {
 	}
 
 	for _, query := range []string{"sportType=run", "sportType=1&sportType=2", "sport="} {
-		recorder := s.get(t, webKid, "/api/activities", "from=2026-11-30&to=2026-11-30&"+query)
+		recorder := s.get(t, dashboardClient, "/api/activities", "from=2026-11-30&to=2026-11-30&"+query)
 		if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != "invalid_parameter" {
 			t.Fatalf("query %s status=%d code=%q", query, recorder.Code, errorCode(t, recorder))
 		}

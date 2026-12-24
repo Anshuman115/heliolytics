@@ -15,7 +15,7 @@ func TestRequestLogWritesOneAccessLine(t *testing.T) {
 	handler := RequestLog(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		outcome := OutcomeFrom(r)
 		outcome.SetRoute("/api/sleep")
-		outcome.SetKid("web")
+		outcome.SetDevice("7")
 		w.WriteHeader(http.StatusNoContent)
 	}))
 
@@ -26,7 +26,7 @@ func TestRequestLogWritesOneAccessLine(t *testing.T) {
 	if strings.Count(line, "access ") != 1 {
 		t.Fatalf("access lines = %d, want 1: %q", strings.Count(line, "access "), line)
 	}
-	for _, want := range []string{"method=GET", "route=/api/sleep", "status=204", "kid=web"} {
+	for _, want := range []string{"method=GET", "route=/api/sleep", "status=204", "device=7"} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("line %q missing %q", line, want)
 		}
@@ -47,7 +47,7 @@ func TestRequestLogRecordsReasonAndUnknownRoute(t *testing.T) {
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/nope", nil))
 
 	line := buffer.String()
-	for _, want := range []string{"status=404", "reason=not_found", "route=-", "kid=-"} {
+	for _, want := range []string{"status=404", "reason=not_found", "route=-", "device=-"} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("line %q missing %q", line, want)
 		}

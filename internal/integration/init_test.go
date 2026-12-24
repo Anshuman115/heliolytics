@@ -18,7 +18,7 @@ func TestFreshSchemaInitHasZeroApplicationRows(t *testing.T) {
 		}
 	}
 
-	recorder := s.get(t, webKid, "/api/metrics/coverage", "")
+	recorder := s.get(t, dashboardClient, "/api/metrics/coverage", "")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("coverage status %d: %s", recorder.Code, recorder.Body.String())
 	}
@@ -43,13 +43,7 @@ func TestFreshSchemaInitHasZeroApplicationRows(t *testing.T) {
 		}
 	}
 
-	if nonces := s.count(t, "auth_nonces"); nonces != 1 {
-		t.Fatalf("auth_nonces = %d after one signed read, want 1", nonces)
-	}
 	for _, table := range appTables {
-		if table == "auth_nonces" {
-			continue
-		}
 		if count := s.count(t, table); count != 0 {
 			t.Fatalf("%s has %d rows after a web read", table, count)
 		}
@@ -61,7 +55,7 @@ func TestFreshSchemaInitHasZeroApplicationRows(t *testing.T) {
 		t.Fatalf("new request: %v", err)
 	}
 	request.Header.Set("Content-Type", "application/json")
-	s.sign(t, webKid, request, nil, freshNonce(t), time.Now().Unix())
+	authorize(request, dashboardClient)
 	recorder = s.serve(request)
 	if recorder.Code != http.StatusForbidden {
 		t.Fatalf("web profile status %d, want 403", recorder.Code)
@@ -76,21 +70,18 @@ func TestFreshSchemaInitHasZeroApplicationRows(t *testing.T) {
 	session := sessionPart(t, "web-write-2026-09-21",
 		time.Date(2026, time.September, 21, 1, 0, 0, 0, time.UTC),
 		time.Date(2026, time.September, 21, 1, 10, 0, 0, time.UTC))
-	recorder = s.upload(t, webKid, session, catalogPart(t), map[string][]byte{
+	recorder = s.upload(t, dashboardClient, session, catalogPart(t), map[string][]byte{
 		"0x01": activityMinute(70, 12),
 	})
 	if recorder.Code != http.StatusForbidden {
 		t.Fatalf("web ingest status %d, want 403", recorder.Code)
-	}
-	if nonces := s.count(t, "auth_nonces"); nonces != 1 {
-		t.Fatalf("auth_nonces = %d after refused web writes, want 1", nonces)
 	}
 	if sessions := s.count(t, "sync_sessions"); sessions != 0 {
 		t.Fatalf("sync_sessions = %d after refused web writes", sessions)
 	}
 
 	profile := []byte(`{"name":null,"birthDate":"1990-05-01","sex":"male","heightCm":175.0,"weightKg":70.0}`)
-	recorder = s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	recorder = s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		profile, "application/json"))
 	if recorder.Code != http.StatusNoContent {
 		t.Fatalf("profile status %d: %s", recorder.Code, recorder.Body.String())
@@ -109,7 +100,7 @@ func TestFreshSchemaInitHasZeroApplicationRows(t *testing.T) {
 	firstSession := sessionPart(t, "first-phone-upload-2026-09-21",
 		minute, minute.Add(10*time.Minute))
 	activity := activityMinute(70, 12)
-	recorder = s.upload(t, phoneKid, firstSession,
+	recorder = s.upload(t, appClient, firstSession,
 		catalogPart(t, catalogEntry{Code: "0x01", RoundStart: istWallClock(minute)}),
 		map[string][]byte{"0x01": activity})
 	if recorder.Code != http.StatusOK {
@@ -162,14 +153,14 @@ func TestProfileWriteIsStrictAndReplaces(t *testing.T) {
 	s := newStack(t)
 
 	empty := []byte(`{}`)
-	recorder := s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	recorder := s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		empty, "application/json"))
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("empty profile status %d, want 400", recorder.Code)
 	}
 
 	invalid := []byte(`{"name":null,"birthDate":null,"sex":"other","heightCm":null,"weightKg":null}`)
-	recorder = s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	recorder = s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		invalid, "application/json"))
 	if recorder.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("invalid profile status %d, want 422", recorder.Code)
@@ -179,14 +170,14 @@ func TestProfileWriteIsStrictAndReplaces(t *testing.T) {
 	}
 
 	complete := []byte(`{"name":"Owner","birthDate":"1990-05-01","sex":"female","heightCm":160.5,"weightKg":55.0}`)
-	recorder = s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	recorder = s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		complete, "application/json"))
 	if recorder.Code != http.StatusNoContent {
 		t.Fatalf("valid profile status %d: %s", recorder.Code, recorder.Body.String())
 	}
 
 	cleared := []byte(`{"name":null,"birthDate":null,"sex":null,"heightCm":null,"weightKg":null}`)
-	recorder = s.serve(s.newRequest(t, phoneKid, http.MethodPut, "/api/profile", "",
+	recorder = s.serve(s.newRequest(t, appClient, http.MethodPut, "/api/profile", "",
 		cleared, "application/json"))
 	if recorder.Code != http.StatusNoContent {
 		t.Fatalf("cleared profile status %d: %s", recorder.Code, recorder.Body.String())

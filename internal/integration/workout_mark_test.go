@@ -15,7 +15,7 @@ const markMismatchWarning = "workout_mark_mismatch offset=0 count=1"
 
 func coverageMarks(t *testing.T, s *stack) (map[string]*string, map[string]time.Time) {
 	t.Helper()
-	response := s.get(t, webKid, "/api/metrics/coverage", "")
+	response := s.get(t, dashboardClient, "/api/metrics/coverage", "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("coverage status %d: %s", response.Code, response.Body.String())
 	}

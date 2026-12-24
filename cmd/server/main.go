@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -20,13 +21,11 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
-// Set with -ldflags '-X main.commit=... -X main.builtAt=...'.
-var commit, builtAt string
+// Set with -ldflags '-X main.version=... -X main.commit=... -X main.builtAt=...'.
+var version, commit, builtAt string
 
 const (
 	healthcheckTimeout = 2 * time.Second
-	noncePurgeInterval = 10 * time.Minute
-	noncePurgeTimeout  = 10 * time.Minute
 	shutdownTimeout    = 30 * time.Second
 
 	readHeaderTimeout = 5 * time.Second
@@ -37,11 +36,14 @@ const (
 )
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stderr))
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
-func run(args []string, stderr io.Writer) int {
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	logger := log.New(stderr, "", log.LstdFlags)
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		return admin(args, stdin, stdout, stderr)
+	}
 
 	flags := flag.NewFlagSet("server", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -70,6 +72,7 @@ func run(args []string, stderr io.Writer) int {
 }
 
 func applyBuildInfo(cfg *config.Config) {
+	cfg.Version = version
 	cfg.Commit = commit
 	cfg.BuiltAt = builtAt
 }
@@ -102,14 +105,6 @@ func serve(ctx context.Context, cfg config.Config, logger *log.Logger) int {
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(listener) }()
 
-	purgeCtx, stopPurge := context.WithCancel(ctx)
-	defer stopPurge()
-	purged := make(chan struct{})
-	go func() {
-		defer close(purged)
-		purgeNonces(purgeCtx, st, logger)
-	}()
-
 	exit := 0
 	select {
 	case err := <-served:
@@ -118,7 +113,6 @@ func serve(ctx context.Context, cfg config.Config, logger *log.Logger) int {
 			exit = 1
 		}
 		_ = srv.Close()
-		stopPurge()
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		if err := srv.Shutdown(shutdownCtx); err != nil {
@@ -126,9 +120,7 @@ func serve(ctx context.Context, cfg config.Config, logger *log.Logger) int {
 			exit = 1
 		}
 		cancel()
-		stopPurge()
 	}
-	<-purged
 	return exit
 }
 
@@ -142,31 +134,6 @@ func newHandler(st *store.Store, cfg config.Config) http.Handler {
 			return ingest.UpdateProfile(ctx, st, patch)
 		},
 	)
-}
-
-// Replay rejection does not depend on this cleanup running.
-func purgeNonces(ctx context.Context, st *store.Store, logger *log.Logger) {
-	ticker := time.NewTicker(noncePurgeInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			purgeCtx, cancel := context.WithTimeout(ctx, noncePurgeTimeout)
-			removed, err := st.PurgeNonces(purgeCtx, time.Now())
-			cancel()
-			if err != nil {
-				if ctx.Err() == nil {
-					logger.Printf("nonce purge: %v", err)
-				}
-				continue
-			}
-			if removed > 0 {
-				logger.Printf("nonce purge: removed %d expired rows", removed)
-			}
-		}
-	}
 }
 
 func healthcheckExit(logger *log.Logger) int {

@@ -75,7 +75,7 @@ var applicationTables = []string{
 	"sleep_oxygen_nights", "sleep_oxygen_events",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
-	"pai_scores", "pai_records", "workout_recovery_hr", "workout_hr_samples", "daily_metrics", "daily_energy", "coverage", "transfer_cursors", "profile", "auth_nonces",
+	"pai_scores", "pai_records", "workout_recovery_hr", "workout_hr_samples", "daily_metrics", "daily_energy", "coverage", "transfer_cursors", "profile", "devices",
 	"goals", "sleep_edits", "sleep_plan",
 	"phone_workouts", "phone_workout_samples", "workout_plans",
 	"manual_workouts", "activity_edits",
@@ -87,7 +87,7 @@ var applicationTables = []string{
 var absentTables = []string{
 	"raw_type_blobs", "rhr_samples", "raw_readiness", "raw_pai_scores",
 	"workouts", "activity_sessions", "profiles", "computed_readiness",
-	"health_samples", "migrations", "schema_migrations",
+	"health_samples",
 }
 
 func TestFreshSchemaApplicationInventoryIsEmpty(t *testing.T) {

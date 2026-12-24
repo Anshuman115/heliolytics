@@ -2,14 +2,11 @@ package api
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,53 +19,42 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func testKeys() auth.KeySet {
-	var phone, web [32]byte
-	for i := range phone {
-		phone[i] = byte(0x40 + i)
-		web[i] = byte(0x80 + i)
-	}
-	return auth.NewKeySet(phone, web)
-}
-
-func testConfig(keys auth.KeySet) config.Config {
+func testConfig() config.Config {
 	return config.Config{
-		Keys:                   keys,
-		RateLimitPerMin:        1000,
-		RateLimitPerKeyPerMin:  1000,
-		RequestTimeout:         5 * time.Second,
-		MaxConcurrentBodyReads: 2,
+		RateLimitPerMin:          1000,
+		RateLimitPerDevicePerMin: 1000,
+		RequestTimeout:           5 * time.Second,
+		MaxConcurrentBodyReads:   2,
 	}
 }
 
-type fakeNonces struct {
-	mu    sync.Mutex
-	used  map[string]struct{}
-	fail  error
-	calls int
+// fakeDevices knows one device per client, so routes can be tested without a
+// database. authorize signs a request in as one of them.
+type fakeDevices struct{ err error }
+
+var testDevices = map[auth.Client]auth.Device{
+	auth.ClientApp:       {ID: 1, Client: auth.ClientApp},
+	auth.ClientDashboard: {ID: 2, Client: auth.ClientDashboard},
 }
 
-func newFakeNonces() *fakeNonces { return &fakeNonces{used: make(map[string]struct{})} }
-
-func (f *fakeNonces) ConsumeNonce(ctx context.Context, kid, nonce string, expiresAt time.Time) (bool, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls++
-	if f.fail != nil {
-		return false, f.fail
+func (f fakeDevices) FindDevice(_ context.Context, token auth.TokenHash) (auth.Device, bool, error) {
+	if f.err != nil {
+		return auth.Device{}, false, f.err
 	}
-	key := kid + "\x00" + nonce
-	if _, seen := f.used[key]; seen {
-		return false, nil
+	for client, device := range testDevices {
+		if token == sha256.Sum256([]byte(testToken(client))) {
+			return device, true, nil
+		}
 	}
-	f.used[key] = struct{}{}
-	return true, nil
+	return auth.Device{}, false, nil
 }
 
-func (f *fakeNonces) consumeCount() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.calls
+func testToken(client auth.Client) string {
+	return "hlt_" + (string(client) + strings.Repeat("-", 43))[:43]
+}
+
+func authorize(req *http.Request, client auth.Client) {
+	req.Header.Set("Authorization", "Bearer "+testToken(client))
 }
 
 func offlineStore(t *testing.T) *store.Store {
@@ -159,41 +145,6 @@ func seed(t *testing.T, st *store.Store, statement string, args ...any) {
 	if _, err := conn.Exec(ctx, statement, args...); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-}
-
-func signRequest(t *testing.T, keys auth.KeySet, kid string, req *http.Request, body []byte) {
-	t.Helper()
-	signRequestWithNonce(t, keys, kid, req, body, randomNonce(t), time.Now().Unix())
-}
-
-func signRequestWithNonce(t *testing.T, keys auth.KeySet, kid string, req *http.Request,
-	body []byte, nonce string, ts int64) {
-	t.Helper()
-	key, err := keys.Lookup(kid)
-	if err != nil {
-		t.Fatalf("Lookup(%q): %v", kid, err)
-	}
-	secret, err := hex.DecodeString(key.SecretHex())
-	if err != nil {
-		t.Fatalf("secret hex: %v", err)
-	}
-	sum := sha256.Sum256(body)
-	hash := hex.EncodeToString(sum[:])
-	canonical := auth.CanonicalText(kid, ts, nonce, req.Method,
-		req.URL.EscapedPath(), req.URL.RawQuery, hash, req.Header.Get("Content-Type"))
-	mac := hmac.New(sha256.New, secret)
-	_, _ = mac.Write([]byte(canonical))
-	req.Header.Set(auth.HeaderAuth, fmt.Sprintf("%s.%d.%s.%s", kid, ts, nonce, hex.EncodeToString(mac.Sum(nil))))
-	req.Header.Set(auth.HeaderBodySHA256, hash)
-}
-
-func randomNonce(t *testing.T) string {
-	t.Helper()
-	buf := make([]byte, 16)
-	if _, err := rand.Read(buf); err != nil {
-		t.Fatalf("rand: %v", err)
-	}
-	return hex.EncodeToString(buf)
 }
 
 type stubIngest struct {

@@ -53,7 +53,7 @@ func TestWorkoutEffectIngestColumnsFieldsAndCursorOnlyCoverage(t *testing.T) {
 		t.Fatalf("upload result = %+v", res)
 	}
 
-	coverage := s.get(t, webKid, "/api/metrics/coverage", "")
+	coverage := s.get(t, dashboardClient, "/api/metrics/coverage", "")
 	var cov struct {
 		Types   map[string]*string `json:"types"`
 		Cursors map[string]string  `json:"cursors"`

@@ -66,7 +66,7 @@ func (l *activityLoads) loadOf(workoutStart time.Time, samples []health.HeartRat
 	if value, ok := l.resting[readiness.DateKey(day)]; ok {
 		currentResting = new(value)
 	}
-	return rollup.Load(day, samples, l.profile.BirthDate, l.sex, l.resting, currentResting, l.params)
+	return rollup.WorkoutLoad(day, samples, l.profile.BirthDate, l.sex, l.resting, currentResting, l.params)
 }
 
 // figures returns the rounded workout load and usual load. A listed workout
