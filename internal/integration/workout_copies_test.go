@@ -304,3 +304,93 @@ func TestPausedStrapWorkoutServesRecoveryAndActiveTime(t *testing.T) {
 	id, _ := reply["id"].(string)
 	assertServed(id, phoneEnd, 222)
 }
+
+// uploadLateStrapWorkout stores a strap workout that really began delaySec after
+// the start it keeps, with its first and last heart rate and its 0x3B effect.
+func uploadLateStrapWorkout(t *testing.T, s *stack, start time.Time, totalSec, delaySec, recoveryMin int) string {
+	t.Helper()
+	track := uint32(start.Unix())
+	id := "w" + strconv.FormatInt(start.Unix(), 10)
+	end := start.Add(time.Duration(delaySec+totalSec) * time.Second)
+	detail := append(detailPayload(start.Add(time.Duration(delaySec)*time.Second), [2]int{0, 100}),
+		detailPayload(end, [2]int{0, 130})...)
+	s.uploadOK(t, sessionPart(t, id, start.Add(-time.Minute), start.Add(time.Hour)),
+		mapCatalog(t, workoutCatalogEntry(start), detailCatalogEntry(&track)),
+		map[string][]byte{"0x05": pausedWorkoutRecord(t, start, totalSec, totalSec, 92), "0x06": detail})
+	seedRecoveryEffect(t, s, end.Add(time.Second), &recoveryMin, false)
+	return id
+}
+
+func wantRecoveryHours(t *testing.T, s *stack, id string, want int) activityDetailBody {
+	t.Helper()
+	body, _ := recoveryDetail(t, s, id)
+	if body.RecoveryHours == nil || *body.RecoveryHours != want {
+		t.Fatalf("detail %s recovery = %v, want %d", id, body.RecoveryHours, want)
+	}
+	return body
+}
+
+func zoneSeconds(body activityDetailBody) (total int) {
+	for _, zone := range body.Zones {
+		total += zone.Sec
+	}
+	return total
+}
+
+func TestLateStartedStrapWorkoutKeepsItsRecovery(t *testing.T) {
+	for name, delaySec := range map[string]int{"three seconds": 3, "the whole start window": 120} {
+		t.Run(name, func(t *testing.T) {
+			s := newStack(t)
+			seedRecoverySession(t, s)
+			wantRecoveryHours(t, s, uploadLateStrapWorkout(t, s, pairStart, 287, delaySec, 1052), 18)
+		})
+	}
+}
+
+func TestLateStartedWorkoutJoinedWithThePhoneServesItsWholeHeartRate(t *testing.T) {
+	s := newStack(t)
+	seedRecoverySession(t, s)
+	start := pairStart
+	strapID := uploadLateStrapWorkout(t, s, start, 509, 25, 1046)
+	wantRecoveryHours(t, s, strapID, 18)
+
+	reply := workoutReply(t, s, workoutBody(t, map[string]any{
+		"clientId": "late_pair", "sportId": "run", "sportFamily": "distance", "state": "finished",
+		"startedAt": formatUTC(start), "endedAt": formatUTC(start.Add(535 * time.Second)), "distanceM": 0,
+		"events": []any{}, "peakHrByRound": []any{}, "laps": []any{}, "samples": []any{},
+		"pauses": []any{map[string]any{
+			"startedAt": formatUTC(start.Add(60 * time.Second)), "endedAt": formatUTC(start.Add(101 * time.Second)),
+		}},
+	}), "late_pair")
+	id, _ := reply["id"].(string)
+	body := wantRecoveryHours(t, s, id, 18)
+	// Five seconds for the first reading and one for the last.
+	if body.DurationSec != 494 || zoneSeconds(body) != 6 {
+		t.Fatalf("joined duration %d, zone seconds %d, want 494 and 6", body.DurationSec, zoneSeconds(body))
+	}
+}
+
+func TestEffectsOfCloseWorkoutsGoToTheirOwn(t *testing.T) {
+	s := newStack(t)
+	seedRecoverySession(t, s)
+	// The second effect is also within the start window of the first workout.
+	first := uploadLateStrapWorkout(t, s, pairStart, 509, 25, 1046)
+	second := uploadLateStrapWorkout(t, s, pairStart.Add(545*time.Second), 60, 0, 90)
+	wantRecoveryHours(t, s, first, 18)
+	wantRecoveryHours(t, s, second, 2)
+}
+
+func TestTrimmingTheEndStillDropsTheRecovery(t *testing.T) {
+	s := newStack(t)
+	seedRecoverySession(t, s)
+	id := uploadLateStrapWorkout(t, s, pairStart, 509, 25, 1046)
+	if err := s.db.WithTx(t.Context(), func(tx *store.Tx) error {
+		_, err := tx.PutActivityEdit(t.Context(), id, pairStart, pairStart.Add(499*time.Second), pairStart.Add(time.Hour))
+		return err
+	}); err != nil {
+		t.Fatalf("PutActivityEdit: %v", err)
+	}
+	if body, _ := recoveryDetail(t, s, id); body.RecoveryHours != nil {
+		t.Fatalf("trimmed recovery = %d, want null", *body.RecoveryHours)
+	}
+}

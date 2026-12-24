@@ -12,6 +12,10 @@ import (
 // span end. The strap stamps end_time one second after the summary end.
 const EndSlack = 2 * time.Second
 
+// StartWindow is how late after the start it keeps the strap may really begin
+// a workout. Its durations, and so its end, count from the real start.
+const StartWindow = 120 * time.Second
+
 // Effect is one unflagged workout_effects row with an end time.
 type Effect struct {
 	EndTime     time.Time

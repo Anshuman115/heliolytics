@@ -67,7 +67,7 @@ func (s *Store) WorkoutRecovery(ctx context.Context, served ServedActivity) (Wor
 		return WorkoutRecoveryFigures{}, nil
 	}
 	spanStart := health.Later(samples[0].At, strap.StartedAt)
-	spanEnd := health.Earlier(samples[len(samples)-1].At, strap.EndedAt)
+	spanEnd := health.Earlier(samples[len(samples)-1].At, served.latestSpanEnd(strap))
 	if spanEnd.Before(spanStart) {
 		return WorkoutRecoveryFigures{}, nil
 	}
@@ -98,6 +98,15 @@ func (s *Store) WorkoutRecovery(ctx context.Context, served ServedActivity) (Wor
 	}
 	out.HRDropBpm = recovery.HRDrop(samples, effect.EndTime)
 	return out, nil
+}
+
+// latestSpanEnd is how far the HR span of the strap record may run: past its
+// end by a late start, unless the user trimmed the workout.
+func (a ServedActivity) latestSpanEnd(strap health.ActivityRow) time.Time {
+	if a.Edit != nil && a.Edit.EditedEnd != nil {
+		return strap.EndedAt
+	}
+	return strap.EndedAt.Add(recovery.StartWindow)
 }
 
 // hrDropSamples appends the all-day high-resolution readings within two
@@ -168,7 +177,7 @@ func (s *Store) recoveryEffectsBetween(ctx context.Context, from, to time.Time) 
 
 func (s *Store) workoutSampleSpans(ctx context.Context, from, to time.Time) ([]recovery.Workout, error) {
 	served, err := s.ListServedActivities(ctx,
-		from.Add(-recovery.EndSlack-time.Microsecond), to.Add(time.Microsecond))
+		from.Add(-recovery.StartWindow-recovery.EndSlack-time.Microsecond), to.Add(time.Microsecond))
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +209,7 @@ func (s *Store) workoutSampleSpans(ctx context.Context, from, to time.Time) ([]r
 		}
 		strap, _ := activity.StrapRow()
 		spanStart := health.Later(r.SpanStart.Time.UTC(), strap.StartedAt)
-		spanEnd := health.Earlier(r.SpanEnd.Time.UTC(), strap.EndedAt)
+		spanEnd := health.Earlier(r.SpanEnd.Time.UTC(), activity.latestSpanEnd(strap))
 		if spanEnd.Before(spanStart) || spanEnd.Add(recovery.EndSlack).Before(from) {
 			continue
 		}
