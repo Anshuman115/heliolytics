@@ -39,7 +39,8 @@ type ServedActivity struct {
 	StrapCopy *health.ActivityRow
 }
 
-// DurationSec is the served span minus the pauses inside it.
+// DurationSec is the served span minus the pauses inside it, and at most the
+// strap's active time.
 func (a ServedActivity) DurationSec() (int, error) {
 	var pauses []health.Pause
 	if len(a.Pauses) > 0 {
@@ -48,7 +49,11 @@ func (a ServedActivity) DurationSec() (int, error) {
 		}
 	}
 	start, end := a.Row.StartedAt, a.Row.EndedAt
-	return int(health.ActiveDuration(health.PauseIntervals(pauses, end), start, end) / time.Second), nil
+	seconds := int(health.ActiveDuration(health.PauseIntervals(pauses, end), start, end) / time.Second)
+	if active := a.Row.ExerciseDurationS; active != nil {
+		seconds = min(seconds, *active)
+	}
+	return seconds, nil
 }
 
 // ActivityID is a parsed activity wire id.

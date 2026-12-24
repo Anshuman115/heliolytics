@@ -40,3 +40,24 @@ func TestServedActivityDurationLeavesOutPauses(t *testing.T) {
 		})
 	}
 }
+
+func TestStrapDurationIsActiveTimeWithinTheServedSpan(t *testing.T) {
+	start := time.Date(2026, 12, 6, 4, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		span time.Duration
+		want int
+	}{
+		"paused":                   {287 * time.Second, 133},
+		"trimmed under the active": {100 * time.Second, 100},
+	} {
+		t.Run(name, func(t *testing.T) {
+			served := ServedActivity{Row: health.ActivityRow{
+				StartedAt: start, EndedAt: start.Add(tc.span), ExerciseDurationS: new(133),
+			}}
+			got, err := served.DurationSec()
+			if err != nil || got != tc.want {
+				t.Fatalf("DurationSec = %d, %v, want %d", got, err, tc.want)
+			}
+		})
+	}
+}

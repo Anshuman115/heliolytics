@@ -489,8 +489,8 @@ func TestWorkoutCaptureSummaryFields(t *testing.T) {
 		t.Fatalf("rows=%v result=%+v, want one clean workout", rows, result)
 	}
 	row := rows[0]
-	if !row.StartedAt.Equal(start) || !row.EndedAt.Equal(start.Add(530*time.Second)) {
-		t.Fatalf("window = %s..%s, want start plus exercise duration", row.StartedAt, row.EndedAt)
+	if !row.StartedAt.Equal(start) || !row.EndedAt.Equal(start.Add(600*time.Second)) {
+		t.Fatalf("window = %s..%s, want start plus total duration", row.StartedAt, row.EndedAt)
 	}
 	if row.SportType != 223 || row.SportName != "Activity" {
 		t.Fatalf("sport = %d/%q, want 223/Activity", row.SportType, row.SportName)
@@ -531,11 +531,32 @@ func TestWorkoutDurationSourcesAndInvalidIntervals(t *testing.T) {
 		total    *int
 	}{
 		{
-			name: "exercise duration sets end and total is kept",
+			name: "a paused workout ends at its total duration and keeps both",
 			raw: encodeWorkout(workoutSpec{
 				start: start.Unix(), duration: 900, exercise: new(int64(530)),
 			}),
-			rows: 1, end: start.Add(530 * time.Second), exercise: new(530), total: new(900),
+			rows: 1, end: start.Add(900 * time.Second), exercise: new(530), total: new(900),
+		},
+		{
+			name: "total below exercise ends at the exercise duration",
+			raw: encodeWorkout(workoutSpec{
+				start: start.Unix(), duration: 500, exercise: new(int64(530)),
+			}),
+			rows: 1, end: start.Add(530 * time.Second), exercise: new(530), total: new(500),
+		},
+		{
+			name: "missing total ends at the exercise duration",
+			raw: encodeWorkout(workoutSpec{
+				start: start.Unix(), noTotal: true, exercise: new(int64(530)),
+			}),
+			rows: 1, end: start.Add(530 * time.Second), exercise: new(530),
+		},
+		{
+			name: "total ending outside the window falls back to exercise",
+			raw: encodeWorkout(workoutSpec{
+				start: start.Unix(), duration: 100_000_000, exercise: new(int64(530)),
+			}),
+			rows: 1, end: start.Add(530 * time.Second), exercise: new(530), total: new(100_000_000),
 		},
 		{
 			name: "total duration sets end without exercise",
@@ -646,8 +667,8 @@ func TestWorkoutWrongWireNeverErasesValidValue(t *testing.T) {
 		t.Fatalf("rows=%v result=%+v, want one workout", rows, result)
 	}
 	row := rows[0]
-	if !row.StartedAt.Equal(start) || !row.EndedAt.Equal(start.Add(300*time.Second)) {
-		t.Fatalf("window = %s..%s, want the valid exercise duration", row.StartedAt, row.EndedAt)
+	if !row.StartedAt.Equal(start) || !row.EndedAt.Equal(start.Add(900*time.Second)) {
+		t.Fatalf("window = %s..%s, want the valid total duration", row.StartedAt, row.EndedAt)
 	}
 	wantOptionalInt64(t, "track_id", row.TrackID, startSec)
 	if row.SportType != 92 {
@@ -700,7 +721,7 @@ func TestWorkoutLastValidOccurrenceWins(t *testing.T) {
 		t.Fatalf("rows=%v result=%+v, want one workout", rows, result)
 	}
 	row := rows[0]
-	if !row.StartedAt.Equal(start) || !row.EndedAt.Equal(start.Add(500*time.Second)) {
+	if !row.StartedAt.Equal(start) || !row.EndedAt.Equal(start.Add(600*time.Second)) {
 		t.Fatalf("window = %s..%s, want the second valid values", row.StartedAt, row.EndedAt)
 	}
 	if row.SportType != 223 {

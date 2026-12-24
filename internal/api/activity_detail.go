@@ -327,7 +327,11 @@ func (h *metricsHandler) serveStrapDetail(w http.ResponseWriter, r *http.Request
 		return
 	}
 	dayKey := health.DayOf(startedAt).Format(health.DateLayout)
-	duration := int(endedAt.Sub(startedAt).Seconds())
+	duration, err := served.DurationSec()
+	if err != nil {
+		writeStoreFailure(w, "activity_detail", err, "")
+		return
+	}
 	var compare *activitydetail.Compare
 	previous, err := h.st.LatestWorkoutBefore(ctx, row.SportType, startedAt)
 	if err != nil {

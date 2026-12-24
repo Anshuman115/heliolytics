@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -250,4 +251,56 @@ func TestJoinedWorkoutDetailAndRecoveryTime(t *testing.T) {
 			t.Fatalf("%s of the strap id = %d, want 404", name, recorder)
 		}
 	}
+}
+
+// pausedWorkoutRecord is a 0x05 summary with a wall-clock total and a shorter
+// active duration.
+func pausedWorkoutRecord(t *testing.T, start time.Time, activeSec, totalSec, sport int) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	buffer.Write([]byte{0x0a, 0x03, 0x32, 0x2e, 0x31})
+	writeProtoMessage(&buffer, 2, protoVarint(1, uint64(start.Unix())))
+	writeProtoMessage(&buffer, 7, append(protoVarint(1, uint64(totalSec)), protoVarint(2, uint64(activeSec))...))
+	writeProtoVarint(&buffer, 3, uint64(sport))
+	return buffer.Bytes()
+}
+
+func TestPausedStrapWorkoutServesRecoveryAndActiveTime(t *testing.T) {
+	s := newStack(t)
+	start := pairStart
+	track := uint32(start.Unix())
+	detail := append(detailPayload(start, [2]int{0, 100}),
+		detailPayload(start.Add(287*time.Second), [2]int{0, 130})...)
+	s.uploadOK(t, sessionPart(t, "paused", start.Add(-time.Minute), start.Add(time.Hour)),
+		mapCatalog(t, workoutCatalogEntry(start), detailCatalogEntry(&track)),
+		map[string][]byte{"0x05": pausedWorkoutRecord(t, start, 133, 287, 92), "0x06": detail})
+	seedRecoverySession(t, s)
+	seedRecoveryEffect(t, s, start.Add(289*time.Second), new(1052), false)
+
+	assertServed := func(id string, endedAt time.Time, durationSec int) {
+		t.Helper()
+		body, _ := recoveryDetail(t, s, id)
+		if body.EndedAt != formatUTC(endedAt) || body.DurationSec != durationSec ||
+			body.RecoveryHours == nil || *body.RecoveryHours != 18 {
+			t.Fatalf("detail %s end %s, duration %d, recovery %v, want %s, %d, 18",
+				id, body.EndedAt, body.DurationSec, body.RecoveryHours, formatUTC(endedAt), durationSec)
+		}
+		rows := listedActivities(t, s)
+		if len(rows) != 1 || rows[0].ID != id || rows[0].DurationSec != durationSec {
+			t.Fatalf("list = %+v, want %s with %d s", rows, id, durationSec)
+		}
+	}
+	assertServed("w"+strconv.FormatInt(start.Unix(), 10), start.Add(287*time.Second), 133)
+
+	phoneEnd := start.Add(289 * time.Second)
+	reply := workoutReply(t, s, workoutBody(t, map[string]any{
+		"clientId": "paused_pair", "sportId": "run", "sportFamily": "distance", "state": "finished",
+		"startedAt": formatUTC(start), "endedAt": formatUTC(phoneEnd), "distanceM": 0,
+		"events": []any{}, "peakHrByRound": []any{}, "laps": []any{}, "samples": []any{},
+		"pauses": []any{map[string]any{
+			"startedAt": formatUTC(start.Add(60 * time.Second)), "endedAt": formatUTC(start.Add(127 * time.Second)),
+		}},
+	}), "paused_pair")
+	id, _ := reply["id"].(string)
+	assertServed(id, phoneEnd, 222)
 }
