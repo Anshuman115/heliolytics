@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/rollup"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
@@ -32,6 +33,10 @@ func UpdateProfile(ctx context.Context, st *store.Store, patch store.ProfilePatc
 			return err
 		}
 		if !formulaChanged(before, after) {
+			if before.VO2NotApplicable() != after.VO2NotApplicable() {
+				today := health.DayOf(now)
+				return tx.SaveHabitWeeks(ctx, today, today)
+			}
 			return nil
 		}
 		first, _, err := tx.CanonicalDayBounds(ctx)

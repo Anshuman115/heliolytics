@@ -67,7 +67,7 @@ type sleepDay struct {
 func summarizeSleep(rows []health.SleepRow, day time.Time) sleepDay {
 	var out sleepDay
 	spans := make([]span, 0, len(rows))
-	var best *health.SleepRow
+	best := mainSleep(rows, day)
 	asleep, deep, rem, light, wake := 0, 0, 0, 0, 0
 	for i := range rows {
 		row := rows[i]
@@ -84,10 +84,6 @@ func summarizeSleep(rows []health.SleepRow, day time.Time) sleepDay {
 		rem += row.RemMins
 		light += row.LightMins
 		wake += row.WakeMins
-		if best == nil || row.TotalMins > best.TotalMins ||
-			(row.TotalMins == best.TotalMins && row.StartedAt.Before(best.StartedAt)) {
-			best = &rows[i]
-		}
 	}
 	out.union = unionSpans(spans)
 	out.minutes = totalMinutes(out.union)

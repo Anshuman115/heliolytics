@@ -49,10 +49,16 @@ The files in `internal/schema/migrations` are compiled into the server. The `mig
 | `live_activity_snapshots` | Decoded live-activity replies and pushes, one row per probe entry, keyed by session and entry index |
 | `strap_auth_info` | Decoded auth-info replies: status, fixed fields, an optional bound-app list and tail flags |
 | `strap_connection_size` | Decoded connection-size replies |
+| `habit_days` | Per-day inputs of VO2 max and Habit Age: worn minutes as one bit each, steps of a day worn 600 minutes, the lowest 30-minute heart rate of the main sleep and its RMSSD count |
+| `habit_age_weeks` | The Habit Age reply saved for each Sunday |
 | `server_settings` | One row: the password hash and the server ID |
 | `devices` | Signed-in devices: name, client kind, token hash and last use |
 
 The sample tables are hypertables on `sampled_at` with 90-day chunks. A policy compresses chunks older than 30 days. Compression is segmented by `source` for heart rate and SpO2 only. The other tables are not hypertables and are not compressed.
+
+## Habit inputs and saved weeks
+
+Each upload, sleep edit or workout edit rewrites the `habit_days` rows of the days it changed and the nights that began on them, and fills any day of the last 180 that has no row. The same transaction saves the current Sunday in `habit_age_weeks`, or removes it when the estimate is withheld. An earlier Sunday stays as it was shown, except when an upload adds history to its window. A rebuild recomputes every saved Sunday.
 
 ## Nullability and value limits
 

@@ -119,7 +119,10 @@ func runAt(ctx context.Context, tx *store.Tx, in RunInput, today time.Time) erro
 	if err != nil {
 		return err
 	}
-	return writeDailyEnergy(ctx, tx, supported, deleted, profile)
+	if err := writeDailyEnergy(ctx, tx, supported, deleted, profile); err != nil {
+		return err
+	}
+	return updateHabits(ctx, tx, affected, supported, deleted, in.Auto != nil, today)
 }
 
 func writeDailyEnergy(ctx context.Context, tx *store.Tx, days, deleted []time.Time,
@@ -420,6 +423,11 @@ func (s *daySet) add(t time.Time) {
 }
 
 func (s *daySet) empty() bool { return len(s.byKey) == 0 }
+
+func (s *daySet) has(day time.Time) bool {
+	_, ok := s.byKey[readiness.DateKey(day)]
+	return ok
+}
 
 func (s *daySet) min() time.Time {
 	var out time.Time

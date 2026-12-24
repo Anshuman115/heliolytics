@@ -60,13 +60,15 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/morning-summary` | token | none | One night ending on `date` against its plan |
 | `GET /api/wear-segments` | token | 31 days | One IST day, or `days` oldest first, of wear segments |
 | `GET /api/regularity` | token | none | Sleep regularity index, seven nights, usual times and thirty-night strip |
+| `GET /api/vo2max` | token | none | VO2 max from the strap or the profile, its bands, sources and thirty days |
+| `GET /api/habit-age` | token | none | The weekly Habit Age, what moves it, and what is still missing |
 | `GET /api/metrics/{metricId}/trend` | token | none | Weekly averages and readiness week counts over the last 12 months |
 | `GET /api/compare` | token | none | Two metrics over a period, with per-day state, shared-day count and moved-together count |
 | `POST /api/ingest` | `phone` only | none | The per-type ingest result |
 
 An unknown path gets 404 `not_found`. A known path with another method, including `HEAD`, gets 405 `method_not_allowed`. The `Allow` header lists the accepted methods.
 
-No other route exists. The API does not serve separate routes for workout lists, HRV points, resting heart rate points, VO2 max, recovery, strain or reparse. Clients read these values from the daily, sleep, activity or series routes.
+No other route exists. The API does not serve separate routes for workout lists, HRV points, resting heart rate points, recovery, strain or reparse. Clients read these values from the daily, sleep, activity or series routes.
 
 ## Date ranges
 
@@ -343,6 +345,25 @@ Each day has `dayKey`, `wornMin`, `partial`, `thresholdMin` (600) and `segments`
 
 `wornMin` is the count of worn minutes: null when the day has no usable minute, and 0 when every usable minute is off or charging. `partial` is true when `wornMin` is null or below `thresholdMin`. With no evidence `segments` is `[]`.
 
+## VO2 max
+
+`GET /api/vo2max?date=YYYY-MM-DD` serves one IST day, today when `date` is absent. A malformed or repeated `date` gets 400 `invalid_date`. Every key is present.
+
+- `source` names where `value` comes from: `strap_workout` is the newest strap workout on or before `date` with a VO2 max, from the workout summary first and otherwise from the sport effect that ended within 12 hours of its start; `strap_last_valid` is the newest carried value the strap sent; `profile` is the estimate below; null means none.
+- `low` and `high` are set only for `profile`. `valueDay` is the workout's day, the day the strap sent the carried value, or the profile's `asOf`. `activityId` is set only for `strap_workout`.
+- `scale` holds the five bands for the profile's sex and age decade (FRIEND 2022 treadmill percentiles 30, 50, 70 and 90), null without birth date and sex or outside age 20 to 79. `band` is the band of the unrounded value; a value on a cut is in the upper band.
+- `profile` is the estimate of the week that starts at `asOf`, by the profile's `weekStart`. It uses the Jurca NASA model with age, sex, height, weight, the activity answer and `restingHrBpm`, the median of the latest seven qualifying nights in 14 days. `low` and `high` are one standard error either side. `fitnessAge` is the age range with that median. `withheld` gives the first missing input as `{reason, have, need}`: `needs_birth_date`, `age_out_of_range`, `needs_sex`, `needs_body`, `confirm_body` (older than 90 days), `needs_activity`, `confirm_activity` (older than 180 days), `not_applicable` or `not_enough_nights`.
+- `sources` lists the five newest strap workouts with a value. `totals30` holds 30 days, oldest first, with strap workout values only: `new` on a workout's day, `carried` after it, null before the first.
+
+## Habit Age
+
+`GET /api/habit-age?date=YYYY-MM-DD` serves the Sunday on or before `date`, from the 180 days before that Sunday began. It is an estimate from published associations, not a measured biological age. Every key is present.
+
+- `age`, `low`, `high`, `offsetYears` and `habits` are set once birth date, sex, 30 days of data and enough nights, steps, sleep and regularity exist. Otherwise `withheld` gives the first missing part as `{reason, have, need}` and `coverage` shows every count.
+- `habits` holds `resting_hr`, `steps`, `vo2max`, `regularity`, `sleep` and `strength`, largest effect first. `vo2max` needs three strap workouts with a value in 90 days; without them its effect is null.
+- `early` means fewer than 180 days of data. `capped` means a limit was reached. `pace` is null before 120 days. `changeFromLastWeek` compares with the estimate saved for the Sunday before.
+- A read never writes. The current Sunday is computed on each read. An earlier Sunday returns its saved reply, or is computed when none was saved.
+
 ## Regularity
 
 `GET /api/regularity?date=YYYY-MM-DD` serves the requested IST day, today when `date` is absent. A repeated or malformed `date` gets 400 `invalid_date`. Sleep days and state days up to and including today IST count; days after today do not. Minutes of today later than the request have no wear data and stay unknown, so they are not compared. Every key is present:
@@ -416,5 +437,7 @@ Each request passes these layers in order: the access log, the request timeout, 
 - `internal/store/workout_copies.go`: the join of a workout's phone and strap copies.
 - `internal/api/week_summary.go` and `internal/health/intensity.go`: the week summary and minute intensity.
 - `internal/api/trends_compare.go`: the year trend and compare routes; `internal/api/regularity.go` shares the nightly regularity score.
+- `internal/api/vo2max.go` and `internal/fitness`: the VO2 max route, its reference tables and the profile estimate.
+- `internal/api/habit_age.go`, `internal/habitage` and `internal/store/habits.go`: the Habit Age route, its model and its saved weeks.
 
 See [the request walkthrough](go-request-walkthrough.md) for a step-by-step example.

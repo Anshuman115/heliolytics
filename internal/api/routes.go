@@ -349,6 +349,12 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/api/regularity": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.regularity)},
 		},
+		"/api/vo2max": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.vo2max)},
+		},
+		"/api/habit-age": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.habitAge)},
+		},
 		"/api/ingest": {
 			http.MethodPost: {protected: true, maxBody: maxIngestLargeBody, prepare: upload.prepare, handler: http.HandlerFunc(upload.serve)},
 		},
