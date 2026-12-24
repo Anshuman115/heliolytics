@@ -3,8 +3,11 @@ package store
 import (
 	"context"
 	"errors"
+	"net/url"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/testutil"
 )
 
 func TestWithTxRollsBackOnError(t *testing.T) {
@@ -81,6 +84,47 @@ func TestWithTxRunsAgainAfterADeadlock(t *testing.T) {
 				t.Fatalf("coverage rows = %d, want %d", n, tc.rows)
 			}
 		})
+	}
+}
+
+func TestWithTxTimesOutBehindALongSave(t *testing.T) {
+	dsn := testutil.NewDB(t)
+	ctx := context.Background()
+	open := func(dsn string) *Store {
+		st, err := New(ctx, dsn)
+		if err != nil {
+			t.Fatalf("open store: %v", err)
+		}
+		t.Cleanup(st.Close)
+		return st
+	}
+	target, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatalf("parse dsn: %v", err)
+	}
+	query := target.Query()
+	query.Set("statement_timeout", "100")
+	target.RawQuery = query.Encode()
+	long, waiting := open(dsn), open(target.String())
+
+	ran := false
+	if err := long.WithTx(ctx, func(*Tx) error {
+		err := waiting.WithTx(ctx, func(*Tx) error {
+			ran = true
+			return nil
+		})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err = %v, want a deadline", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("long save: %v", err)
+	}
+	if ran {
+		t.Fatal("the second save ran without the lock")
+	}
+	if err := waiting.WithTx(ctx, func(*Tx) error { return nil }); err != nil {
+		t.Fatalf("save after the lock is free: %v", err)
 	}
 }
 
