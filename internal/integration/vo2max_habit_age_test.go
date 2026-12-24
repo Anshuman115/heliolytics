@@ -38,6 +38,21 @@ func seedHabitDays(t *testing.T, s *stack, first, last time.Time) {
 		WHERE extract(hour FROM m AT TIME ZONE 'Asia/Kolkata') < 6`, from, to))
 }
 
+// storeDaily gives every seeded day its daily row, as a server from before the
+// habit tables has, without habit rows.
+func storeDaily(t *testing.T, s *stack) {
+	t.Helper()
+	execute(t, s, `INSERT INTO daily_metrics (day_key) SELECT day_key FROM canonical_day_keys ON CONFLICT DO NOTHING`)
+}
+
+func fillHabits(t *testing.T, s *stack, want int) {
+	t.Helper()
+	filled, err := rollup.FillHabits(t.Context(), s.db)
+	if err != nil || filled != want {
+		t.Fatalf("filled %d days, want %d: %v", filled, want, err)
+	}
+}
+
 func upload(t *testing.T, s *stack, days ...time.Time) {
 	t.Helper()
 	if err := s.db.WithTx(t.Context(), func(tx *store.Tx) error {
@@ -122,6 +137,8 @@ func TestVO2MaxRoute(t *testing.T) {
 	today := health.DayOf(time.Now())
 	seedHabitDays(t, s, today.AddDate(0, 0, -20), today.AddDate(0, 0, -1))
 	putProfileOK(t, s, habitProfile(today), http.StatusNoContent)
+	wantAt(t, getJSONMap(t, s, dashboardClient, "/api/vo2max"), "preparing", "profile", "withheld", "reason")
+	fillHabits(t, s, s.count(t, "daily_metrics")-s.count(t, "habit_days"))
 
 	body := getJSONMap(t, s, dashboardClient, "/api/vo2max")
 	wantAt(t, body, "profile", "source")
@@ -176,9 +193,21 @@ func TestHabitAgeRouteAndSavedWeeks(t *testing.T) {
 	sunday := habitage.Sunday(today)
 	previous := sunday.AddDate(0, 0, -7)
 	seedHabitDays(t, s, sunday.AddDate(0, 0, -45), today.AddDate(0, 0, -1))
+	storeDaily(t, s)
 	putProfileOK(t, s, habitProfile(today), http.StatusNoContent)
 
 	body := getJSONMap(t, s, dashboardClient, "/api/habit-age")
+	wantAt(t, body, "preparing", "withheld", "reason")
+	wantAt(t, body, 46.0, "withheld", "need")
+	if n := s.count(t, "habit_age_weeks"); n != 0 {
+		t.Fatalf("a week was saved from half the days: %d", n)
+	}
+	upload(t, s, today.AddDate(0, 0, -1))
+	wantAt(t, getJSONMap(t, s, dashboardClient, "/api/habit-age"), "preparing", "withheld", "reason")
+	fillHabits(t, s, s.count(t, "daily_metrics")-s.count(t, "habit_days"))
+	fillHabits(t, s, 0)
+
+	body = getJSONMap(t, s, dashboardClient, "/api/habit-age")
 	wantAt(t, body, sunday.Format(health.DateLayout), "asOf")
 	wantAt(t, body, nil, "withheld")
 	wantAt(t, body, 35.0, "chronologicalAge")
@@ -228,7 +257,11 @@ func TestHabitAgeRouteAndSavedWeeks(t *testing.T) {
 	}
 
 	seedHabitDays(t, s, sunday.AddDate(0, 0, -55), sunday.AddDate(0, 0, -47))
-	upload(t, s, sunday.AddDate(0, 0, -55), sunday.AddDate(0, 0, -47))
+	all = all[:0]
+	for d := sunday.AddDate(0, 0, -56); d.Before(sunday.AddDate(0, 0, -45)); d = d.AddDate(0, 0, 1) {
+		all = append(all, d)
+	}
+	upload(t, s, all...)
 	past := getJSONMap(t, s, dashboardClient, pastPath)
 	wantAt(t, past, 48.0, "coverage", "spanDays")
 	if got := habitOf(t, past, "steps")["input"]; got == "7,000 a day" {

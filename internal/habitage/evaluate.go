@@ -67,7 +67,11 @@ type StrengthWorkout struct {
 	Seconds int
 }
 
+// History is what one estimate reads. MissingDays are stored days whose Days
+// entry is not computed yet.
 type History struct {
+	MissingDays int
+
 	Days     []Day
 	Sleeps   []MainSleep
 	Stages   []StageSpan
@@ -88,6 +92,7 @@ const (
 	AgeOutOfRange  Reason = "age_out_of_range"
 	NeedsSex       Reason = "needs_sex"
 	NotApplicable  Reason = "not_applicable"
+	Preparing      Reason = "preparing"
 	Building       Reason = "building"
 	FewRestingHR   Reason = "not_enough_resting_hr"
 	FewSteps       Reason = "not_enough_steps"
@@ -157,7 +162,7 @@ func Evaluate(asOf time.Time, person Person, history History) Result {
 			strengthCount: window.strengthCount,
 		},
 	}
-	if out.withhold(person, first) {
+	if out.withhold(person, history, first) {
 		return out
 	}
 
@@ -171,7 +176,7 @@ func Evaluate(asOf time.Time, person Person, history History) Result {
 	return out
 }
 
-func (r *Result) withhold(person Person, first time.Time) bool {
+func (r *Result) withhold(person Person, history History, first time.Time) bool {
 	c := r.Coverage
 	short := func(reason Reason, count Count) bool {
 		if count.N >= count.Of {
@@ -189,6 +194,8 @@ func (r *Result) withhold(person Person, first time.Time) bool {
 		r.Withheld = NeedsSex
 	case person.NotApplicable:
 		r.Withheld = NotApplicable
+	case history.MissingDays > 0:
+		short(Preparing, Count{len(history.Days), len(history.Days) + history.MissingDays})
 	case short(Building, Count{c.SpanDays, minDays}):
 		if !first.IsZero() {
 			ready := first.Add(minDays*day - day/2)

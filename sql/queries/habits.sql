@@ -16,12 +16,18 @@ FROM habit_days
 WHERE day_key >= sqlc.arg(from_day) AND day_key <= sqlc.arg(to_day)
 ORDER BY day_key;
 
--- name: ListDaysWithoutHabits :many
+-- name: NewestDayWithoutHabits :one
 SELECT day_key
 FROM daily_metrics d
-WHERE d.day_key >= sqlc.arg(from_day)
-  AND NOT EXISTS (SELECT 1 FROM habit_days h WHERE h.day_key = d.day_key)
-ORDER BY d.day_key;
+WHERE NOT EXISTS (SELECT 1 FROM habit_days h WHERE h.day_key = d.day_key)
+ORDER BY d.day_key DESC
+LIMIT 1;
+
+-- name: CountDaysWithoutHabits :one
+SELECT count(*)
+FROM daily_metrics d
+WHERE d.day_key BETWEEN sqlc.arg(from_day) AND sqlc.arg(to_day)
+  AND NOT EXISTS (SELECT 1 FROM habit_days h WHERE h.day_key = d.day_key);
 
 -- name: UpsertHabitAgeWeek :exec
 INSERT INTO habit_age_weeks (as_of, model_version, evidence, reply)

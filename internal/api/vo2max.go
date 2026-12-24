@@ -109,13 +109,18 @@ func (h *metricsHandler) vo2max(w http.ResponseWriter, r *http.Request) {
 		writeStoreFailure(w, "vo2 max", err, "")
 		return
 	}
+	missing, err := h.st.CountDaysWithoutHabits(ctx, anchor.AddDate(0, 0, 1-vo2NightDays), anchor)
+	if err != nil {
+		writeStoreFailure(w, "vo2 max", err, "")
+		return
+	}
 	workouts, err := h.st.ListStrapVO2(ctx, health.Day(1970, time.January, 1), dayEnd)
 	if err != nil {
 		writeStoreFailure(w, "vo2 max", err, "")
 		return
 	}
 
-	estimate, unrounded := vo2Estimate(profile, anchor, habitDays)
+	estimate, unrounded := vo2Estimate(profile, anchor, habitDays, missing > 0)
 	out := vo2MaxResponse{
 		DayKey: formatDay(day), Unit: "ml/kg/min",
 		Profile: estimate, Sources: []vo2SourceWorkout{}, Totals30: vo2Totals(day, workouts),
@@ -163,7 +168,8 @@ func (h *metricsHandler) vo2max(w http.ResponseWriter, r *http.Request) {
 
 // vo2Estimate is the profile estimate of the week that starts at anchor, with
 // its unrounded value.
-func vo2Estimate(p store.Profile, anchor time.Time, days []store.HabitDay) (vo2Profile, float64) {
+func vo2Estimate(p store.Profile, anchor time.Time, days []store.HabitDay,
+	preparing bool) (vo2Profile, float64) {
 	nights := make([]fitness.Night, 0, len(days))
 	for _, d := range days {
 		if d.NightLow != nil && d.NightRMSSDN >= minNightHRVN {
@@ -174,6 +180,10 @@ func vo2Estimate(p store.Profile, anchor time.Time, days []store.HabitDay) (vo2P
 	out := vo2Profile{AsOf: formatDay(anchor), Nights: vo2Nights{N: used, Of: fitness.MinNights}}
 	if reason := vo2Gate(p, anchor); reason != "" {
 		out.Withheld = &vo2Withheld{Reason: reason}
+		return out, 0
+	}
+	if preparing {
+		out.Withheld = &vo2Withheld{Reason: "preparing"}
 		return out, 0
 	}
 	if used < fitness.MinNights {

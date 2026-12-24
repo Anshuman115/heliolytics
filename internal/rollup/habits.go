@@ -2,7 +2,6 @@ package rollup
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/habitage"
@@ -22,24 +21,18 @@ const (
 )
 
 // updateHabits refreshes the habit inputs of the changed days and of the nights
-// that began on them, fills any recent day that has none yet, and saves the
-// weeks they feed.
+// that began on them, and saves the weeks they feed.
 func updateHabits(ctx context.Context, tx *store.Tx, affected *daySet, supported, deleted []time.Time,
 	uploaded bool, today time.Time) error {
 	if err := tx.DeleteHabitDays(ctx, deleted); err != nil {
 		return err
 	}
-	days, err := tx.DaysWithoutHabits(ctx, habitage.StartOf(habitage.Sunday(today)))
-	if err != nil {
-		return err
-	}
+	var days []time.Time
 	for _, day := range supported {
 		if affected.has(day) || affected.has(day.AddDate(0, 0, -1)) {
 			days = append(days, day)
 		}
 	}
-	slices.SortFunc(days, time.Time.Compare)
-	days = slices.CompactFunc(days, time.Time.Equal)
 	for len(days) > 0 {
 		n := 1
 		for n < len(days) && days[n].Before(days[0].AddDate(0, 0, habitChunkDays)) {
@@ -59,6 +52,36 @@ func updateHabits(ctx context.Context, tx *store.Tx, affected *daySet, supported
 		changedFrom = affected.min()
 	}
 	return tx.SaveHabitWeeks(ctx, today, changedFrom)
+}
+
+// FillHabits computes the habit inputs of every stored day that has none, newest
+// first, then saves the current week. Each day is its own transaction, so
+// uploads wait for one day at most and a restart goes on where it stopped.
+func FillHabits(ctx context.Context, st *store.Store) (filled int, err error) {
+	for done := false; !done; {
+		if err := st.WithTx(ctx, func(tx *store.Tx) error {
+			day, err := tx.NewestDayWithoutHabits(ctx)
+			if err != nil {
+				return err
+			}
+			if day == nil {
+				done = true
+				today := health.DayOf(time.Now())
+				return tx.SaveHabitWeeks(ctx, today, today)
+			}
+			in, err := tx.ReadHabitInputs(ctx, *day, *day)
+			if err != nil {
+				return err
+			}
+			return tx.WriteHabitDays(ctx, habitDays([]time.Time{*day}, in))
+		}); err != nil {
+			return filled, err
+		}
+		if !done {
+			filled++
+		}
+	}
+	return filled, nil
 }
 
 func habitDays(days []time.Time, in store.HabitInputs) []store.HabitDay {

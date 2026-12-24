@@ -59,7 +59,7 @@ The sample tables are hypertables on `sampled_at` with 90-day chunks. A policy c
 
 ## Habit inputs and saved weeks
 
-Each upload, sleep edit or workout edit rewrites the `habit_days` rows of the days it changed and the nights that began on them, and fills any day of the last 180 that has no row. The same transaction saves the current Sunday in `habit_age_weeks`, or removes it when the estimate is withheld. An earlier Sunday stays as it was shown, except when an upload adds history to its window. A rebuild recomputes every saved Sunday.
+Each upload, sleep edit or workout edit rewrites the `habit_days` rows of the days it changed and the nights that began on them. At start the server fills every stored day that has no row in the background, newest first, one day per transaction; it goes on after a restart. The same transaction saves the current Sunday in `habit_age_weeks`, or removes it when the estimate is withheld. An earlier Sunday stays as it was shown, except when an upload adds history to its window. A rebuild recomputes every saved Sunday.
 
 ## Nullability and value limits
 

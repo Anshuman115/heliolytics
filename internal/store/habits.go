@@ -106,13 +106,27 @@ func (t *Tx) DeleteHabitDays(ctx context.Context, days []time.Time) error {
 	return t.q.DeleteHabitDays(ctx, pgDates(days))
 }
 
-// DaysWithoutHabits are the stored days since from that have no habit row yet.
-func (t *Tx) DaysWithoutHabits(ctx context.Context, from time.Time) ([]time.Time, error) {
-	rows, err := t.q.ListDaysWithoutHabits(ctx, pgDate(from))
+// NewestDayWithoutHabits is the newest stored day that has no habit row yet, nil
+// when every day has one.
+func (t *Tx) NewestDayWithoutHabits(ctx context.Context) (*time.Time, error) {
+	day, err := t.q.NewestDayWithoutHabits(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	return daysOf(rows), nil
+	return dateVal(day), nil
+}
+
+// CountDaysWithoutHabits counts the stored days of [from, to] still to be filled.
+func (s *Store) CountDaysWithoutHabits(ctx context.Context, from, to time.Time) (int, error) {
+	return countDaysWithoutHabits(ctx, s.q, from, to)
+}
+
+func countDaysWithoutHabits(ctx context.Context, q *db.Queries, from, to time.Time) (int, error) {
+	n, err := q.CountDaysWithoutHabits(ctx, db.CountDaysWithoutHabitsParams{FromDay: pgDate(from), ToDay: pgDate(to)})
+	return int(n), err
 }
 
 func (s *Store) ListHabitDays(ctx context.Context, from, to time.Time) ([]HabitDay, error) {
@@ -338,6 +352,10 @@ func (t *Tx) habitHistory(ctx context.Context, asOf time.Time) (habitage.History
 	if err != nil {
 		return habitage.History{}, err
 	}
+	missing, err := countDaysWithoutHabits(ctx, t.q, from, last)
+	if err != nil {
+		return habitage.History{}, err
+	}
 	views, err := listSleepViews(ctx, t.q, from, last)
 	if err != nil {
 		return habitage.History{}, err
@@ -351,7 +369,7 @@ func (t *Tx) habitHistory(ctx context.Context, asOf time.Time) (habitage.History
 		return habitage.History{}, err
 	}
 
-	var out habitage.History
+	out := habitage.History{MissingDays: missing}
 	for _, d := range days {
 		out.Days = append(out.Days, habitage.Day{Start: d.DayKey, Worn: d.Worn, Steps: d.Steps, NightLow: d.NightLow})
 	}

@@ -162,7 +162,7 @@ Every overlay write except dismiss reruns the rollup for every IST day touched b
 
 `GET /api/activities/{id}/route` and `GET /api/activities/{id}/route.gpx` serve a finished phone workout that has at least one sample with a position inside its served (trimmed) bounds. Every other id, including strap, auto and manual activities, deleted and unknown ids, gets 404 `not_found`. Samples outside the served bounds or without a position are left out.
 
-The JSON reply is `{points, splits, gpxUrl}`. `points` are in time order, each `{ts, lat, lng, hr, zone, accM, segment}`; `ts` is RFC 3339 with the stored precision, `hr`, `zone` and `accM` are null when unknown, and `zone` uses the same max heart rate and zone starts as the detail. `gpxUrl` is the path of the GPX route.
+The JSON reply is `{points, splits, gpxUrl}`. `points` are in time order, each `{ts, lat, lng, hr, zone, accM, segment}`; `ts` is RFC 3339 with the stored precision, `hr`, `zone` and `accM` are null when unknown, and `zone` uses the same max heart rate and zone starts as the detail. When the phone recorded no heart rate inside the bounds, each point takes the strap workout's nearest sample at most 5 seconds away. `gpxUrl` is the path of the GPX route.
 
 `segment` starts at 0 and rises by one before a point when a pause overlaps the time since the previous point, when the previous point is more than 30 seconds older and more than 50 metres away, or when the position moved more than 3 metres while `distanceM` did not grow. Standing still does not start a segment.
 
@@ -380,7 +380,7 @@ Each day has `dayKey`, `wornMin`, `partial`, `thresholdMin` (600) and `segments`
 - `source` names where `value` comes from: `strap_workout` is the newest strap workout on or before `date` with a VO2 max, from the workout summary first and otherwise from the sport effect that ended within 12 hours of its start; `strap_last_valid` is the newest carried value the strap sent; `profile` is the estimate below; null means none.
 - `low` and `high` are set only for `profile`. `valueDay` is the workout's day, the day the strap sent the carried value, or the profile's `asOf`. `activityId` is set only for `strap_workout`.
 - `scale` holds the five bands for the profile's sex and age decade (FRIEND 2022 treadmill percentiles 30, 50, 70 and 90), null without birth date and sex or outside age 20 to 79. `band` is the band of the unrounded value; a value on a cut is in the upper band.
-- `profile` is the estimate of the week that starts at `asOf`, by the profile's `weekStart`. It uses the Jurca NASA model with age, sex, height, weight, the activity answer and `restingHrBpm`, the median of the latest seven qualifying nights in 14 days. `low` and `high` are one standard error either side. `fitnessAge` is the age range with that median. `withheld` gives the first missing input as `{reason, have, need}`: `needs_birth_date`, `age_out_of_range`, `needs_sex`, `needs_body`, `confirm_body` (older than 90 days), `needs_activity`, `confirm_activity` (older than 180 days), `not_applicable` or `not_enough_nights`.
+- `profile` is the estimate of the week that starts at `asOf`, by the profile's `weekStart`. It uses the Jurca NASA model with age, sex, height, weight, the activity answer and `restingHrBpm`, the median of the latest seven qualifying nights in 14 days. `low` and `high` are one standard error either side. `fitnessAge` is the age range with that median. `withheld` gives the first missing input as `{reason, have, need}`: `needs_birth_date`, `age_out_of_range`, `needs_sex`, `needs_body`, `confirm_body` (older than 90 days), `needs_activity`, `confirm_activity` (older than 180 days), `not_applicable`, `preparing` or `not_enough_nights`.
 - `sources` lists the five newest strap workouts with a value. `totals30` holds 30 days, oldest first, with strap workout values only: `new` on a workout's day, `carried` after it, null before the first.
 
 ## Habit Age
@@ -389,6 +389,7 @@ Each day has `dayKey`, `wornMin`, `partial`, `thresholdMin` (600) and `segments`
 
 - `age`, `low`, `high`, `offsetYears` and `habits` are set once birth date, sex, 30 days of data and enough nights, steps, sleep and regularity exist. Otherwise `withheld` gives the first missing part as `{reason, have, need}` and `coverage` shows every count.
 - `habits` holds `resting_hr`, `steps`, `vo2max`, `regularity`, `sleep` and `strength`, largest effect first. `vo2max` needs three strap workouts with a value in 90 days; without them its effect is null.
+- `preparing` means the server is still computing the inputs of stored days, after an update. `have` and `need` count those days. No estimate is served or saved until they are done.
 - `early` means fewer than 180 days of data. `capped` means a limit was reached. `pace` is null before 120 days. `changeFromLastWeek` compares with the estimate saved for the Sunday before.
 - A read never writes. The current Sunday is computed on each read. An earlier Sunday returns its saved reply, or is computed when none was saved.
 

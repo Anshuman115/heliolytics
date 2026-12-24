@@ -11,6 +11,25 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countDaysWithoutHabits = `-- name: CountDaysWithoutHabits :one
+SELECT count(*)
+FROM daily_metrics d
+WHERE d.day_key BETWEEN $1 AND $2
+  AND NOT EXISTS (SELECT 1 FROM habit_days h WHERE h.day_key = d.day_key)
+`
+
+type CountDaysWithoutHabitsParams struct {
+	FromDay pgtype.Date `json:"from_day"`
+	ToDay   pgtype.Date `json:"to_day"`
+}
+
+func (q *Queries) CountDaysWithoutHabits(ctx context.Context, arg CountDaysWithoutHabitsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countDaysWithoutHabits, arg.FromDay, arg.ToDay)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteHabitAgeWeek = `-- name: DeleteHabitAgeWeek :exec
 DELETE FROM habit_age_weeks WHERE as_of = $1
 `
@@ -44,34 +63,6 @@ func (q *Queries) GetHabitAgeWeek(ctx context.Context, asOf pgtype.Date) (GetHab
 	var i GetHabitAgeWeekRow
 	err := row.Scan(&i.AsOf, &i.Evidence, &i.Reply)
 	return i, err
-}
-
-const listDaysWithoutHabits = `-- name: ListDaysWithoutHabits :many
-SELECT day_key
-FROM daily_metrics d
-WHERE d.day_key >= $1
-  AND NOT EXISTS (SELECT 1 FROM habit_days h WHERE h.day_key = d.day_key)
-ORDER BY d.day_key
-`
-
-func (q *Queries) ListDaysWithoutHabits(ctx context.Context, fromDay pgtype.Date) ([]pgtype.Date, error) {
-	rows, err := q.db.Query(ctx, listDaysWithoutHabits, fromDay)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []pgtype.Date{}
-	for rows.Next() {
-		var day_key pgtype.Date
-		if err := rows.Scan(&day_key); err != nil {
-			return nil, err
-		}
-		items = append(items, day_key)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listHabitAgeWeeks = `-- name: ListHabitAgeWeeks :many
@@ -188,6 +179,21 @@ func (q *Queries) ListMergedMinuteHeartRate(ctx context.Context, arg ListMergedM
 		return nil, err
 	}
 	return items, nil
+}
+
+const newestDayWithoutHabits = `-- name: NewestDayWithoutHabits :one
+SELECT day_key
+FROM daily_metrics d
+WHERE NOT EXISTS (SELECT 1 FROM habit_days h WHERE h.day_key = d.day_key)
+ORDER BY d.day_key DESC
+LIMIT 1
+`
+
+func (q *Queries) NewestDayWithoutHabits(ctx context.Context) (pgtype.Date, error) {
+	row := q.db.QueryRow(ctx, newestDayWithoutHabits)
+	var day_key pgtype.Date
+	err := row.Scan(&day_key)
+	return day_key, err
 }
 
 const upsertHabitAgeWeek = `-- name: UpsertHabitAgeWeek :exec
