@@ -189,10 +189,7 @@ func TestRecoveryTimeIgnoresDeletedWorkout(t *testing.T) {
 		body.ReadyAt == nil || *body.ReadyAt != "2026-12-06T05:31:00Z" {
 		t.Fatalf("recovery after delete = %+v, want workout %s", body, idA)
 	}
-	figures, err := s.db.WorkoutRecovery(t.Context(), startB)
-	if err != nil {
-		t.Fatalf("WorkoutRecovery: %v", err)
-	}
+	figures := recoveryOf(t, s, startB)
 	if figures.RecoveryHours != nil || figures.HRDropBpm != nil {
 		t.Fatalf("deleted WorkoutRecovery = %+v, want empty", figures)
 	}
@@ -360,10 +357,7 @@ func TestRecoveryTimeUsesServedWorkoutBounds(t *testing.T) {
 		body.WindowHours == nil || *body.WindowHours != 2 {
 		t.Fatalf("recovery with served start before effect = %+v, want workout %s", body, id)
 	}
-	figures, err := s.db.WorkoutRecovery(t.Context(), start)
-	if err != nil {
-		t.Fatalf("WorkoutRecovery: %v", err)
-	}
+	figures := recoveryOf(t, s, start)
 	if figures.RecoveryHours == nil || *figures.RecoveryHours != 2 {
 		t.Fatalf("trimmed WorkoutRecovery = %+v, want recoveryHours 2", figures)
 	}

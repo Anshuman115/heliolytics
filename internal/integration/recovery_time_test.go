@@ -135,10 +135,7 @@ func TestRecoveryTimeRoutePopulated(t *testing.T) {
 		t.Fatalf("populated body = %+v", body)
 	}
 
-	figures, err := s.db.WorkoutRecovery(t.Context(), startB)
-	if err != nil {
-		t.Fatalf("WorkoutRecovery: %v", err)
-	}
+	figures := recoveryOf(t, s, startB)
 	if figures.RecoveryHours == nil || *figures.RecoveryHours != 2 ||
 		figures.HRDropBpm == nil || *figures.HRDropBpm != 24 {
 		t.Fatalf("workout recovery figures = %+v, want hours 2 and drop 24", figures)
@@ -199,9 +196,8 @@ func TestRecoveryTimeAmbiguousWorkoutIsNull(t *testing.T) {
 		body.WindowHours != nil || body.HoursLeft != nil || body.Recovered != nil {
 		t.Fatalf("ambiguous body = %+v, want only dayKey", body)
 	}
-	if figures, err := s.db.WorkoutRecovery(t.Context(), end.Add(-30*time.Minute)); err != nil ||
-		figures.RecoveryHours != nil || figures.HRDropBpm != nil {
-		t.Fatalf("ambiguous WorkoutRecovery = %+v, %v", figures, err)
+	if figures := recoveryOf(t, s, end.Add(-30*time.Minute)); figures.RecoveryHours != nil || figures.HRDropBpm != nil {
+		t.Fatalf("ambiguous WorkoutRecovery = %+v", figures)
 	}
 }
 
@@ -305,10 +301,7 @@ func TestRecoveryTimeHRDropNullWhenAfterSampleMissing(t *testing.T) {
 	)
 	sixty := 60
 	seedRecoveryEffect(t, s, end, &sixty, false)
-	figures, err := s.db.WorkoutRecovery(t.Context(), start)
-	if err != nil {
-		t.Fatalf("WorkoutRecovery: %v", err)
-	}
+	figures := recoveryOf(t, s, start)
 	if figures.RecoveryHours == nil || *figures.RecoveryHours != 1 || figures.HRDropBpm != nil {
 		t.Fatalf("figures = %+v, want recoveryHours 1 and hrDropBpm null", figures)
 	}

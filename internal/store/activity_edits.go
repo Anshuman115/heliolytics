@@ -173,6 +173,15 @@ func activityOriginAndEdit(ctx context.Context, q *db.Queries, id string) (*acti
 	if origin == nil {
 		return nil, nil, ErrActivityNotFound
 	}
+	if origin.Source == "strap" && origin.Kind == health.KindWorkout {
+		joined, err := hasPhoneCopy(ctx, q, id, origin.Start)
+		if err != nil {
+			return nil, nil, err
+		}
+		if joined {
+			return nil, nil, ErrActivityNotFound
+		}
+	}
 	edit, err := getActivityEdit(ctx, q, id)
 	if err != nil {
 		return nil, nil, err

@@ -1,0 +1,253 @@
+package integration
+
+import (
+	"fmt"
+	"net/http"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/store"
+)
+
+var pairStart = time.Date(2026, 12, 6, 4, 0, 0, 0, time.UTC)
+
+func recoveryOf(t *testing.T, s *stack, start time.Time) store.WorkoutRecoveryFigures {
+	t.Helper()
+	served, err := s.db.GetServedActivity(t.Context(), "w"+strconv.FormatInt(start.Unix(), 10))
+	if err != nil {
+		t.Fatalf("GetServedActivity: %v", err)
+	}
+	if served == nil {
+		return store.WorkoutRecoveryFigures{}
+	}
+	figures, err := s.db.WorkoutRecovery(t.Context(), *served)
+	if err != nil {
+		t.Fatalf("WorkoutRecovery: %v", err)
+	}
+	return figures
+}
+
+func putPhonePair(t *testing.T, s *stack, start time.Time, hr ...int) string {
+	t.Helper()
+	samples := []any{}
+	for i, bpm := range hr {
+		samples = append(samples, map[string]any{"ts": formatUTC(start.Add(time.Duration(i) * time.Second)), "hr": bpm})
+	}
+	clientID := "pair_" + strconv.FormatInt(start.Unix(), 10)
+	reply := workoutReply(t, s, workoutBody(t, map[string]any{
+		"clientId": clientID, "sportId": "run", "sportFamily": "distance", "state": "finished",
+		"startedAt": start.Add(700 * time.Millisecond).Format(time.RFC3339Nano),
+		"endedAt":   formatUTC(start.Add(time.Hour)), "distanceM": 8000,
+		"events": []any{}, "peakHrByRound": []any{}, "laps": []any{}, "pauses": []any{}, "samples": samples,
+	}), clientID)
+	id, _ := reply["id"].(string)
+	if id == "" {
+		t.Fatalf("workout reply = %+v", reply)
+	}
+	return id
+}
+
+func uploadStrapCopy(t *testing.T, s *stack, session string, start time.Time) {
+	t.Helper()
+	s.uploadOK(t, sessionPart(t, session, start.Add(-time.Minute), start.Add(2*time.Hour)), catalogPart(t),
+		map[string][]byte{"0x05": workoutRecord(t, start, 3600, 1)})
+}
+
+func listedActivities(t *testing.T, s *stack) []activityRowJSON {
+	t.Helper()
+	recorder := s.get(t, dashboardClient, "/api/activities", "from=2026-12-06&to=2026-12-06")
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("activities status %d: %s", recorder.Code, recorder.Body.String())
+	}
+	var body struct {
+		Activities []activityRowJSON `json:"activities"`
+	}
+	decodeRouteBody(t, recorder, &body)
+	return body.Activities
+}
+
+func dayTotals(t *testing.T, s *stack) string {
+	t.Helper()
+	return s.queryText(t, `SELECT concat_ws(' ', m.workout_count, m.workout_calories, m.trimp, e.total_kcal)
+		FROM daily_metrics m LEFT JOIN daily_energy e USING (day_key) WHERE m.day_key = '2026-12-06'`)
+}
+
+// setRestingHR gives the day the resting heart rate a training load needs.
+func setRestingHR(t *testing.T, s *stack) {
+	t.Helper()
+	if _, err := s.sql.Exec(t.Context(), `INSERT INTO daily_metrics (day_key, resting_hr)
+		VALUES ('2026-12-06', 60) ON CONFLICT (day_key) DO UPDATE SET resting_hr = 60`); err != nil {
+		t.Fatalf("seed resting HR: %v", err)
+	}
+}
+
+func TestWorkoutCopiesCountOnceInEitherUploadOrder(t *testing.T) {
+	var totals []string
+	for name, phoneFirst := range map[string]bool{"phone first": true, "strap first": false} {
+		t.Run(name, func(t *testing.T) {
+			s := newStack(t)
+			putProfileOK(t, s, `{"maxHr":190,"weightKg":70,"heightCm":175,"birthDate":"1996-01-01","sex":"male"}`,
+				http.StatusNoContent)
+			var id string
+			if phoneFirst {
+				id = putPhonePair(t, s, pairStart, 120, 130)
+				uploadStrapCopy(t, s, "pair-strap", pairStart)
+			} else {
+				uploadStrapCopy(t, s, "pair-strap", pairStart)
+				id = putPhonePair(t, s, pairStart, 120, 130)
+			}
+			totals = append(totals, dayTotals(t, s))
+			setRestingHR(t, s)
+			rows := listedActivities(t, s)
+			if len(rows) != 1 || rows[0].ID != id || rows[0].TrainingLoad == nil {
+				t.Fatalf("activities = %+v, want only %s with a load", rows, id)
+			}
+			if got := s.queryText(t, `SELECT workout_count FROM daily_metrics WHERE day_key = '2026-12-06'`); got != "1" {
+				t.Fatalf("workoutCount = %s, want 1", got)
+			}
+		})
+	}
+	if len(totals) == 2 && totals[0] != totals[1] {
+		t.Fatalf("day totals differ by upload order: %q and %q", totals[0], totals[1])
+	}
+}
+
+func TestDeletedPhoneWorkoutStaysDeletedAfterSync(t *testing.T) {
+	s := newStack(t)
+	id := putPhonePair(t, s, pairStart, 120)
+	if rec := deleteActivity(t, s, appClient, id); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete status %d: %s", rec.Code, rec.Body.String())
+	}
+	for _, session := range []string{"pair-strap", "pair-strap-again"} {
+		uploadStrapCopy(t, s, session, pairStart)
+		if rows := listedActivities(t, s); len(rows) != 0 {
+			t.Fatalf("after %s = %+v, want none", session, rows)
+		}
+		if got := s.queryText(t, `SELECT workout_count FROM daily_metrics WHERE day_key = '2026-12-06'`); got != "0" {
+			t.Fatalf("workoutCount after %s = %s, want 0", session, got)
+		}
+	}
+	if rec := restoreActivity(t, s, appClient, id); rec.Code != http.StatusNoContent {
+		t.Fatalf("restore status %d: %s", rec.Code, rec.Body.String())
+	}
+	if rows := listedActivities(t, s); len(rows) != 1 || rows[0].ID != id {
+		t.Fatalf("restored = %+v, want %s", rows, id)
+	}
+}
+
+func TestWorkoutsAMinuteApartStayTwo(t *testing.T) {
+	s := newStack(t)
+	putPhonePair(t, s, pairStart)
+	uploadStrapCopy(t, s, "pair-strap", pairStart.Add(time.Minute))
+	if rows := listedActivities(t, s); len(rows) != 2 {
+		t.Fatalf("activities = %+v, want two", rows)
+	}
+}
+
+func TestStrapWorkoutAloneKeepsItsID(t *testing.T) {
+	s := newStack(t)
+	uploadStrapCopy(t, s, "pair-strap", pairStart)
+	strapID := "w" + strconv.FormatInt(pairStart.Unix(), 10)
+	if rows := listedActivities(t, s); len(rows) != 1 || rows[0].ID != strapID {
+		t.Fatalf("activities = %+v, want %s", rows, strapID)
+	}
+	if detail, _ := decodeActivityDetail(t, s, strapID); detail.ID != strapID {
+		t.Fatalf("detail id = %s", detail.ID)
+	}
+}
+
+func TestJoinedWorkoutCalories(t *testing.T) {
+	end := pairStart.Add(time.Hour)
+	for name, tc := range map[string]struct {
+		strap     *int
+		trimmed   bool
+		estimated bool
+		dayTotal  string
+	}{
+		"strap calories":         {new(300), false, false, "300"},
+		"trimmed":                {new(300), true, false, "300"},
+		"strap without calories": {nil, false, true, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStack(t)
+			putProfileOK(t, s, `{"maxHr":190,"weightKg":70,"heightCm":175,"birthDate":"1996-01-01","sex":"male"}`,
+				http.StatusNoContent)
+			seedActivityDetailSession(t, s)
+			seedDetailWorkout(t, s, pairStart, end, 1, nil, nil, nil, false)
+			if _, err := s.sql.Exec(t.Context(), `UPDATE activities SET calories = $1`, tc.strap); err != nil {
+				t.Fatalf("seed strap calories: %v", err)
+			}
+			id := putPhonePair(t, s, pairStart, 120, 130)
+			if tc.trimmed {
+				trim := fmt.Sprintf(`{"start":%q,"end":%q}`,
+					formatUTC(pairStart.Add(time.Second)), formatUTC(pairStart.Add(30*time.Minute)))
+				if rec := patchActivity(t, s, appClient, id, trim); rec.Code != http.StatusNoContent {
+					t.Fatalf("trim status %d: %s", rec.Code, rec.Body.String())
+				}
+			}
+
+			rows := listedActivities(t, s)
+			detail, _ := decodeActivityDetail(t, s, id)
+			if len(rows) != 1 || optionalIntText(rows[0].Calories) != optionalIntText(tc.strap) {
+				t.Fatalf("list = %+v, want calories %s", rows, optionalIntText(tc.strap))
+			}
+			if detail.CaloriesEstimated != tc.estimated || detail.Calories == nil ||
+				(tc.strap != nil && *detail.Calories != *tc.strap) {
+				t.Fatalf("detail calories = %s estimated %v", optionalIntText(detail.Calories), detail.CaloriesEstimated)
+			}
+			got := s.queryText(t, `SELECT coalesce(workout_calories::text, '') FROM daily_metrics
+				WHERE day_key = '2026-12-06'`)
+			if got != tc.dayTotal {
+				t.Fatalf("day workoutCalories = %q, want %q", got, tc.dayTotal)
+			}
+		})
+	}
+}
+
+func TestJoinedWorkoutDetailAndRecoveryTime(t *testing.T) {
+	s := newStack(t)
+	putProfileOK(t, s, `{"maxHr":200,"birthDate":"1996-01-01","sex":"male"}`, http.StatusNoContent)
+	seedRecoverySession(t, s)
+	end := pairStart.Add(time.Hour)
+	track := pairStart.Unix()
+	effect := 3.4
+	seedActivityDetailSession(t, s)
+	seedDetailWorkout(t, s, pairStart, end, 1, &track, new(128), &effect, true)
+	seedRecoverySamples(t, s, track, pairStart,
+		recoverySampleSeed{at: pairStart, bpm: 100},
+		recoverySampleSeed{at: end.Add(-time.Minute), bpm: 150},
+		recoverySampleSeed{at: end, bpm: 140},
+		recoverySampleSeed{at: end.Add(time.Minute), bpm: 126},
+	)
+	seedRecoveryEffect(t, s, end, new(61), false)
+	id := putPhonePair(t, s, pairStart)
+	strapID := "w" + strconv.FormatInt(track, 10)
+	setRestingHR(t, s)
+
+	detail, raw := decodeActivityDetail(t, s, id)
+	if detail.ID != id || detail.SportType != 0 || detail.DistanceM == nil || *detail.DistanceM != 8000 ||
+		detail.AvgHr == nil || *detail.AvgHr != 128 || detail.TrainingEffect == nil || *detail.TrainingEffect != 3.4 ||
+		detail.RecoveryHours == nil || *detail.RecoveryHours != 2 ||
+		detail.HrDropBpm == nil || *detail.HrDropBpm != 24 {
+		t.Fatalf("joined detail = %+v", detail)
+	}
+	if string(raw["zones"]) == "[]" || detail.TrainingLoad == nil {
+		t.Fatalf("strap samples missing: zones %s, load %s", raw["zones"], raw["trainingLoad"])
+	}
+	body := decodeRecoveryTime(t, s, "date=2026-12-06")
+	if body.WorkoutID == nil || *body.WorkoutID != id {
+		t.Fatalf("recovery-time = %+v, want %s", body, id)
+	}
+
+	trim := fmt.Sprintf(`{"start":%q,"end":%q}`, formatUTC(pairStart.Add(time.Minute)), formatUTC(end))
+	for name, recorder := range map[string]int{
+		"detail": s.get(t, dashboardClient, "/api/activities/"+strapID, "").Code,
+		"delete": deleteActivity(t, s, appClient, strapID).Code,
+		"trim":   patchActivity(t, s, appClient, strapID, trim).Code,
+	} {
+		if recorder != http.StatusNotFound {
+			t.Fatalf("%s of the strap id = %d, want 404", name, recorder)
+		}
+	}
+}

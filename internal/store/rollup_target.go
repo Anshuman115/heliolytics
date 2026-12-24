@@ -134,8 +134,8 @@ func listActivities(ctx context.Context, q *db.Queries, fromDay, toDay time.Time
 	}
 	out := make([]health.ActivityRow, 0, len(served))
 	for _, activity := range served {
-		if activity.Origin == ActivityOriginStrap {
-			out = append(out, activity.Row)
+		if row, ok := activity.StrapRow(); ok {
+			out = append(out, row)
 		}
 	}
 	return out, nil

@@ -51,28 +51,23 @@ func (s *Store) ListRecoveryInputs(ctx context.Context, day time.Time) (Recovery
 	return out, nil
 }
 
-// WorkoutRecovery returns recovery hours and heart-rate drop for the canonical
-// workout that starts at startedAt, using its served bounds.
-func (s *Store) WorkoutRecovery(ctx context.Context, startedAt time.Time) (WorkoutRecoveryFigures, error) {
-	start := startedAt.UTC()
-	id := activityIDOf(health.KindWorkout, start)
-	served, err := s.GetServedActivity(ctx, id)
-	if err != nil {
-		return WorkoutRecoveryFigures{}, err
-	}
-	if served == nil || served.Origin != ActivityOriginStrap ||
-		served.OriginalKind != health.KindWorkout || served.Kind != health.KindWorkout {
+// WorkoutRecovery returns recovery hours and heart-rate drop for a served
+// workout that has a strap record, using the record's served bounds.
+func (s *Store) WorkoutRecovery(ctx context.Context, served ServedActivity) (WorkoutRecoveryFigures, error) {
+	start, ok := served.StrapWorkoutStart()
+	if !ok || served.Kind != health.KindWorkout {
 		return WorkoutRecoveryFigures{}, nil
 	}
-	samples, err := s.linkedWorkoutHRSamples(ctx, served.OriginalStart)
+	strap, _ := served.StrapRow()
+	samples, err := s.linkedWorkoutHRSamples(ctx, start)
 	if err != nil {
 		return WorkoutRecoveryFigures{}, err
 	}
 	if len(samples) == 0 {
 		return WorkoutRecoveryFigures{}, nil
 	}
-	spanStart := health.Later(samples[0].At, served.Row.StartedAt)
-	spanEnd := health.Earlier(samples[len(samples)-1].At, served.Row.EndedAt)
+	spanStart := health.Later(samples[0].At, strap.StartedAt)
+	spanEnd := health.Earlier(samples[len(samples)-1].At, strap.EndedAt)
 	if spanEnd.Before(spanStart) {
 		return WorkoutRecoveryFigures{}, nil
 	}
@@ -88,7 +83,7 @@ func (s *Store) WorkoutRecovery(ctx context.Context, startedAt time.Time) (Worko
 		return WorkoutRecoveryFigures{}, err
 	}
 	associated := recovery.Associate(effects, workouts)
-	effect, ok := associated[id]
+	effect, ok := associated[served.ID]
 	if !ok {
 		return WorkoutRecoveryFigures{}, nil
 	}
@@ -180,13 +175,12 @@ func (s *Store) workoutSampleSpans(ctx context.Context, from, to time.Time) ([]r
 	byStart := make(map[int64]ServedActivity, len(served))
 	starts := make([]pgtype.Timestamptz, 0, len(served))
 	for _, activity := range served {
-		if activity.Origin != ActivityOriginStrap ||
-			activity.OriginalKind != health.KindWorkout ||
-			activity.Kind != health.KindWorkout || activity.Row.StartedAt.After(to) {
+		start, ok := activity.StrapWorkoutStart()
+		if !ok || activity.Kind != health.KindWorkout || activity.Row.StartedAt.After(to) {
 			continue
 		}
-		byStart[activity.OriginalStart.UTC().UnixNano()] = activity
-		starts = append(starts, tsAt(activity.OriginalStart.UTC()))
+		byStart[start.UnixNano()] = activity
+		starts = append(starts, tsAt(start))
 	}
 	if len(starts) == 0 {
 		return []recovery.Workout{}, nil
@@ -204,13 +198,14 @@ func (s *Store) workoutSampleSpans(ctx context.Context, from, to time.Time) ([]r
 		if !ok {
 			continue
 		}
-		spanStart := health.Later(r.SpanStart.Time.UTC(), activity.Row.StartedAt)
-		spanEnd := health.Earlier(r.SpanEnd.Time.UTC(), activity.Row.EndedAt)
+		strap, _ := activity.StrapRow()
+		spanStart := health.Later(r.SpanStart.Time.UTC(), strap.StartedAt)
+		spanEnd := health.Earlier(r.SpanEnd.Time.UTC(), strap.EndedAt)
 		if spanEnd.Before(spanStart) || spanEnd.Add(recovery.EndSlack).Before(from) {
 			continue
 		}
 		out = append(out, recovery.Workout{
-			ID:        activityIDOf(health.KindWorkout, activity.OriginalStart),
+			ID:        activity.ID,
 			StartedAt: activity.Row.StartedAt,
 			SpanStart: spanStart,
 			SpanEnd:   spanEnd,

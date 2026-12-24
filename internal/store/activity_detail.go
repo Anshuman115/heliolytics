@@ -132,6 +132,7 @@ func (s *Store) ServedWorkoutLoadInputs(ctx context.Context, fromAt, toAt time.T
 	clip := make([]bounds, 0, len(served))
 	strapIndex := make(map[int64]int)
 	phoneIndex := make(map[string]int)
+	copyStarts := make(map[int]time.Time)
 	starts := make([]pgtype.Timestamptz, 0)
 	ids := make([]string, 0)
 	for _, activity := range served {
@@ -148,6 +149,9 @@ func (s *Store) ServedWorkoutLoadInputs(ctx context.Context, fromAt, toAt time.T
 		case activity.Origin == ActivityOriginPhone:
 			phoneIndex[activity.ID] = idx
 			ids = append(ids, activity.ID)
+			if strapStart, ok := activity.StrapWorkoutStart(); ok {
+				copyStarts[idx] = strapStart
+			}
 		case len(manual[activity.ID]) > 0:
 			samples = manual[activity.ID]
 		default:
@@ -157,6 +161,30 @@ func (s *Store) ServedWorkoutLoadInputs(ctx context.Context, fromAt, toAt time.T
 			ID: activity.ID, StartedAt: start, Samples: samples,
 		})
 		clip = append(clip, bounds{activity.Row.StartedAt.UTC(), activity.Row.EndedAt.UTC()})
+	}
+	if len(ids) > 0 {
+		rows, err := s.q.ListPhoneWorkoutHRSamplesByIDs(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			idx, ok := phoneIndex[row.ID]
+			if !ok || !row.Ts.Valid || !row.Hr.Valid {
+				continue
+			}
+			at := row.Ts.Time.UTC()
+			if at.Before(clip[idx].start) || at.After(clip[idx].end) {
+				continue
+			}
+			out[idx].Samples = append(out[idx].Samples, health.HeartRateSample{At: at, BPM: int(row.Hr.Int32)})
+		}
+	}
+	// A phone workout without heart rate takes its strap copy's.
+	for idx, strapStart := range copyStarts {
+		if len(out[idx].Samples) == 0 {
+			strapIndex[strapStart.UnixNano()] = idx
+			starts = append(starts, tsAt(strapStart))
+		}
 	}
 	if len(starts) > 0 {
 		rows, err := s.q.ListWorkoutHRSamplesByStarts(ctx, starts)
@@ -176,23 +204,6 @@ func (s *Store) ServedWorkoutLoadInputs(ctx context.Context, fromAt, toAt time.T
 				continue
 			}
 			out[idx].Samples = append(out[idx].Samples, health.HeartRateSample{At: at, BPM: int(row.Bpm)})
-		}
-	}
-	if len(ids) > 0 {
-		rows, err := s.q.ListPhoneWorkoutHRSamplesByIDs(ctx, ids)
-		if err != nil {
-			return nil, err
-		}
-		for _, row := range rows {
-			idx, ok := phoneIndex[row.ID]
-			if !ok || !row.Ts.Valid || !row.Hr.Valid {
-				continue
-			}
-			at := row.Ts.Time.UTC()
-			if at.Before(clip[idx].start) || at.After(clip[idx].end) {
-				continue
-			}
-			out[idx].Samples = append(out[idx].Samples, health.HeartRateSample{At: at, BPM: int(row.Hr.Int32)})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
