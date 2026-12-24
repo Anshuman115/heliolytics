@@ -265,6 +265,12 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 			http.MethodPatch:  {protected: true, maxBody: maxActivityEditBody, prepare: prepareActivityEdit, handler: http.HandlerFunc(metrics.patchActivity)},
 			http.MethodDelete: {protected: true, handler: http.HandlerFunc(metrics.deleteActivity)},
 		},
+		"/api/activities/{id}/route": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.activityRoute)},
+		},
+		"/api/activities/{id}/route.gpx": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.activityRouteGPX)},
+		},
 		"/api/activities/{id}/restore": {
 			http.MethodPost: {protected: true, handler: http.HandlerFunc(metrics.restoreActivity)},
 		},

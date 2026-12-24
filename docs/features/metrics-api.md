@@ -30,6 +30,8 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/workout-suggestions` | token | none | `suggestions`: unkept auto activities from the last seven IST days, newest first |
 | `POST /api/workout-suggestions/{id}/dismiss` | `phone` only | none | 204 with an empty body |
 | `GET /api/activities/{id}` | token | none | One activity's detail: summary row plus zones, splits, sets, rounds, load and comparison |
+| `GET /api/activities/{id}/route` | token | none | A phone workout's GPS points, segments and per-km splits |
+| `GET /api/activities/{id}/route.gpx` | token | none | The same track as a GPX 1.1 download |
 | `GET /api/recovery-time` | token | none | One IST day's recovery time from the newest associated workout |
 | `GET /api/week-summary` | token | none | Seven days from a Monday, Sunday or Saturday `weekStart`, last week's totals and the busiest day |
 | `GET /api/metrics/hr` | token | 31 days | `days`: compact heart rate blocks; single-day reads add `latest`, `minuteSummary`, `secondBySecond`, `spotReadings` |
@@ -155,6 +157,18 @@ Every overlay write except dismiss reruns the rollup for every IST day touched b
 `weekSessions` counts served workouts of the same sport in the Monday to Sunday IST week of this workout's served start, including this one; phone and manual rows match `sportId`, strap and auto rows match `sportType`. `compareToLast` is the latest served, undeleted earlier workout of the same sport using served bounds: `id`, `dayKey`, `distanceM`, `paceDeltaSec` (this pace minus that pace in s/km, null when either lacks distance), `avgHrDelta` (null when either lacks average HR), `liftedKgDelta` (difference of sum of kg times reps over set events, null when either has none) and null `label`.
 
 `sets` comes from phone `events` of type `set` as `{n, reps, kg, at, exercise, done, restSec}`, with `exercise` from `plan.exercise`, `done` and `restSec` null, and the whole array null for strap and auto rows or when there is no set event. `rounds` maps phone `peakHrByRound` to `{round, bpm, restDropBpm}` with null `restDropBpm`, null when empty. `splits` exists only for phone workouts with distance samples: for each whole kilometre reached, `sec` is active time from the previous mark to the first distance sample at or past the mark, and `zone` is the zone of the mean HR of distance-bearing samples inside the split, null without HR. `vo2Max`, `elevationGainM`, `intensityLabel`, `loadLabel`, `trainingEffectLabel`, `hrDropLabel`, `avgRestLabel`, `workSec`, `restSec`, `breathRpm`, `mindfulWeek`, `avgRestSec` and `avgRestDropBpm` are null.
+
+### Route and GPX
+
+`GET /api/activities/{id}/route` and `GET /api/activities/{id}/route.gpx` serve a finished phone workout that has at least one sample with a position inside its served (trimmed) bounds. Every other id, including strap, auto and manual activities, deleted and unknown ids, gets 404 `not_found`. Samples outside the served bounds or without a position are left out.
+
+The JSON reply is `{points, splits, gpxUrl}`. `points` are in time order, each `{ts, lat, lng, hr, zone, accM, segment}`; `ts` is RFC 3339 with the stored precision, `hr`, `zone` and `accM` are null when unknown, and `zone` uses the same max heart rate and zone starts as the detail. `gpxUrl` is the path of the GPX route.
+
+`segment` starts at 0 and rises by one before a point when a pause overlaps the time since the previous point, when the previous point is more than 30 seconds older and more than 50 metres away, or when the position moved more than 3 metres while `distanceM` did not grow. Standing still does not start a segment.
+
+`splits` are `{km, sec, hr}`, one for each whole km of distance covered inside segments; the distance and time between two segments count for neither. The instant a km is crossed is interpolated between two points, `sec` is rounded to whole seconds, and `hr` is the rounded mean of the point heart rates in that km, null without any. It is `[]` when the points carry no distance or cover less than 1 km. These splits are computed separately from the detail's `splits`.
+
+The GPX reply is `application/gpx+xml` with `creator="Heliolytics"`, one track, one `trkseg` per segment, and on each `trkpt` its `time` and, when known, the heart rate as a Garmin TrackPointExtension v1 `gpxtpx:hr`. It is sent as an attachment named after the workout's IST day.
 
 ## Workout suggestions
 
@@ -445,6 +459,7 @@ Each request passes these layers in order: the access log, the request timeout, 
 - `internal/api/distance.go`, `internal/distance/distance.go` and `internal/store/distance.go`: the distance day, route allocation and its pure derivation.
 - `internal/api/recovery_time.go`, `internal/recovery/recovery.go` and `internal/store/recovery.go`: recovery-time route, effect association and heart-rate drop.
 - `internal/api/activity_detail.go`, `internal/activitydetail/activitydetail.go` and `internal/store/activity_detail.go`: activity detail route, zones, splits, compare, loads and week count.
+- `internal/api/activity_route.go` and `internal/activitydetail/route.go`: the route and GPX replies, segments and route splits.
 - `internal/api/ingest.go` and `internal/api/profile.go`: the write bodies.
 - `internal/api/workouts.go` and `internal/store/phone_workouts.go`: phone workout snapshots and replies.
 - `internal/store/metrics_list.go` and `internal/store/served_activities.go`: stored rows to models and the shared overlay-applied activity path and id parser.
