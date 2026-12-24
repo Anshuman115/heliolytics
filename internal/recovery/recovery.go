@@ -8,12 +8,13 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
-// EndSlack is how far an effect's end time may follow a workout's clipped HR
-// span end. The strap stamps end_time one second after the summary end.
+// EndSlack is how far an effect's end time may follow the end of a workout. The
+// strap stamps end_time one second after the summary end.
 const EndSlack = 2 * time.Second
 
-// StartWindow is how late after the start it keeps the strap may really begin
-// a workout. Its durations, and so its end, count from the real start.
+// StartWindow is how late the strap may really begin a workout. It stamps the
+// summary and samples from the start the phone gave it but an effect with its
+// own clock, so an effect follows them by that delay.
 const StartWindow = 120 * time.Second
 
 // Effect is one unflagged workout_effects row with an end time.
@@ -29,6 +30,16 @@ type Workout struct {
 	SpanStart time.Time
 	SpanEnd   time.Time
 	HasSpan   bool
+	// EndTrimmed is a user trim that moved the end earlier.
+	EndTrimmed bool
+}
+
+// LatestEffectEnd is the latest effect end time the workout can take.
+func (w Workout) LatestEffectEnd() time.Time {
+	if w.EndTrimmed {
+		return w.SpanEnd.Add(EndSlack)
+	}
+	return w.SpanEnd.Add(StartWindow + EndSlack)
 }
 
 // Sample is one valid linked 0x06 heart-rate reading.
@@ -47,29 +58,29 @@ type Day struct {
 	WindowHours *int
 }
 
-// Associate maps each workout ID to its winning effect: an effect matches when
-// exactly one workout starts at or before its end time and its HR span covers
-// it, allowing EndSlack past the span end, with the latest end time winning.
+// Associate maps each workout ID to its winning effect. An effect fits a workout
+// that started at or before its end time, from the workout's HR span start to
+// LatestEffectEnd, and goes to the fitting workout whose span ends nearest, or
+// to none on a tie. The latest end time wins on one workout.
 func Associate(effects []Effect, workouts []Workout) map[string]Effect {
 	out := make(map[string]Effect)
 	for _, effect := range effects {
-		matched := ""
-		count := 0
+		matched, tied := "", false
+		var nearest time.Duration
 		for _, workout := range workouts {
-			if !workout.HasSpan || workout.StartedAt.After(effect.EndTime) {
+			if !workout.HasSpan || workout.StartedAt.After(effect.EndTime) ||
+				effect.EndTime.Before(workout.SpanStart) ||
+				effect.EndTime.After(workout.LatestEffectEnd()) {
 				continue
 			}
-			if effect.EndTime.Before(workout.SpanStart) ||
-				effect.EndTime.After(workout.SpanEnd.Add(EndSlack)) {
-				continue
+			gap := effect.EndTime.Sub(workout.SpanEnd).Abs()
+			if matched == "" || gap < nearest {
+				matched, nearest, tied = workout.ID, gap, false
+			} else if gap == nearest {
+				tied = true
 			}
-			count++
-			if count > 1 {
-				break
-			}
-			matched = workout.ID
 		}
-		if count != 1 {
+		if matched == "" || tied {
 			continue
 		}
 		if previous, ok := out[matched]; ok && !effect.EndTime.After(previous.EndTime) {
