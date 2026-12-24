@@ -165,6 +165,39 @@ func TestActivityRouteRecordedRunAndGPX(t *testing.T) {
 	assertNoRoute(t, s, id)
 }
 
+func TestActivityRouteTakesStrapHeartRateWithoutPhoneHeartRate(t *testing.T) {
+	s := newStack(t)
+	putProfileOK(t, s, `{"maxHr":200}`, http.StatusNoContent)
+	seedActivityDetailSession(t, s)
+	start := time.Date(2026, 12, 6, 4, 0, 0, 0, time.UTC)
+	track := start.Unix()
+	seedDetailWorkout(t, s, start, start.Add(20*time.Minute), 1, &track, nil, nil, true)
+	seedDetailSamples(t, s, track, start,
+		detailSampleSeed{at: start.Add(59 * time.Second), bpm: 120},
+		detailSampleSeed{at: start.Add(61 * time.Second), bpm: 160},
+	)
+	body := func(extra ...any) []byte {
+		return workoutBody(t, map[string]any{
+			"clientId": "w_strap_hr", "sportId": "run", "state": "finished",
+			"startedAt": "2026-12-06T04:00:00Z", "endedAt": "2026-12-06T04:20:00Z",
+			"samples": append([]any{
+				map[string]any{"ts": "2026-12-06T04:01:01Z", "lat": 12.97, "lng": 77.59},
+				map[string]any{"ts": "2026-12-06T04:02:00Z", "lat": 12.97, "lng": 77.59},
+			}, extra...),
+		})
+	}
+	id, _ := workoutReply(t, s, body(), "w_strap_hr")["id"].(string)
+	points := decodeRoute(t, s, id).Points
+	if len(points) != 2 || optionalIntText(points[0].HR) != "160" || optionalIntText(points[0].Zone) != "4" || points[1].HR != nil {
+		t.Fatalf("strap heart rate on the route = %+v", points)
+	}
+
+	workoutReply(t, s, body(map[string]any{"ts": "2026-12-06T04:03:00Z", "hr": 140}), "w_strap_hr")
+	if points := decodeRoute(t, s, id).Points; points[0].HR != nil {
+		t.Fatalf("strap heart rate was mixed into a phone recording: %+v", points)
+	}
+}
+
 func assertNoRoute(t *testing.T, s *stack, id string) {
 	t.Helper()
 	for _, suffix := range []string{"/route", "/route.gpx"} {

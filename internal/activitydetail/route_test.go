@@ -55,6 +55,26 @@ func TestSegmentRoute(t *testing.T) {
 	}
 }
 
+func TestFillHeartRate(t *testing.T) {
+	start := time.Date(2026, 12, 6, 4, 0, 0, 0, time.UTC)
+	at := func(seconds int) time.Time { return start.Add(time.Duration(seconds) * time.Second) }
+	points := []RoutePoint{{At: at(0)}, {At: at(9)}, {At: at(20)}, {At: at(31)}}
+	FillHeartRate(points, []Sample{{At: at(1), BPM: 101}, {At: at(8), BPM: 108}, {At: at(10), BPM: 110}, {At: at(30), BPM: 130}})
+	for i, want := range []int{101, 110, 0, 130} {
+		got := 0
+		if points[i].HR != nil {
+			got = *points[i].HR
+		}
+		if got != want {
+			t.Fatalf("point %d hr = %d, want %d", i, got, want)
+		}
+	}
+	FillHeartRate(points[2:3], nil)
+	if points[2].HR != nil {
+		t.Fatal("heart rate without samples")
+	}
+}
+
 func TestRouteSplits(t *testing.T) {
 	seg := func(segment int, point RoutePoint) RoutePoint {
 		point.Segment = segment

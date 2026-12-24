@@ -9,6 +9,7 @@ import (
 
 const (
 	gapAfter      = 30 * time.Second
+	hrReach       = 5 * time.Second
 	gapMeters     = 50.0
 	reanchorMeter = 3.0
 	earthRadiusM  = 6_371_000.0
@@ -27,6 +28,21 @@ type RouteSplit struct {
 	Km  int  `json:"km"`
 	Sec int  `json:"sec"`
 	HR  *int `json:"hr"`
+}
+
+// FillHeartRate gives each point the nearest sample at most hrReach away. Both
+// must be oldest first.
+func FillHeartRate(points []RoutePoint, samples []Sample) {
+	next := 0
+	for i := range points {
+		at := points[i].At
+		for next+1 < len(samples) && samples[next+1].At.Sub(at).Abs() <= samples[next].At.Sub(at).Abs() {
+			next++
+		}
+		if next < len(samples) && samples[next].At.Sub(at).Abs() <= hrReach {
+			points[i].HR = new(samples[next].BPM)
+		}
+	}
 }
 
 func ZoneOf(bpm int, bounds [5]int) int { return zoneFor(float64(bpm), bounds) }

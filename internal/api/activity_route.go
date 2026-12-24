@@ -84,8 +84,13 @@ func (h *metricsHandler) loadActivityRoute(w http.ResponseWriter, r *http.Reques
 	}
 	startedAt, endedAt := served.Row.StartedAt, served.Row.EndedAt
 	points := make([]activitydetail.RoutePoint, 0, len(workout.Samples))
+	phoneHR := false
 	for _, sample := range workout.Samples {
-		if sample.Lat == nil || sample.LNG == nil || !inActivityWindow(sample.TS, startedAt, endedAt) {
+		if !inActivityWindow(sample.TS, startedAt, endedAt) {
+			continue
+		}
+		phoneHR = phoneHR || sample.HR != nil
+		if sample.Lat == nil || sample.LNG == nil {
 			continue
 		}
 		points = append(points, activitydetail.RoutePoint{
@@ -98,6 +103,14 @@ func (h *metricsHandler) loadActivityRoute(w http.ResponseWriter, r *http.Reques
 		return activityRoute{}, false
 	}
 	sort.SliceStable(points, func(i, j int) bool { return points[i].At.Before(points[j].At) })
+	if strapStart, ok := served.StrapWorkoutStart(); ok && !phoneHR {
+		samples, _, err := h.strapHeartRate(ctx, strapStart, startedAt, endedAt)
+		if err != nil {
+			writeStoreFailure(w, logRoute, err, "")
+			return activityRoute{}, false
+		}
+		activitydetail.FillHeartRate(points, samples)
+	}
 	var pauses []health.Pause
 	if len(served.Pauses) > 0 {
 		if err := json.Unmarshal(served.Pauses, &pauses); err != nil {
