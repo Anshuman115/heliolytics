@@ -9,3 +9,10 @@ SELECT day_key, steps, avg_hr, resting_hr, hrv_rmssd_ms, resp_rate, spo2_avg,
 FROM daily_metrics
 WHERE day_key >= sqlc.arg(from_day) AND day_key <= sqlc.arg(to_day)
 ORDER BY day_key ASC;
+
+-- name: GetMostStepsDay :one
+SELECT day_key, steps::int AS steps
+FROM daily_metrics
+WHERE steps > 0
+ORDER BY steps DESC, day_key ASC
+LIMIT 1;

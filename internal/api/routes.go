@@ -314,6 +314,9 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/api/distance": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.distance)},
 		},
+		"/api/bests": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.bests)},
+		},
 		"/api/your-normal": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(yourNormal.get)},
 		},

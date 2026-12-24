@@ -48,6 +48,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/floors` | token | none | One IST day of hourly floors, goal progress and thirty daily totals |
 | `GET /api/on-your-feet` | token | none | One IST day of walking, standing, running and sitting minutes |
 | `GET /api/your-normal` | token | none | Overnight signals against their usual band over the last 30 nights |
+| `GET /api/bests` | token | none | Personal bests over all stored history |
 | `GET /api/breathing` | token | none | One IST night's breathing disturbances, personal band and seven-night series |
 | `GET /api/check-ins` | token | none | One IST day's check-in answer |
 | `PUT /api/check-ins/{date}` | `phone` only | none | 204 with an empty body |
@@ -330,6 +331,17 @@ Blank and flagged minutes are never served, and the newer observation wins for t
 The reference window is the 30 nights before `date`; the target night never enters it, and later nights do not change it. `low` and `high` are the 25th and 75th percentiles with linear interpolation at p × (n − 1), present only with at least 14 eligible nights. `previousLow` and `previousHigh` use the 30 nights before that window. `nightsCounted` is the nights in the reference window with a value, and `partialNights` is the nights with a main sleep but no value for that signal. A signal absent from today, the reference window and the previous window is omitted.
 
 The four signals, in order, are `hrv` (`HRV`, `hrv_rmssd_ms`), `rhr` (`Resting HR`, `resting_hr`), `breath` (`Breath`, `resp_rate`) and `temp` (`Skin temperature`, `skin_temp_dev_c`). With no stored data, `baseline.nights` is 0 and `signals` is `[]`.
+
+## Personal bests
+
+`GET /api/bests` takes no parameters and computes the bests from the current history on each read. It answers `{"bests": [{kind, value, unit, dayKey, activityId, label}]}` in this order, leaving out a best that does not exist, so no history gives `[]`: `longestRun` (`m`), `fastest1k`, `fastest5k`, `fastest10k` (`s`), `heaviestLift` (`kg`) and `mostSteps` (`steps`). Every key is present in an item. `dayKey` is the IST day of the served start, and `activityId` is the served id, null for `mostSteps`. `label` is the lift's `plan.exercise`, else null. The earlier one wins a tie.
+
+Workouts come from the served list, so deletes, trims and joined strap copies apply. Runs are finished phone workouts with sport `run` or `trail_run`; treadmill distance is a step estimate and is left out.
+
+- `longestRun` is the run's recorded distance, over 0.
+- `fastestNk` is the least active time, in whole seconds, over any stretch of at least N km inside one run, from the distance samples inside the served bounds. A distance mark between two samples is interpolated. Paused time does not count, nor do metres gained while paused, and a sample whose distance decreases is ignored.
+- `heaviestLift` is the greatest `kg` over 0 of a `set` event with at least one rep.
+- `mostSteps` is the highest daily steps total over 0.
 
 ## Week summary
 
