@@ -85,7 +85,17 @@ func zoneFor(bpm float64, bounds [5]int) int {
 	return zone
 }
 
+// Zones is the time in each zone from readings a few seconds apart.
 func Zones(samples []Sample, maxHrBpm int, startsPct [5]int) []Zone {
+	return zones(samples, maxHrBpm, startsPct, maxDwellSec)
+}
+
+// MinuteZones is Zones for one reading a minute, so a reading lasts up to a minute.
+func MinuteZones(samples []Sample, maxHrBpm int, startsPct [5]int) []Zone {
+	return zones(samples, maxHrBpm, startsPct, 60)
+}
+
+func zones(samples []Sample, maxHrBpm int, startsPct [5]int, maxDwell int) []Zone {
 	if len(samples) == 0 {
 		return []Zone{}
 	}
@@ -100,8 +110,8 @@ func Zones(samples []Sample, maxHrBpm int, startsPct [5]int) []Zone {
 			if dwell < 0 {
 				dwell = 0
 			}
-			if dwell > maxDwellSec {
-				dwell = maxDwellSec
+			if dwell > maxDwell {
+				dwell = maxDwell
 			}
 		}
 		seconds[zoneFor(float64(sample.BPM), bounds)] += dwell

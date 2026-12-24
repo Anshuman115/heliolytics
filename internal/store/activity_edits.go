@@ -69,21 +69,6 @@ func manualWorkoutOf(row db.ManualWorkout) ManualWorkout {
 	}
 }
 
-// Metric returns the served list row for an untrimmed manual workout.
-func (m ManualWorkout) Metric() ActivityMetric {
-	return ActivityMetric{
-		DayKey:      health.DayOf(m.StartedAt).Format(health.DateLayout),
-		DurationSec: int(m.EndedAt.Sub(m.StartedAt).Seconds()),
-		Row: health.ActivityRow{
-			StartedAt: m.StartedAt,
-			EndedAt:   m.EndedAt,
-			Kind:      health.KindWorkout,
-		},
-		ID:      m.ID,
-		SportID: new(m.SportID),
-	}
-}
-
 // Days returns every IST day the interval touches.
 func (m ManualWorkout) Days() []time.Time {
 	return activityDays(m.StartedAt, m.EndedAt)

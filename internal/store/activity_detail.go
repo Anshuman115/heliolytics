@@ -111,6 +111,7 @@ func (s *Store) LatestSportWorkoutBefore(ctx context.Context, sportID string, be
 		StartedAt:   best.Row.StartedAt,
 		DurationSec: duration,
 		DistanceM:   best.DistanceM,
+		AvgHR:       best.Row.AvgHR,
 		Events:      best.Events,
 	}, nil
 }
@@ -119,6 +120,10 @@ func (s *Store) LatestSportWorkoutBefore(ctx context.Context, sportID string, be
 // with HR samples clipped to each workout's served bounds.
 func (s *Store) ServedWorkoutLoadInputs(ctx context.Context, fromAt, toAt time.Time) ([]WorkoutLoadInput, error) {
 	served, err := s.ListServedActivities(ctx, fromAt, toAt)
+	if err != nil {
+		return nil, err
+	}
+	manual, err := s.ManualHeartRate(ctx, served...)
 	if err != nil {
 		return nil, err
 	}
@@ -135,6 +140,7 @@ func (s *Store) ServedWorkoutLoadInputs(ctx context.Context, fromAt, toAt time.T
 			continue
 		}
 		idx := len(out)
+		samples := []health.HeartRateSample{}
 		switch {
 		case activity.Origin == ActivityOriginStrap && activity.OriginalKind == health.KindWorkout:
 			strapIndex[activity.OriginalStart.UTC().UnixNano()] = idx
@@ -142,11 +148,13 @@ func (s *Store) ServedWorkoutLoadInputs(ctx context.Context, fromAt, toAt time.T
 		case activity.Origin == ActivityOriginPhone:
 			phoneIndex[activity.ID] = idx
 			ids = append(ids, activity.ID)
+		case len(manual[activity.ID]) > 0:
+			samples = manual[activity.ID]
 		default:
 			continue
 		}
 		out = append(out, WorkoutLoadInput{
-			ID: activity.ID, StartedAt: start, Samples: []health.HeartRateSample{},
+			ID: activity.ID, StartedAt: start, Samples: samples,
 		})
 		clip = append(clip, bounds{activity.Row.StartedAt.UTC(), activity.Row.EndedAt.UTC()})
 	}
