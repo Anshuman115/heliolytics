@@ -390,8 +390,9 @@ Each day has `dayKey`, `wornMin`, `partial`, `thresholdMin` (600) and `segments`
 - `age`, `low`, `high`, `offsetYears` and `habits` are set once birth date, sex, 30 days of data and enough nights, steps, sleep and regularity exist. Otherwise `withheld` gives the first missing part as `{reason, have, need}` and `coverage` shows every count.
 - `habits` holds `resting_hr`, `steps`, `vo2max`, `regularity`, `sleep` and `strength`, largest effect first. `vo2max` needs three strap workouts with a value in 90 days; without them its effect is null.
 - `preparing` means the server is still computing the inputs of stored days, after an update. `have` and `need` count those days. No estimate is served or saved until they are done.
+- Weekly regularity compares each minute with the same minute a day later, from noon to noon. A noon-to-noon day with no recorded sleep or nap is left out, not counted as awake. A week needs 7,200 comparable minutes. This is separate from the daily [regularity](#regularity).
 - `early` means fewer than 180 days of data. `capped` means a limit was reached. `pace` is null before 120 days. `changeFromLastWeek` compares with the estimate saved for the Sunday before.
-- A read never writes. The current Sunday is computed on each read. An earlier Sunday returns its saved reply, or is computed when none was saved.
+- A read never writes. The current Sunday is computed on each read. An earlier Sunday returns its saved reply, or is computed when none was saved under the current rules.
 
 ## Regularity
 

@@ -245,6 +245,19 @@ func TestHabitAgeRouteAndSavedWeeks(t *testing.T) {
 	shown := at(t, getJSONMap(t, s, dashboardClient, pastPath), "age")
 	wantAt(t, getJSONMap(t, s, dashboardClient, "/api/habit-age"), 0.0, "changeFromLastWeek")
 
+	execute(t, s, `UPDATE habit_age_weeks SET model_version = model_version - 1, reply = jsonb_set(reply, '{age}', '99')`)
+	wantAt(t, getJSONMap(t, s, dashboardClient, pastPath), shown, "age")
+	execute(t, s, fmt.Sprintf(`DELETE FROM habit_days WHERE day_key = '%s'`, sunday.AddDate(0, 0, -40).Format(health.DateLayout)))
+	upload(t, s, today.AddDate(0, 0, -1))
+	if n := s.countWhere(t, "habit_age_weeks", "reply->>'age' = '99'"); n != 1 {
+		t.Fatalf("weeks kept while the server prepares = %d, want the earlier one", n)
+	}
+	fillHabits(t, s, 1)
+	if n := s.countWhere(t, "habit_age_weeks", fmt.Sprintf("model_version = %d AND reply->>'age' <> '99'", habitage.Version)); n != 2 {
+		t.Fatalf("weeks saved again under the new rules = %d, want 2", n)
+	}
+	wantAt(t, getJSONMap(t, s, dashboardClient, pastPath), shown, "age")
+
 	execute(t, s, `UPDATE step_samples SET steps = 2`)
 	var all []time.Time
 	for d := sunday.AddDate(0, 0, -45); d.Before(today); d = d.AddDate(0, 0, 1) {

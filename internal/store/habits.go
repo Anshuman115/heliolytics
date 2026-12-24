@@ -250,7 +250,9 @@ func (s *Store) HabitWeek(ctx context.Context, day, today time.Time) (habitage.R
 // arriving when it was saved. Any other earlier Sunday keeps what was shown.
 func (t *Tx) SaveHabitWeeks(ctx context.Context, today, changedFrom time.Time) error {
 	current := habitage.Sunday(today)
-	rows, err := t.q.ListHabitAgeWeeks(ctx, pgDate(health.DayOf(changedFrom)))
+	rows, err := t.q.ListHabitAgeWeeks(ctx, db.ListHabitAgeWeeksParams{
+		AfterDay: pgDate(health.DayOf(changedFrom)), ModelVersion: habitage.Version,
+	})
 	if err != nil {
 		return err
 	}
@@ -263,10 +265,14 @@ func (t *Tx) SaveHabitWeeks(ctx context.Context, today, changedFrom time.Time) e
 		if err != nil {
 			return err
 		}
-		if reply.Withheld != nil || reply.Coverage.Evidence() <= int(r.Evidence) {
-			continue
+		oldRules := r.ModelVersion != habitage.Version
+		switch {
+		case reply.Withheld == nil && (oldRules || reply.Coverage.Evidence() > int(r.Evidence)):
+			err = t.putHabitWeek(ctx, asOf, reply)
+		case oldRules && reply.Withheld != nil && reply.Withheld.Reason != habitage.Preparing:
+			err = t.q.DeleteHabitAgeWeek(ctx, pgDate(asOf))
 		}
-		if err := t.putHabitWeek(ctx, asOf, reply); err != nil {
+		if err != nil {
 			return err
 		}
 	}
@@ -287,7 +293,9 @@ func (t *Tx) SaveHabitWeek(ctx context.Context, asOf time.Time) error {
 
 // ListHabitWeekDays are the saved Sundays, oldest first.
 func (t *Tx) ListHabitWeekDays(ctx context.Context) ([]time.Time, error) {
-	rows, err := t.q.ListHabitAgeWeeks(ctx, pgDate(health.Day(1970, time.January, 1)))
+	rows, err := t.q.ListHabitAgeWeeks(ctx, db.ListHabitAgeWeeksParams{
+		AfterDay: pgDate(health.Day(1970, time.January, 1)), ModelVersion: habitage.Version,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +318,9 @@ func (t *Tx) putHabitWeek(ctx context.Context, asOf time.Time, reply habitage.Re
 }
 
 func (t *Tx) habitWeekRow(ctx context.Context, asOf time.Time) (*habitage.Reply, int, error) {
-	row, err := t.q.GetHabitAgeWeek(ctx, pgDate(asOf))
+	row, err := t.q.GetHabitAgeWeek(ctx, db.GetHabitAgeWeekParams{
+		AsOf: pgDate(asOf), ModelVersion: habitage.Version,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, 0, nil
 	}

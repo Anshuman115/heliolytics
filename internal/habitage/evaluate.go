@@ -2,6 +2,7 @@ package habitage
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/fitness"
@@ -9,8 +10,9 @@ import (
 )
 
 const (
-	// Version names the rules a saved week was computed with.
-	Version = 1
+	// Version names the rules a saved week was computed with. A week saved under
+	// another version is computed again.
+	Version = 2
 
 	WindowDays     = 180
 	minDays        = 30
@@ -360,7 +362,8 @@ const (
 )
 
 // weeklyRegularity compares each minute with the same minute a day later over
-// the week that ends at each Saturday noon before asOf, newest first.
+// the week that ends at each Saturday noon before asOf, newest first. A noon to
+// noon day without any recorded sleep is unknown, not awake.
 func (h History) weeklyRegularity(asOf time.Time) []weekRegularity {
 	origin := asOf.Add(-(WindowDays + historyPadDays) * day)
 	states := make([]uint8, (WindowDays+historyPadDays)*minutesPerDay)
@@ -389,6 +392,11 @@ func (h History) weeklyRegularity(asOf time.Time) []weekRegularity {
 	}
 	overlay(false, stateAwake)
 	overlay(true, stateAsleep)
+	for noon := minutesPerDay / 2; noon+minutesPerDay <= len(states); noon += minutesPerDay {
+		if day := states[noon : noon+minutesPerDay]; !slices.Contains(day, stateAsleep) {
+			clear(day)
+		}
+	}
 
 	var out []weekRegularity
 	end := len(states) - int(noonBeforeSunday/time.Minute)

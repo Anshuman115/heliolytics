@@ -2,6 +2,7 @@ package habitage
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -235,10 +236,12 @@ func TestWithholdingOrder(t *testing.T) {
 	}
 	expect(FewRegularity, 0, 2)
 	h.Days = append(h.Days[:21], steady(9).Days...)
+	h.Stages = steady(9).Stages
 	expect(FewRegularity, 1, 2)
 	for i, d := range steady(30).Days {
 		h.Days[i].Worn = d.Worn
 	}
+	h.Stages = steady(30).Stages
 	expect(FewSleep, 0, 15)
 	h.Sleeps = steady(15).Sleeps
 	if got := Evaluate(sunday, person(35), h); got.Withheld != "" {
@@ -263,9 +266,12 @@ func TestRegularityPairs(t *testing.T) {
 
 	opposite := steady(9)
 	opposite.Stages = nil
-	for n := -9; n < 0; n += 2 {
-		start := sunday.AddDate(0, 0, n)
-		opposite.Stages = append(opposite.Stages, StageSpan{From: start.Add(-12 * time.Hour), To: start.Add(12 * time.Hour), Asleep: true})
+	for n := -9; n < 0; n++ {
+		from := sunday.AddDate(0, 0, n)
+		if n%2 == 0 {
+			from = from.Add(-12 * time.Hour)
+		}
+		opposite.Stages = append(opposite.Stages, StageSpan{From: from, To: from.Add(12 * time.Hour), Asleep: true})
 	}
 	if weeks = opposite.weeklyRegularity(sunday); weeks[0].index != -100 {
 		t.Fatalf("opposite days = %v, want -100", weeks[0].index)
@@ -279,6 +285,51 @@ func TestRegularityPairs(t *testing.T) {
 		StageSpan{From: at.Add(90 * time.Second), To: at.Add(30 * time.Minute)})
 	after := overlap.weeklyRegularity(sunday)[0].index
 	near(t, "a two minute nap", before-after, 200*4.0/10080, 1e-9)
+}
+
+func TestRegularitySkipsDaysWithoutSleep(t *testing.T) {
+	worn := steady(30)
+	worn.Stages = nil
+	if weeks := worn.weeklyRegularity(sunday); len(weeks) != 0 {
+		t.Fatalf("heart rate without any sleep = %+v", weeks)
+	}
+
+	// Eight nights feed the newest week: nights 1 to 8 of steady(9).
+	without := func(night int) History {
+		h := steady(9)
+		h.Stages = slices.Delete(h.Stages, night, night+1)
+		return h
+	}
+	for _, night := range []int{1, 4} {
+		if weeks := without(night).weeklyRegularity(sunday); len(weeks) != 1 || weeks[0].index != 100 {
+			t.Fatalf("without night %d = %+v, want one week at 100", night, weeks)
+		}
+	}
+	h := without(4)
+	h.Days[7].Worn[120] = 0
+	if weeks := h.weeklyRegularity(sunday); len(weeks) != 0 {
+		t.Fatalf("one skipped night and 8 unworn minutes = %+v, want under 7,200 pairs", weeks)
+	}
+
+	h = without(4)
+	nap := h.Days[4].Start.Add(-10 * time.Hour)
+	h.Stages = append(h.Stages, StageSpan{From: nap, To: nap.Add(time.Hour), Asleep: true})
+	weeks := h.weeklyRegularity(sunday)
+	near(t, "a day with only a nap", weeks[0].index, 100-200*2.0*(60+480)/10080, 1e-9)
+}
+
+func TestRegularityNeedsEnoughWeeksWithSleep(t *testing.T) {
+	h := steady(60)
+	all := h.Stages
+	h.Stages = all[60-22:]
+	got := Evaluate(sunday, person(35), h)
+	if got.Withheld != "" || got.Coverage.Regularity != (Count{3, 3}) || *got.Score.Effects[Regularity].Observed != 100 {
+		t.Fatalf("three weeks of sleep = %q %+v", got.Withheld, got.Coverage.Regularity)
+	}
+	h.Stages = all[60-15:]
+	if got = Evaluate(sunday, person(35), h); got.Withheld != FewRegularity || *got.Have != 2 || *got.Need != 3 {
+		t.Fatalf("two weeks of sleep = %q %+v", got.Withheld, got.Coverage.Regularity)
+	}
 }
 
 func TestVO2WindowAndCount(t *testing.T) {

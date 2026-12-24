@@ -49,8 +49,15 @@ func (q *Queries) DeleteHabitDays(ctx context.Context, days []pgtype.Date) error
 }
 
 const getHabitAgeWeek = `-- name: GetHabitAgeWeek :one
-SELECT as_of, evidence, reply FROM habit_age_weeks WHERE as_of = $1
+SELECT as_of, evidence, reply
+FROM habit_age_weeks
+WHERE as_of = $1 AND model_version = $2
 `
+
+type GetHabitAgeWeekParams struct {
+	AsOf         pgtype.Date `json:"as_of"`
+	ModelVersion int32       `json:"model_version"`
+}
 
 type GetHabitAgeWeekRow struct {
 	AsOf     pgtype.Date `json:"as_of"`
@@ -58,27 +65,33 @@ type GetHabitAgeWeekRow struct {
 	Reply    []byte      `json:"reply"`
 }
 
-func (q *Queries) GetHabitAgeWeek(ctx context.Context, asOf pgtype.Date) (GetHabitAgeWeekRow, error) {
-	row := q.db.QueryRow(ctx, getHabitAgeWeek, asOf)
+func (q *Queries) GetHabitAgeWeek(ctx context.Context, arg GetHabitAgeWeekParams) (GetHabitAgeWeekRow, error) {
+	row := q.db.QueryRow(ctx, getHabitAgeWeek, arg.AsOf, arg.ModelVersion)
 	var i GetHabitAgeWeekRow
 	err := row.Scan(&i.AsOf, &i.Evidence, &i.Reply)
 	return i, err
 }
 
 const listHabitAgeWeeks = `-- name: ListHabitAgeWeeks :many
-SELECT as_of, evidence
+SELECT as_of, evidence, model_version
 FROM habit_age_weeks
-WHERE as_of > $1
+WHERE as_of > $1 OR model_version <> $2
 ORDER BY as_of
 `
 
-type ListHabitAgeWeeksRow struct {
-	AsOf     pgtype.Date `json:"as_of"`
-	Evidence int32       `json:"evidence"`
+type ListHabitAgeWeeksParams struct {
+	AfterDay     pgtype.Date `json:"after_day"`
+	ModelVersion int32       `json:"model_version"`
 }
 
-func (q *Queries) ListHabitAgeWeeks(ctx context.Context, afterDay pgtype.Date) ([]ListHabitAgeWeeksRow, error) {
-	rows, err := q.db.Query(ctx, listHabitAgeWeeks, afterDay)
+type ListHabitAgeWeeksRow struct {
+	AsOf         pgtype.Date `json:"as_of"`
+	Evidence     int32       `json:"evidence"`
+	ModelVersion int32       `json:"model_version"`
+}
+
+func (q *Queries) ListHabitAgeWeeks(ctx context.Context, arg ListHabitAgeWeeksParams) ([]ListHabitAgeWeeksRow, error) {
+	rows, err := q.db.Query(ctx, listHabitAgeWeeks, arg.AfterDay, arg.ModelVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +99,7 @@ func (q *Queries) ListHabitAgeWeeks(ctx context.Context, afterDay pgtype.Date) (
 	items := []ListHabitAgeWeeksRow{}
 	for rows.Next() {
 		var i ListHabitAgeWeeksRow
-		if err := rows.Scan(&i.AsOf, &i.Evidence); err != nil {
+		if err := rows.Scan(&i.AsOf, &i.Evidence, &i.ModelVersion); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

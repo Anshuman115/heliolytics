@@ -42,12 +42,14 @@ ON CONFLICT (as_of) DO UPDATE SET
 DELETE FROM habit_age_weeks WHERE as_of = sqlc.arg(as_of);
 
 -- name: GetHabitAgeWeek :one
-SELECT as_of, evidence, reply FROM habit_age_weeks WHERE as_of = sqlc.arg(as_of);
+SELECT as_of, evidence, reply
+FROM habit_age_weeks
+WHERE as_of = sqlc.arg(as_of) AND model_version = sqlc.arg(model_version);
 
 -- name: ListHabitAgeWeeks :many
-SELECT as_of, evidence
+SELECT as_of, evidence, model_version
 FROM habit_age_weeks
-WHERE as_of > sqlc.arg(after_day)
+WHERE as_of > sqlc.arg(after_day) OR model_version <> sqlc.arg(model_version)
 ORDER BY as_of;
 
 -- name: ListMergedMinuteHeartRate :many
