@@ -35,44 +35,45 @@ type hrvSdnnSummary struct {
 }
 
 type dayMetric struct {
-	DayKey              string               `json:"dayKey"`
-	Steps               *int                 `json:"steps"`
-	AvgHr               *float64             `json:"avgHr"`
-	RestingHr           *float64             `json:"restingHr"`
-	HrvRmssd            *float64             `json:"hrvRmssd"`
-	RespRate            *float64             `json:"respRate"`
-	Spo2Avg             *float64             `json:"spo2Avg"`
-	Spo2Min             *int                 `json:"spo2Min"`
-	Spo2SleepAvg        *float64             `json:"spo2SleepAvg"`
-	Spo2SleepMin        *int                 `json:"spo2SleepMin"`
-	Spo2Samples         int                  `json:"spo2Samples"`
-	StressAvg           *float64             `json:"stressAvg"`
-	SkinTempNightC      *float64             `json:"skinTempNightC"`
-	SkinTempDeviationC  *float64             `json:"skinTempDeviationC"`
-	SleepScore          *int                 `json:"sleepScore"`
-	SleepMins           *int                 `json:"sleepMins"`
-	SleepDeepMins       *int                 `json:"sleepDeepMins"`
-	SleepRemMins        *int                 `json:"sleepRemMins"`
-	SleepLightMins      *int                 `json:"sleepLightMins"`
-	SleepWakeMins       *int                 `json:"sleepWakeMins"`
-	TimeInBedMins       *int                 `json:"timeInBedMins"`
-	SleepEfficiencyPct  *int                 `json:"sleepEfficiencyPct"`
-	NapCount            int                  `json:"napCount"`
-	WorkoutCount        int                  `json:"workoutCount"`
-	AutoActivityCount   int                  `json:"autoActivityCount"`
-	WorkoutCalories     *int                 `json:"workoutCalories"`
-	DayCaloriesKcal     *int                 `json:"dayCaloriesKcal"`
-	TrainingLoad        *float64             `json:"trainingLoad"`
-	PaiScore            *int                 `json:"paiScore"`
-	Readiness           *int                 `json:"readiness"`
-	ReadinessStatus     *string              `json:"readinessStatus"`
-	ReadinessBand       *string              `json:"readinessBand"`
-	ReadinessComponents json.RawMessage      `json:"readinessComponents"`
-	Verdict             *string              `json:"verdict"`
-	RecoveryBaseline    recoveryBaselineJSON `json:"recoveryBaseline"`
-	SleepDebtMin        *int                 `json:"sleepDebtMin"`
-	HrvSdnn             *hrvSdnnSummary      `json:"hrvSdnn"`
-	UpdatedAt           string               `json:"updatedAt"`
+	DayKey              string                `json:"dayKey"`
+	Steps               *int                  `json:"steps"`
+	AvgHr               *float64              `json:"avgHr"`
+	RestingHr           *float64              `json:"restingHr"`
+	HrvRmssd            *float64              `json:"hrvRmssd"`
+	RespRate            *float64              `json:"respRate"`
+	Spo2Avg             *float64              `json:"spo2Avg"`
+	Spo2Min             *int                  `json:"spo2Min"`
+	Spo2SleepAvg        *float64              `json:"spo2SleepAvg"`
+	Spo2SleepMin        *int                  `json:"spo2SleepMin"`
+	Spo2Samples         int                   `json:"spo2Samples"`
+	StressAvg           *float64              `json:"stressAvg"`
+	SkinTempNightC      *float64              `json:"skinTempNightC"`
+	SkinTempDeviationC  *float64              `json:"skinTempDeviationC"`
+	SleepScore          *int                  `json:"sleepScore"`
+	SleepMins           *int                  `json:"sleepMins"`
+	SleepDeepMins       *int                  `json:"sleepDeepMins"`
+	SleepRemMins        *int                  `json:"sleepRemMins"`
+	SleepLightMins      *int                  `json:"sleepLightMins"`
+	SleepWakeMins       *int                  `json:"sleepWakeMins"`
+	TimeInBedMins       *int                  `json:"timeInBedMins"`
+	SleepEfficiencyPct  *int                  `json:"sleepEfficiencyPct"`
+	NapCount            int                   `json:"napCount"`
+	WorkoutCount        int                   `json:"workoutCount"`
+	AutoActivityCount   int                   `json:"autoActivityCount"`
+	WorkoutCalories     *int                  `json:"workoutCalories"`
+	DayCaloriesKcal     *int                  `json:"dayCaloriesKcal"`
+	TrainingLoad        *float64              `json:"trainingLoad"`
+	PaiScore            *int                  `json:"paiScore"`
+	Readiness           *int                  `json:"readiness"`
+	ReadinessStatus     *string               `json:"readinessStatus"`
+	ReadinessBand       *string               `json:"readinessBand"`
+	ReadinessComponents json.RawMessage       `json:"readinessComponents"`
+	Verdict             *string               `json:"verdict"`
+	RecoveryBaseline    recoveryBaselineJSON  `json:"recoveryBaseline"`
+	SleepDebtMin        *int                  `json:"sleepDebtMin"`
+	HrvSdnn             *hrvSdnnSummary       `json:"hrvSdnn"`
+	StrapReadiness      *store.StrapReadiness `json:"strapReadiness"`
+	UpdatedAt           string                `json:"updatedAt"`
 }
 
 type recoveryBaselineJSON struct {
@@ -133,6 +134,11 @@ func (h *metricsHandler) days(w http.ResponseWriter, r *http.Request) {
 	for _, day := range energyDays {
 		energyByDay[day.DayKey] = day.TotalKcal
 	}
+	strapByDay, err := h.st.ListStrapReadiness(r.Context(), fromKey, toKey)
+	if err != nil {
+		writeStoreFailure(w, "days", err, "")
+		return
+	}
 	out := make([]dayMetric, 0, len(rows))
 	for _, row := range rows {
 		if row.DayKey < fromKey || row.DayKey > toKey {
@@ -141,6 +147,9 @@ func (h *metricsHandler) days(w http.ResponseWriter, r *http.Request) {
 		metric := dayMetricOf(row, sdnnByDay, ctx)
 		if kcal, ok := energyByDay[row.DayKey]; ok {
 			metric.DayCaloriesKcal = new(kcal)
+		}
+		if strap, ok := strapByDay[row.DayKey]; ok {
+			metric.StrapReadiness = &strap
 		}
 		out = append(out, metric)
 	}

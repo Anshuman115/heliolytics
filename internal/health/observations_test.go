@@ -30,7 +30,7 @@ func TestKnownRawKeysAreTheRawOnlyContract(t *testing.T) {
 		"0x07", "0x08", "0x0B", "0x11", "0x1E", "0x2C", "0x30",
 		"0x39", "0x3F", "0x40", "0x42",
 		"0x27",
-		"ch0049_08", "ch0049_0c", "ch0049_06",
+		"ch0049_0c", "ch0049_06",
 	}
 	if !slices.Equal(KnownRawKeys, want) {
 		t.Fatalf("KnownRawKeys = %v, want %v", KnownRawKeys, want)

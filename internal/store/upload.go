@@ -104,6 +104,7 @@ func (t *Tx) writeObservations(ctx context.Context, sessionID string, observedAt
 		func() error {
 			return writeSamples(ctx, q, workoutEffectTable, o.WorkoutEffects, sessionID, observedAt, b)
 		},
+		func() error { return writeStrapReadiness(ctx, q, o.StrapReadiness, sessionID, observedAt) },
 	}
 	for _, write := range writes {
 		if err := write(); err != nil {

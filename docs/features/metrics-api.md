@@ -94,6 +94,8 @@ A compact block has `dayKey`, `startTime`, `offsets` in seconds and `values`. A 
 
 `hrvSdnn` carries the SDNN summary for each row. It is null when the day has no eligible SDNN value in its 30-day window. Otherwise it has `todayMs` (the last eligible sample on that day, null when the day has none), `avg7Ms`, `min7Ms`, `max7Ms`, `days7` over daily means in the seven IST days ending on the row's day, and the same 30-day fields over the thirty IST days ending on that day. Days with no SDNN value are skipped, never zero. `usualLow7Ms` and `usualHigh7Ms` are the 25th and 75th daily-value percentiles when at least 5 of the 7 days have a value; `usualLow30Ms` and `usualHigh30Ms` use the same 14-day minimum as the other normal bands. SDNN never changes `hrvRmssd` or readiness.
 
+`strapReadiness` is the strap's own score for the row's day, from `ch0049_08`: `{dayKey,score,sleepHrvMs,sleepRhrBpm,components:{hrv,skinTemp,restingHr,breathing}}`. It is null when the strap sent no eligible score; a sub-score the strap left unset is null. It never changes `readiness`, `verdict` or which days are listed.
+
 ## Heart rate
 
 `GET /api/metrics/hr` keeps `days` unchanged: the compact `0x01` packets, with `offsets` identifying each real sample rather than a fixed one-second grid. A range over more than one IST day returns only `days`. A single IST day (`from` equal to `to`) also returns:

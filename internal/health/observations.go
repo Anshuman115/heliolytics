@@ -32,6 +32,7 @@ const (
 	TypeHRFlatOlder    = "0x4C"
 	TypeHRFlat         = "0x55"
 	TypeWorkoutEffect  = "0x3B"
+	TypeStrapReadiness = "ch0049_08"
 	TypeProbe          = "probe"
 )
 
@@ -48,6 +49,7 @@ var (
 		TypeHRBlocks, TypeProbe, TypePAIChannel, TypeStressSpot,
 		TypeHRManual, TypeHRFlatOlder, TypeHRFlat,
 		TypeDailyRestingHR, TypeDailyMaxHR, TypeSDNN, TypeBreathing, TypeActivityDetail, TypeWorkoutEffect,
+		TypeStrapReadiness,
 	}
 	MeasuredTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
@@ -59,7 +61,7 @@ var (
 		"0x07", "0x08", "0x0B", "0x11", "0x1E", "0x2C", "0x30",
 		"0x39", "0x3F", "0x40", "0x42",
 		"0x27",
-		"ch0049_08", "ch0049_0c", "ch0049_06",
+		"ch0049_0c", "ch0049_06",
 	}
 )
 
@@ -332,6 +334,29 @@ type WorkoutEffect struct {
 	OutOfRange      bool
 }
 
+// StrapReadiness is one 0x0049 readiness record. The strap may revise a day's
+// score, so the greater StrapUpdatedAt wins. A nil sub-score was unset.
+type StrapReadiness struct {
+	ScoredAt       time.Time
+	StrapUpdatedAt uint32
+	TZQuarterHours int8
+	Status         uint8
+	SleepHRVMs     uint8
+	SleepRHRBpm    uint8
+	InsightID      uint8
+	AlgorithmMajor uint8
+	AlgorithmMinor uint8
+	Score          uint8
+	Physical       *uint8
+	Mental         *uint8
+	HRVScore       *uint8
+	SkinTempScore  *uint8
+	RestingHRScore *uint8
+	BreathingScore *uint8
+	Tail           [22]byte
+	OutOfRange     bool
+}
+
 // Observations are the canonical candidates decoded from one upload.
 type Observations struct {
 	HeartRate         []HeartRateSample
@@ -354,6 +379,7 @@ type Observations struct {
 	DailyRestingHR    []DailyHRSample
 	DailyMaxHR        []DailyHRSample
 	WorkoutEffects    []WorkoutEffect
+	StrapReadiness    []StrapReadiness
 
 	PAIRecords []PAIRecord
 }
