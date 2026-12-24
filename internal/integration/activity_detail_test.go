@@ -251,7 +251,7 @@ func TestActivityDetailPhoneRunSplitsAndCaloriesEstimated(t *testing.T) {
 
 	body, raw := decodeActivityDetail(t, s, id)
 	if body.Kind != "workout" || body.SportType != 0 || body.SportName != "" ||
-		body.DayKey != "2026-12-06" || body.DurationSec != 1200 ||
+		body.DayKey != "2026-12-06" || body.DurationSec != 1140 ||
 		body.DistanceM == nil || *body.DistanceM != 2500 || body.Steps == nil || *body.Steps != 300 ||
 		!body.HasDetail || body.Source != "recorded" || !body.CaloriesEstimated {
 		t.Fatalf("phone detail = %+v", body)
@@ -458,20 +458,20 @@ func TestActivityDetailTrainingLoadAndLoadUsual(t *testing.T) {
 	}
 	priorStart := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
 	priorTrack := priorStart.Unix()
-	seedDetailWorkout(t, s, priorStart, priorStart.Add(12*time.Hour), 92, &priorTrack, nil, nil, true)
+	seedDetailWorkout(t, s, priorStart, priorStart.Add(time.Hour), 92, &priorTrack, nil, nil, true)
 	if _, err := s.sql.Exec(t.Context(), `INSERT INTO workout_hr_samples
 		(track_id, workout_started_at, sampled_at, bpm, session_id, observed_at)
 		SELECT $1::bigint, $2::timestamptz, $2::timestamptz + g * interval '1 minute', 120, 'detail-session', $2::timestamptz
-		FROM generate_series(0, 719) g`, priorTrack, priorStart); err != nil {
+		FROM generate_series(0, 59) g`, priorTrack, priorStart); err != nil {
 		t.Fatalf("seed prior hr samples: %v", err)
 	}
 	currentStart := time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC)
 	currentTrack := currentStart.Unix()
-	seedDetailWorkout(t, s, currentStart, currentStart.Add(12*time.Hour), 92, &currentTrack, nil, nil, true)
+	seedDetailWorkout(t, s, currentStart, currentStart.Add(time.Hour), 92, &currentTrack, nil, nil, true)
 	if _, err := s.sql.Exec(t.Context(), `INSERT INTO workout_hr_samples
 		(track_id, workout_started_at, sampled_at, bpm, session_id, observed_at)
 		SELECT $1::bigint, $2::timestamptz, $2::timestamptz + g * interval '1 minute', 120, 'detail-session', $2::timestamptz
-		FROM generate_series(0, 719) g`, currentTrack, currentStart); err != nil {
+		FROM generate_series(0, 59) g`, currentTrack, currentStart); err != nil {
 		t.Fatalf("seed current hr samples: %v", err)
 	}
 

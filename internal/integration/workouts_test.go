@@ -153,7 +153,7 @@ func TestPhoneWorkoutUploadLifecycleAndActivityListing(t *testing.T) {
 		t.Fatalf("activities = %+v", activities.Activities)
 	}
 	row := activities.Activities[0]
-	if row.ID != id || row.Kind != "workout" || row.DayKey != "2026-12-06" || row.DurationSec != 1800 ||
+	if row.ID != id || row.Kind != "workout" || row.DayKey != "2026-12-06" || row.DurationSec != 1740 ||
 		row.SportID == nil || *row.SportID != "run" || row.DistanceM == nil || *row.DistanceM != 5000 ||
 		row.Sets == nil || *row.Sets != 2 || row.Steps == nil || *row.Steps != 400 {
 		t.Fatalf("activity row = %+v", row)

@@ -42,6 +42,7 @@ type morningSummaryPlanJSON struct {
 	Bed          *string `json:"bed"`
 	Wake         *string `json:"wake"`
 	SleepNeedMin *int    `json:"sleepNeedMin"`
+	TargetMin    *int    `json:"targetMin"`
 }
 
 type morningSummaryActualJSON struct {
@@ -276,6 +277,11 @@ func TestSleepPlanMorningSummaryBedtimeWeekendAndDisabled(t *testing.T) {
 		goalPlan.TargetSource == nil || *goalPlan.TargetSource != "goal" ||
 		goalPlan.SleepNeedMin == nil || *goalPlan.SleepNeedMin != 480 {
 		t.Fatalf("goal plan = %+v, want target 510 from goal and profile need 480", goalPlan)
+	}
+	goalNight := morningSummaryOf(t, s, dashboardClient, "2026-12-04")
+	if goalNight.Plan.TargetMin == nil || *goalNight.Plan.TargetMin != 510 ||
+		goalNight.Plan.SleepNeedMin == nil || *goalNight.Plan.SleepNeedMin != 480 {
+		t.Fatalf("goal night plan = %+v, want target 510 and need 480", goalNight.Plan)
 	}
 	// The mask above switched the weekend off, so tonight has no bedtime when
 	// tomorrow is a Saturday or Sunday.

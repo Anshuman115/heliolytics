@@ -228,16 +228,9 @@ func (s *Store) ListActivities(ctx context.Context, from, to string) ([]Activity
 		if day.Before(fromDay) || day.After(toDay) {
 			continue
 		}
-		metric := ActivityMetric{
-			DayKey:      day.Format(health.DateLayout),
-			DurationSec: int(activity.Row.EndedAt.Sub(activity.Row.StartedAt).Seconds()),
-			Row:         activity.Row,
-			ID:          activity.ID,
-			SportID:     activity.SportID,
-			Sets:        activity.Sets,
-		}
-		if activity.DistanceM != nil {
-			metric.DistanceM = new(float64(*activity.DistanceM))
+		metric, err := activity.Metric()
+		if err != nil {
+			return nil, err
 		}
 		if total, ok := steps[activity.ID]; ok {
 			metric.Row.Steps = &total
@@ -245,6 +238,26 @@ func (s *Store) ListActivities(ctx context.Context, from, to string) ([]Activity
 		out = append(out, metric)
 	}
 	return out, nil
+}
+
+// Metric is the activity's list row.
+func (a ServedActivity) Metric() (ActivityMetric, error) {
+	duration, err := a.DurationSec()
+	if err != nil {
+		return ActivityMetric{}, err
+	}
+	metric := ActivityMetric{
+		DayKey:      health.DayOf(a.Row.StartedAt).Format(health.DateLayout),
+		DurationSec: duration,
+		Row:         a.Row,
+		ID:          a.ID,
+		SportID:     a.SportID,
+		Sets:        a.Sets,
+	}
+	if a.DistanceM != nil {
+		metric.DistanceM = new(float64(*a.DistanceM))
+	}
+	return metric, nil
 }
 
 func activityIDOf(kind string, startedAt time.Time) string {

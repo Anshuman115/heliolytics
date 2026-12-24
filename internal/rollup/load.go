@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	// A day with less heart rate than this has no load.
 	loadMinMinutes   = 720
 	loadMinIntensity = 0.30
 )
@@ -28,7 +29,12 @@ func loadCoefficients(sex string) (a, b float64, ok bool) {
 // TRIMP reads hr in time order and keeps the last sample of each minute.
 func TRIMP(day time.Time, hr []health.HeartRateSample, hrRest *float64,
 	birth *time.Time, sex string) *float64 {
-	if birth == nil || sex == "" || hrRest == nil || len(hr) < loadMinMinutes {
+	return trimp(day, hr, hrRest, birth, sex, loadMinMinutes)
+}
+
+func trimp(day time.Time, hr []health.HeartRateSample, hrRest *float64,
+	birth *time.Time, sex string, minMinutes int) *float64 {
+	if birth == nil || sex == "" || hrRest == nil || len(hr) < minMinutes {
 		return nil
 	}
 	a, b, ok := loadCoefficients(sex)
@@ -59,7 +65,7 @@ func TRIMP(day time.Time, hr []health.HeartRateSample, hrRest *float64,
 		}
 		total += a * r * math.Exp(b*r)
 	}
-	if minutes < loadMinMinutes {
+	if minutes < minMinutes {
 		return nil
 	}
 	return new(total)
@@ -69,6 +75,13 @@ func TRIMP(day time.Time, hr []health.HeartRateSample, hrRest *float64,
 func Load(day time.Time, hr []health.HeartRateSample, birth *time.Time, sex string,
 	resting map[int]float64, current *float64, p readiness.Params) *float64 {
 	return TRIMP(day, hr, restingHRBaseline(resting, day, current, p), birth, sex)
+}
+
+// WorkoutLoad returns TRIMP for one workout's hr. A workout is shorter than a
+// day, so any minute with heart rate counts.
+func WorkoutLoad(day time.Time, hr []health.HeartRateSample, birth *time.Time, sex string,
+	resting map[int]float64, current *float64, p readiness.Params) *float64 {
+	return trimp(day, hr, restingHRBaseline(resting, day, current, p), birth, sex, 1)
 }
 
 func restingHRBaseline(history map[int]float64, day time.Time, current *float64,

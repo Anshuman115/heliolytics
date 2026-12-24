@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,6 +37,18 @@ type ServedActivity struct {
 	Events        []byte
 	Pauses        []byte
 	Edit          *ActivityEdit
+}
+
+// DurationSec is the served span minus the pauses inside it.
+func (a ServedActivity) DurationSec() (int, error) {
+	var pauses []health.Pause
+	if len(a.Pauses) > 0 {
+		if err := json.Unmarshal(a.Pauses, &pauses); err != nil {
+			return 0, err
+		}
+	}
+	start, end := a.Row.StartedAt, a.Row.EndedAt
+	return int(health.ActiveDuration(health.PauseIntervals(pauses, end), start, end) / time.Second), nil
 }
 
 // ActivityID is a parsed activity wire id.
@@ -203,6 +217,61 @@ func fillPhoneSampleStats(ctx context.Context, q *db.Queries, acts []ServedActiv
 	return nil
 }
 
+// ManualHeartRate returns the strap's minute heart rate inside the served
+// bounds of each manual workout, by workout id, oldest first.
+func (s *Store) ManualHeartRate(ctx context.Context, acts ...ServedActivity) (map[string][]health.HeartRateSample, error) {
+	return manualHeartRate(ctx, s.q, acts)
+}
+
+func manualHeartRate(ctx context.Context, q *db.Queries, acts []ServedActivity) (map[string][]health.HeartRateSample, error) {
+	var params db.ListHeartRateMinutesInWindowsParams
+	for _, a := range acts {
+		if a.Origin != ActivityOriginManual {
+			continue
+		}
+		params.Ids = append(params.Ids, a.ID)
+		params.Starts = append(params.Starts, tsAt(a.Row.StartedAt))
+		params.Ends = append(params.Ends, tsAt(a.Row.EndedAt))
+	}
+	if len(params.Ids) == 0 {
+		return nil, nil
+	}
+	rows, err := q.ListHeartRateMinutesInWindows(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]health.HeartRateSample, len(params.Ids))
+	for _, r := range rows {
+		out[r.ID] = append(out[r.ID], health.HeartRateSample{At: r.SampledAt.Time.UTC(), BPM: int(r.Bpm)})
+	}
+	return out, nil
+}
+
+// fillManualHeartRate gives a manual workout the average, max and min of the
+// heart rate the strap stored during it, and marks it as having detail.
+func fillManualHeartRate(ctx context.Context, q *db.Queries, acts []ServedActivity) error {
+	samples, err := manualHeartRate(ctx, q, acts)
+	if err != nil {
+		return err
+	}
+	for i := range acts {
+		own := samples[acts[i].ID]
+		if len(own) == 0 {
+			continue
+		}
+		sum, high, low := 0, own[0].BPM, own[0].BPM
+		for _, sample := range own {
+			sum += sample.BPM
+			high, low = max(high, sample.BPM), min(low, sample.BPM)
+		}
+		row := &acts[i].Row
+		row.HasDetail = true
+		row.AvgHR = new(int(math.Round(float64(sum) / float64(len(own)))))
+		row.MaxHR, row.MinHR = new(high), new(low)
+	}
+	return nil
+}
+
 func (s *Store) ListServedActivities(ctx context.Context, from, to time.Time) ([]ServedActivity, error) {
 	return listServedActivities(ctx, s.q, from, to)
 }
@@ -267,6 +336,9 @@ func listServedActivities(ctx context.Context, q *db.Queries, from, to time.Time
 	if err := fillPhoneSampleStats(ctx, q, out); err != nil {
 		return nil, err
 	}
+	if err := fillManualHeartRate(ctx, q, out); err != nil {
+		return nil, err
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
 		if !a.Row.StartedAt.Equal(b.Row.StartedAt) {
@@ -302,7 +374,11 @@ func (s *Store) GetServedActivity(ctx context.Context, id string) (*ServedActivi
 		if !ok {
 			return nil, nil
 		}
-		return &served, nil
+		one := []ServedActivity{served}
+		if err := fillManualHeartRate(ctx, s.q, one); err != nil {
+			return nil, err
+		}
+		return &one[0], nil
 	case ActivityOriginPhone:
 		row, err := s.q.GetPhoneWorkoutByID(ctx, id)
 		if errors.Is(err, pgx.ErrNoRows) {
