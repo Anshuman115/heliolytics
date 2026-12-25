@@ -58,6 +58,8 @@ func seedRecoveryFixture(t *testing.T, s *stack) (string, time.Time, time.Time) 
 		recoverySampleSeed{at: end.Add(-time.Minute), bpm: 150},
 		recoverySampleSeed{at: end.Add(time.Minute), bpm: 120},
 	)
+	seedRecoveryAllDaySample(t, s, start.Add(59*time.Minute), "0x57", 150)
+	seedRecoveryAllDaySample(t, s, start.Add(61*time.Minute), "0x57", 120)
 	return id, start, end
 }
 

@@ -222,85 +222,23 @@ func TestRecoveryAssociationRules(t *testing.T) {
 	}
 }
 
-func TestRecoveryHRDrop24AndNull(t *testing.T) {
-	end := time.Date(2026, 12, 6, 5, 0, 0, 0, time.UTC)
-	samples := []Sample{
-		{At: end.Add(-60 * time.Second), BPM: 150},
-		{At: end.Add(60 * time.Second), BPM: 126},
-	}
-	got := HRDrop(samples, end)
-	if got == nil || *got != 24 {
-		t.Fatalf("hrDrop = %v, want 24", got)
-	}
-	withoutAfter := []Sample{{At: end.Add(-60 * time.Second), BPM: 150}}
-	if got := HRDrop(withoutAfter, end); got != nil {
-		t.Fatalf("hrDrop without +60 s sample = %v, want null", *got)
-	}
-	if got := HRDrop(nil, end); got != nil {
-		t.Fatalf("hrDrop without samples = %v, want null", *got)
-	}
-}
-
-func TestRecoveryHRDropNearestTiesAndSpan(t *testing.T) {
-	end := time.Date(2026, 12, 6, 5, 0, 0, 0, time.UTC)
-	before := end.Add(-60 * time.Second)
-	after := end.Add(60 * time.Second)
-	cases := []struct {
-		name    string
+func TestNearestBPM(t *testing.T) {
+	target := time.Date(2026, 12, 6, 5, 0, 0, 0, time.UTC)
+	at := func(offset time.Duration, bpm int) Sample { return Sample{At: target.Add(offset), BPM: bpm} }
+	for name, tc := range map[string]struct {
 		samples []Sample
-		want    *int
+		want    int
+		found   bool
 	}{
-		{
-			name: "nearest within two seconds ties earlier",
-			samples: []Sample{
-				{At: before.Add(-2 * time.Second), BPM: 150},
-				{At: before.Add(2 * time.Second), BPM: 180},
-				{At: after.Add(-2 * time.Second), BPM: 120},
-				{At: after.Add(2 * time.Second), BPM: 90},
-			},
-			want: new(30),
-		},
-		{
-			name: "outside two second reach null",
-			samples: []Sample{
-				{At: before.Add(3 * time.Second), BPM: 150},
-				{At: after, BPM: 120},
-			},
-		},
-		{
-			name: "target before first sample outside span",
-			samples: []Sample{
-				{At: before.Add(time.Second), BPM: 150},
-				{At: after, BPM: 120},
-			},
-		},
-		{
-			name: "after target within reach past span end",
-			samples: []Sample{
-				{At: before, BPM: 150},
-				{At: after.Add(-time.Second), BPM: 120},
-			},
-			want: new(30),
-		},
-		{
-			name: "target after last sample outside reach",
-			samples: []Sample{
-				{At: before, BPM: 150},
-				{At: after.Add(-3 * time.Second), BPM: 120},
-			},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := HRDrop(tc.samples, end)
-			if tc.want == nil {
-				if got != nil {
-					t.Fatalf("hrDrop = %d, want null", *got)
-				}
-				return
-			}
-			if got == nil || *got != *tc.want {
-				t.Fatalf("hrDrop = %v, want %d", got, *tc.want)
+		"none":               {},
+		"nearest":            {[]Sample{at(-2*time.Second, 90), at(time.Second, 100)}, 100, true},
+		"tie goes earlier":   {[]Sample{at(2*time.Second, 90), at(-2*time.Second, 100)}, 100, true},
+		"same instant first": {[]Sample{at(0, 100), at(0, 90)}, 100, true},
+		"outside the reach":  {[]Sample{at(-2*time.Second-time.Millisecond, 90), at(3*time.Second, 100)}, 0, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, found := NearestBPM(tc.samples, target); got != tc.want || found != tc.found {
+				t.Fatalf("NearestBPM = %d %v, want %d %v", got, found, tc.want, tc.found)
 			}
 		})
 	}

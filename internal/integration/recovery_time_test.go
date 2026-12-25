@@ -2,6 +2,7 @@ package integration
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"testing"
@@ -109,12 +110,12 @@ func TestRecoveryTimeRoutePopulated(t *testing.T) {
 	endB := startB.Add(30 * time.Minute)
 	seedRecoverySamples(t, s, trackB, startB,
 		recoverySampleSeed{at: startB, bpm: 100},
-		recoverySampleSeed{at: endB.Add(-time.Minute), bpm: 150},
 		recoverySampleSeed{at: endB, bpm: 140},
-		recoverySampleSeed{at: endB.Add(time.Minute), bpm: 126},
 	)
 	sixtyOne := 61
 	seedRecoveryEffect(t, s, endB, &sixtyOne, false)
+	seedRecoveryAllDaySample(t, s, startB.Add(59*time.Minute), "0x57", 150)
+	seedRecoveryAllDaySample(t, s, startB.Add(61*time.Minute), "0x57", 126)
 	body := decodeRecoveryTime(t, s, "date=2026-12-06")
 	if body.DayKey != "2026-12-06" || body.WorkoutID == nil || *body.WorkoutID != idB {
 		t.Fatalf("populated body = %+v, want workout %s (not %s)", body, idB, idA)
@@ -279,22 +280,165 @@ func TestRecoveryTimeHRDropFromAllDayHeartRate(t *testing.T) {
 	}
 }
 
-func TestRecoveryTimeHRDropNullWhenAfterSampleMissing(t *testing.T) {
+func seedDropWorkout(t *testing.T, s *stack, start, end time.Time) string {
+	t.Helper()
+	if _, err := s.sql.Exec(t.Context(), `INSERT INTO activities
+		(started_at, kind, ended_at, sport_type, sport_name, has_detail, observed_at, session_id, track_id)
+		VALUES ($1, 'workout', $2, 92, 'Badminton', true, $1, 'recovery-session', $3)`,
+		start, end, start.Unix()); err != nil {
+		t.Fatalf("seed workout: %v", err)
+	}
+	return "w" + strconv.FormatInt(start.Unix(), 10)
+}
+
+func putDropPhoneWorkout(t *testing.T, s *stack, start, end time.Time, samples ...any) string {
+	t.Helper()
+	reply := workoutReply(t, s, workoutBody(t, map[string]any{
+		"clientId": "drop_phone", "sportId": "badminton", "state": "finished",
+		"startedAt": formatUTC(start), "endedAt": end.Format(time.RFC3339Nano),
+		"pauses": []any{}, "samples": append([]any{}, samples...),
+	}), "drop_phone")
+	id, _ := reply["id"].(string)
+	return id
+}
+
+func wantHRDrop(t *testing.T, s *stack, id string, want *int) {
+	t.Helper()
+	detail, _ := decodeActivityDetail(t, s, id)
+	if optionalIntText(detail.HrDropBpm) != optionalIntText(want) {
+		t.Fatalf("hrDropBpm of %s = %s, want %s", id, optionalIntText(detail.HrDropBpm), optionalIntText(want))
+	}
+}
+
+func TestHRDropUsesTheWorkoutsOwnEnd(t *testing.T) {
+	start := time.Date(2026, 12, 6, 16, 0, 0, 0, time.UTC)
+	end := start.Add(30 * time.Minute)
+	midnight := time.Date(2026, 12, 6, 18, 30, 0, 0, time.UTC)
+	allDay := func(t *testing.T, s *stack, end time.Time, before, after int) {
+		t.Helper()
+		seedRecoveryAllDaySample(t, s, end.Add(-time.Minute), "0x55", before)
+		seedRecoveryAllDaySample(t, s, end.Add(time.Minute), "0x55", after)
+	}
+	linked := func(t *testing.T, s *stack, before int) {
+		t.Helper()
+		seedRecoverySamples(t, s, start.Unix(), start, recoverySampleSeed{at: start, bpm: 100},
+			recoverySampleSeed{at: end.Add(-time.Minute), bpm: before}, recoverySampleSeed{at: end, bpm: 140})
+	}
+	for name, tc := range map[string]struct {
+		seed func(t *testing.T, s *stack) string
+		want *int
+	}{
+		"effect at midnight, workout ended earlier": {func(t *testing.T, s *stack) string {
+			seedRecoveryEffect(t, s, midnight, new(600), false)
+			allDay(t, s, end, 150, 120)
+			return seedDropWorkout(t, s, start, end)
+		}, new(30)},
+		"no effect": {func(t *testing.T, s *stack) string {
+			allDay(t, s, end, 150, 120)
+			return seedDropWorkout(t, s, start, end)
+		}, new(30)},
+		"no effect, before from the strap's workout samples": {func(t *testing.T, s *stack) string {
+			linked(t, s, 155)
+			seedRecoveryAllDaySample(t, s, end.Add(time.Minute), "0x55", 120)
+			return seedDropWorkout(t, s, start, end)
+		}, new(35)},
+		"all-day before wins over the strap's workout samples": {func(t *testing.T, s *stack) string {
+			linked(t, s, 155)
+			allDay(t, s, end, 150, 120)
+			return seedDropWorkout(t, s, start, end)
+		}, new(30)},
+		"heart rate rose": {func(t *testing.T, s *stack) string {
+			allDay(t, s, end, 120, 136)
+			return seedDropWorkout(t, s, start, end)
+		}, new(-16)},
+		"ends after midnight": {func(t *testing.T, s *stack) string {
+			late := midnight.Add(14 * time.Minute)
+			allDay(t, s, late, 150, 120)
+			return seedDropWorkout(t, s, start, late)
+		}, new(30)},
+		"no after reading": {func(t *testing.T, s *stack) string {
+			linked(t, s, 155)
+			seedRecoveryAllDaySample(t, s, end.Add(-time.Minute), "0x55", 150)
+			seedRecoveryAllDaySample(t, s, end.Add(63*time.Second), "0x55", 120)
+			return seedDropWorkout(t, s, start, end)
+		}, nil},
+		"no before reading": {func(t *testing.T, s *stack) string {
+			seedRecoveryAllDaySample(t, s, end.Add(time.Minute), "0x55", 120)
+			return seedDropWorkout(t, s, start, end)
+		}, nil},
+		"shorter than a minute": {func(t *testing.T, s *stack) string {
+			short := start.Add(23 * time.Second)
+			allDay(t, s, short, 150, 120)
+			return seedDropWorkout(t, s, start, short)
+		}, nil},
+		"trimmed end": {func(t *testing.T, s *stack) string {
+			trimmed := end.Add(-10 * time.Minute)
+			allDay(t, s, end, 150, 120)
+			allDay(t, s, trimmed, 160, 145)
+			id := seedDropWorkout(t, s, start, end)
+			trim := fmt.Sprintf(`{"start":%q,"end":%q}`, formatUTC(start), formatUTC(trimmed))
+			if rec := patchActivity(t, s, appClient, id, trim); rec.Code != http.StatusNoContent {
+				t.Fatalf("trim status %d: %s", rec.Code, rec.Body.String())
+			}
+			return id
+		}, new(15)},
+		"late strap start, all-day readings": {func(t *testing.T, s *stack) string {
+			linked(t, s, 155)
+			seedRecoveryEffect(t, s, end.Add(26*time.Second), new(600), false)
+			allDay(t, s, end, 150, 120)
+			return seedDropWorkout(t, s, start, end)
+		}, new(30)},
+		"late strap start, only its shifted samples before": {func(t *testing.T, s *stack) string {
+			linked(t, s, 155)
+			seedRecoveryEffect(t, s, end.Add(26*time.Second), new(600), false)
+			seedRecoveryAllDaySample(t, s, end.Add(time.Minute), "0x55", 120)
+			return seedDropWorkout(t, s, start, end)
+		}, nil},
+		"late strap copy without an effect": {func(t *testing.T, s *stack) string {
+			linked(t, s, 155)
+			phoneEnd := end.Add(26 * time.Second)
+			seedRecoverySamples(t, s, start.Unix(), start, recoverySampleSeed{at: phoneEnd.Add(-time.Minute), bpm: 156})
+			seedRecoveryAllDaySample(t, s, phoneEnd.Add(time.Minute), "0x55", 120)
+			seedDropWorkout(t, s, start, end)
+			return putDropPhoneWorkout(t, s, start, phoneEnd)
+		}, nil},
+		"phone workout, no strap copy": {func(t *testing.T, s *stack) string {
+			allDay(t, s, end, 150, 120)
+			return putDropPhoneWorkout(t, s, start, end.Add(433*time.Millisecond))
+		}, new(30)},
+		"phone workout, before from the phone": {func(t *testing.T, s *stack) string {
+			linked(t, s, 155)
+			seedRecoveryAllDaySample(t, s, end.Add(time.Minute), "0x55", 120)
+			seedDropWorkout(t, s, start, end)
+			return putDropPhoneWorkout(t, s, start, end,
+				map[string]any{"ts": formatUTC(end.Add(-time.Minute)), "hr": 152})
+		}, new(32)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStack(t)
+			seedRecoverySession(t, s)
+			wantHRDrop(t, s, tc.seed(t, s), tc.want)
+		})
+	}
+}
+
+func TestHRDropOfSeveralWorkoutsWithOneEffect(t *testing.T) {
 	s := newStack(t)
 	seedRecoverySession(t, s)
-	start := time.Date(2026, 12, 7, 6, 0, 0, 0, time.UTC)
-	_, track := seedRecoveryWorkout(t, s, start)
-	end := start.Add(30 * time.Minute)
-	seedRecoverySamples(t, s, track, start,
-		recoverySampleSeed{at: start, bpm: 100},
-		recoverySampleSeed{at: end.Add(-time.Minute), bpm: 150},
-		recoverySampleSeed{at: end, bpm: 140},
-	)
-	sixty := 60
-	seedRecoveryEffect(t, s, end, &sixty, false)
-	figures := recoveryOf(t, s, start)
-	if figures.RecoveryHours == nil || *figures.RecoveryHours != 1 || figures.HRDropBpm != nil {
-		t.Fatalf("figures = %+v, want recoveryHours 1 and hrDropBpm null", figures)
+	first := time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC)
+	seedRecoveryEffect(t, s, first.Add(2*time.Hour+30*time.Minute), new(600), false)
+	for i := range 3 {
+		start := first.Add(time.Duration(i) * time.Hour)
+		end := start.Add(30 * time.Minute)
+		id := seedDropWorkout(t, s, start, end)
+		seedRecoverySamples(t, s, start.Unix(), start,
+			recoverySampleSeed{at: start, bpm: 100}, recoverySampleSeed{at: end, bpm: 140})
+		seedRecoveryAllDaySample(t, s, end.Add(-time.Minute), "0x57", 150)
+		seedRecoveryAllDaySample(t, s, end.Add(time.Minute), "0x57", 130-10*i)
+		wantHRDrop(t, s, id, new(20+10*i))
+		if hours := recoveryOf(t, s, start).RecoveryHours; (hours != nil) != (i == 2) {
+			t.Fatalf("workout %d recoveryHours = %s", i, optionalIntText(hours))
+		}
 	}
 }
 
