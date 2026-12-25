@@ -145,7 +145,7 @@ func (in Input) trendWeek(out lines) {
 		switch {
 		case count(days, oxygenBelow(90)) > 0:
 			out.add("trends.trends-spo2.w", "dips below 90")
-		case count(days, oxygenBelow(95)) == 0:
+		case count(days, below(95)) == 0:
 			out.add("trends.trends-spo2.w", "all in range")
 		case count(days, oxygenBelow(95)) == 1:
 			out.add("trends.trends-spo2.w", "a dip this week")
