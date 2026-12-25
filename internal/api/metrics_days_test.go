@@ -1,12 +1,12 @@
 package api
 
 import (
-	"encoding/json"
 	"math"
 	"strconv"
 	"testing"
 
 	"github.com/Anshuman115/heliolytics/internal/readiness"
+	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
 func TestContributorEffect(t *testing.T) {
@@ -45,22 +45,15 @@ func TestContributorEffect(t *testing.T) {
 	}
 }
 
-func TestEnrichComponentsDeltaInValueUnits(t *testing.T) {
-	raw := json.RawMessage(`{"components":[
-		{"name":"hrv","value":56.608,"x":4.0362,"center":4.0987},
-		{"name":"hrv_balance","value":4.0698,"x":4.0698,"center":4.0987},
-		{"name":"sleeping_hr","value":55.4,"x":55.4,"center":52.6},
-		{"name":"load","value":20,"x":20}
-	]}`)
-	var out struct {
-		Components []struct {
-			Name  string   `json:"name"`
-			Delta *float64 `json:"delta"`
-		} `json:"components"`
-	}
-	if err := json.Unmarshal(enrichComponents(raw, "2026-12-17", nil), &out); err != nil {
-		t.Fatal(err)
-	}
+func TestNightReadingsDeltaInValueUnits(t *testing.T) {
+	out := nightReadingsOf(store.DayMetric{DayKey: "2026-12-17", Readings: readiness.Result{
+		Components: []readiness.Component{
+			{Name: readiness.NameHRV, Value: new(56.608), X: new(4.0362), Center: new(4.0987)},
+			{Name: readiness.NameHRVBalance, Value: new(4.0698), X: new(4.0698), Center: new(4.0987)},
+			{Name: readiness.NameSleepingHR, Value: new(55.4), X: new(55.4), Center: new(52.6)},
+			{Name: readiness.NameLoad, Value: new(20.0), X: new(20.0)},
+		},
+	}}, nil)
 	want := map[string]*float64{
 		readiness.NameHRV:        new(56.608 - math.Exp(4.0987)),
 		readiness.NameHRVBalance: new(-0.0289),

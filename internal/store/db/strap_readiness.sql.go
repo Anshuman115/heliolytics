@@ -13,7 +13,7 @@ import (
 
 const listStrapReadiness = `-- name: ListStrapReadiness :many
 SELECT day_key, score, sleep_hrv_ms, sleep_rhr_bpm, hrv_score, skin_temp_score,
-       resting_hr_score, breathing_score
+       resting_hr_score, breathing_score, observed_at
 FROM strap_readiness
 WHERE NOT out_of_range
   AND day_key BETWEEN $1::date AND $2::date
@@ -26,14 +26,15 @@ type ListStrapReadinessParams struct {
 }
 
 type ListStrapReadinessRow struct {
-	DayKey         pgtype.Date `json:"day_key"`
-	Score          int16       `json:"score"`
-	SleepHrvMs     int16       `json:"sleep_hrv_ms"`
-	SleepRhrBpm    int16       `json:"sleep_rhr_bpm"`
-	HrvScore       pgtype.Int2 `json:"hrv_score"`
-	SkinTempScore  pgtype.Int2 `json:"skin_temp_score"`
-	RestingHrScore pgtype.Int2 `json:"resting_hr_score"`
-	BreathingScore pgtype.Int2 `json:"breathing_score"`
+	DayKey         pgtype.Date        `json:"day_key"`
+	Score          int16              `json:"score"`
+	SleepHrvMs     int16              `json:"sleep_hrv_ms"`
+	SleepRhrBpm    int16              `json:"sleep_rhr_bpm"`
+	HrvScore       pgtype.Int2        `json:"hrv_score"`
+	SkinTempScore  pgtype.Int2        `json:"skin_temp_score"`
+	RestingHrScore pgtype.Int2        `json:"resting_hr_score"`
+	BreathingScore pgtype.Int2        `json:"breathing_score"`
+	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
 }
 
 func (q *Queries) ListStrapReadiness(ctx context.Context, arg ListStrapReadinessParams) ([]ListStrapReadinessRow, error) {
@@ -54,6 +55,7 @@ func (q *Queries) ListStrapReadiness(ctx context.Context, arg ListStrapReadiness
 			&i.SkinTempScore,
 			&i.RestingHrScore,
 			&i.BreathingScore,
+			&i.ObservedAt,
 		); err != nil {
 			return nil, err
 		}

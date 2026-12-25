@@ -263,17 +263,15 @@ WHERE d.day_key = v.day_key
 WITH v AS (
   SELECT * FROM ROWS FROM (
     unnest(sqlc.arg(day_key)::date[]),
-    unnest(sqlc.arg(readiness)::numeric[]),
     unnest(sqlc.arg(components)::jsonb[]),
     unnest(sqlc.arg(skin_temp_dev_c)::numeric[])
-  ) AS t(day_key, readiness, components, skin_temp_dev_c)
+  ) AS t(day_key, components, skin_temp_dev_c)
 )
 UPDATE daily_metrics d SET
-  readiness = v.readiness::smallint,
   readiness_components = v.components,
   skin_temp_dev_c = v.skin_temp_dev_c::real,
   updated_at = clock_timestamp()
 FROM v
 WHERE d.day_key = v.day_key
-  AND (d.readiness, d.readiness_components, d.skin_temp_dev_c)
-      IS DISTINCT FROM (v.readiness::smallint, v.components, v.skin_temp_dev_c::real);
+  AND (d.readiness_components, d.skin_temp_dev_c)
+      IS DISTINCT FROM (v.components, v.skin_temp_dev_c::real);

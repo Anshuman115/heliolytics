@@ -306,7 +306,6 @@ func (t *Tx) WriteReadiness(ctx context.Context, rows []ReadinessUpdate) error {
 			continue
 		}
 		var c numCols
-		c.int(&params.Readiness, r.Score)
 		c.float(&params.SkinTempDevC, "skin_temp_dev_c", r.TempDeviationC)
 		if c.err != nil {
 			return c.err

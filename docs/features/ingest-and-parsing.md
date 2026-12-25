@@ -1,6 +1,6 @@
 # Ingest and parsing
 
-The phone uploads raw band bytes. The server decodes them into typed rows and stores the upload, which never changes after that. In the same transaction it derives the daily, load and readiness values.
+The phone uploads raw band bytes. The server decodes them into typed rows and stores the upload, which never changes after that. In the same transaction it derives the daily and load values and the night comparison.
 
 ## Request
 
@@ -39,7 +39,7 @@ The handler does not read the catalog. `parse.ParseCatalog` checks it inside the
 3. Write the session row and its exact raw bytes.
 4. Write the typed rows. Sleep and workout candidates go into their observation tables. The canonical winners are reconciled from the full candidate history.
 5. Refresh the coverage watermarks of the submitted types from the canonical rows.
-6. If a canonical value changed, run the rollups. They refresh the temperature wear flag, replace the auto activities in the changed intervals, and write the daily, load and readiness values.
+6. If a canonical value changed, run the rollups. They refresh the temperature wear flag, replace the auto activities in the changed intervals, and write the daily and load values and the night comparison.
 7. Read the per-type `dataThrough`, store the response in `ingest_results`, commit, and send the result.
 
 Any error rolls the transaction back. When the save deadlocks with a TimescaleDB compression job, the server rolls it back and runs it again, up to three times in all. A bad catalog or a missing parse clock refuses the whole upload: it leaves no session, no raw bytes, no samples, no coverage and no daily row. A structural failure inside one type (`invalid_framing`, `count_overflow`, `malformed_protobuf`, `missing_anchor`) fails only that type. The type leaves no decoded rows, even when a complete prefix came before the failure, and its coverage does not advance. The upload still stores every other type, and the failed type's bytes stay in `raw_blobs`. A record that stops short of its length is a structural failure: no type documents a padding byte, so no tail is ignored. A version byte or marker that the parser does not know is not a failure. That type stays raw, with status `raw_only`.

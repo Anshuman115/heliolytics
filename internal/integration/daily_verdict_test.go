@@ -11,13 +11,12 @@ import (
 
 func seedReadinessDay(t *testing.T, s *stack, day string, score *int, components string) {
 	t.Helper()
-	var readiness any
-	if score != nil {
-		readiness = *score
-	}
-	if _, err := s.sql.Exec(t.Context(), `INSERT INTO daily_metrics (day_key, readiness, readiness_components)
-		VALUES ($1::date, $2, $3::jsonb)`, day, readiness, components); err != nil {
+	if _, err := s.sql.Exec(t.Context(), `INSERT INTO daily_metrics (day_key, readiness_components)
+		VALUES ($1::date, $2::jsonb)`, day, components); err != nil {
 		t.Fatalf("seed readiness day %s: %v", day, err)
+	}
+	if score != nil {
+		seedStrapScore(t, s, day, *score)
 	}
 }
 
@@ -30,23 +29,26 @@ type verdictBody struct {
 	Days []struct {
 		DayKey  string  `json:"dayKey"`
 		Verdict *string `json:"verdict"`
+		Band    *string `json:"readinessBand"`
+		Status  string  `json:"readinessStatus"`
 	} `json:"days"`
 }
 
-func TestDailyMetricsVerdictBoundariesAndCalibratingNull(t *testing.T) {
+func TestDailyMetricsVerdictAndBandBoundaries(t *testing.T) {
 	s := newStack(t)
 	cases := []struct {
 		day   string
 		score *int
 		want  *string
+		band  *string
 	}{
-		{"2026-10-01", new(33), new("Rest")},
-		{"2026-10-02", new(34), new("Easy")},
-		{"2026-10-03", new(66), new("Easy")},
-		{"2026-10-04", new(67), new("Train")},
-		{"2026-10-05", new(79), new("Train")},
-		{"2026-10-06", new(80), new("Push")},
-		{"2026-10-07", nil, nil},
+		{"2026-10-01", new(59), new("Rest"), new("low")},
+		{"2026-10-02", new(60), new("Easy"), new("fair")},
+		{"2026-10-03", new(74), new("Easy"), new("fair")},
+		{"2026-10-04", new(75), new("Train"), new("good")},
+		{"2026-10-05", new(87), new("Train"), new("good")},
+		{"2026-10-06", new(88), new("Push"), new("good")},
+		{"2026-10-07", nil, nil, nil},
 	}
 	for _, tc := range cases {
 		if tc.score == nil {
@@ -72,6 +74,9 @@ func TestDailyMetricsVerdictBoundariesAndCalibratingNull(t *testing.T) {
 		}
 		if (got.Verdict == nil) != (tc.want == nil) || (got.Verdict != nil && *got.Verdict != *tc.want) {
 			t.Fatalf("%s verdict = %v, want %v", tc.day, formatOptional(got.Verdict), formatOptional(tc.want))
+		}
+		if formatOptional(got.Band) != formatOptional(tc.band) || (got.Status == "scored") != (tc.score != nil) {
+			t.Fatalf("%s band = %s status = %s, want %s", tc.day, formatOptional(got.Band), got.Status, formatOptional(tc.band))
 		}
 	}
 	var raw struct {

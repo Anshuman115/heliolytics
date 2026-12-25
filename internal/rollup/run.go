@@ -271,7 +271,6 @@ func computeReadiness(days []time.Time, nights map[int]readiness.Night,
 		}
 		ready = append(ready, store.ReadinessUpdate{
 			DayKey:         day,
-			Score:          res.Score,
 			Components:     components,
 			TempDeviationC: res.TempDeviationC,
 		})

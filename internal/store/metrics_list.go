@@ -3,8 +3,11 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -13,40 +16,44 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// DayMetric is one day. Its readiness is the strap's score; Readings compares
+// the night with the prior ones. StrapOnly marks a day with no measurements.
 type DayMetric struct {
-	DayKey              string
-	Steps               *int
-	AvgHr               *float64
-	RestingHr           *float64
-	HrvRmssd            *float64
-	RespRate            *float64
-	Spo2Avg             *float64
-	Spo2Min             *int
-	Spo2SleepAvg        *float64
-	Spo2SleepMin        *int
-	Spo2Samples         int
-	StressAvg           *float64
-	SkinTempNightC      *float64
-	SkinTempDeviationC  *float64
-	SleepScore          *int
-	SleepMins           *int
-	SleepDeepMins       *int
-	SleepRemMins        *int
-	SleepLightMins      *int
-	SleepWakeMins       *int
-	TimeInBedMins       *int
-	SleepEfficiencyPct  *int
-	NapCount            int
-	WorkoutCount        int
-	AutoActivityCount   int
-	WorkoutCalories     *int
-	TrainingLoad        *float64
-	PaiScore            *int
-	Readiness           *int
-	ReadinessStatus     *string
-	ReadinessBand       *string
-	ReadinessComponents json.RawMessage
-	UpdatedAt           time.Time
+	DayKey             string
+	Steps              *int
+	AvgHr              *float64
+	RestingHr          *float64
+	HrvRmssd           *float64
+	RespRate           *float64
+	Spo2Avg            *float64
+	Spo2Min            *int
+	Spo2SleepAvg       *float64
+	Spo2SleepMin       *int
+	Spo2Samples        int
+	StressAvg          *float64
+	SkinTempNightC     *float64
+	SkinTempDeviationC *float64
+	SleepScore         *int
+	SleepMins          *int
+	SleepDeepMins      *int
+	SleepRemMins       *int
+	SleepLightMins     *int
+	SleepWakeMins      *int
+	TimeInBedMins      *int
+	SleepEfficiencyPct *int
+	NapCount           int
+	WorkoutCount       int
+	AutoActivityCount  int
+	WorkoutCalories    *int
+	TrainingLoad       *float64
+	PaiScore           *int
+	Readiness          *int
+	ReadinessStatus    string
+	ReadinessBand      *string
+	Readings           readiness.Result
+	Strap              *StrapReadiness
+	StrapOnly          bool
+	UpdatedAt          time.Time
 }
 
 type SleepMetric struct {
@@ -89,74 +96,88 @@ func (s *Store) ListDays(ctx context.Context, from, to string) ([]DayMetric, err
 	if err != nil {
 		return nil, err
 	}
-	out := make([]DayMetric, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, dayMetricFromRow(r))
+	strap, err := s.strapReadinessByDay(ctx, fromDay, toDay)
+	if err != nil {
+		return nil, err
 	}
+	out := make([]DayMetric, 0, len(rows)+len(strap))
+	for _, r := range rows {
+		day, err := dayMetricFromRow(r)
+		if err != nil {
+			return nil, err
+		}
+		if score, ok := strap[day.DayKey]; ok {
+			day.setStrap(score)
+			delete(strap, day.DayKey)
+		}
+		out = append(out, day)
+	}
+	if len(strap) == 0 {
+		return out, nil
+	}
+	for key, score := range strap {
+		day := DayMetric{
+			DayKey:    key,
+			Readings:  readiness.Result{Components: []readiness.Component{}, Flags: []string{}},
+			StrapOnly: true,
+			UpdatedAt: score.observedAt,
+		}
+		day.setStrap(score)
+		out = append(out, day)
+	}
+	slices.SortFunc(out, func(a, b DayMetric) int { return strings.Compare(a.DayKey, b.DayKey) })
 	return out, nil
 }
 
-func dayMetricFromRow(r db.DailyMetric) DayMetric {
-	score := int2Val(r.Readiness)
-	components := json.RawMessage(nil)
+func (d *DayMetric) setStrap(strap StrapReadiness) {
+	d.Strap = &strap
+	d.Readiness = &strap.Score
+	d.ReadinessStatus = readiness.StatusScored
+	d.ReadinessBand = new(readiness.Band(strap.Score))
+}
+
+func dayMetricFromRow(r db.DailyMetric) (DayMetric, error) {
+	readings := readiness.Result{Components: []readiness.Component{}, Flags: []string{}}
 	if len(r.ReadinessComponents) > 0 {
-		components = json.RawMessage(r.ReadinessComponents)
+		if err := json.Unmarshal(r.ReadinessComponents, &readings); err != nil {
+			return DayMetric{}, fmt.Errorf("readings of %s: %w", dayKeyOf(r.DayKey), err)
+		}
+		// Older rows still carry a flag of the removed score weights.
+		readings.Flags = slices.DeleteFunc(readings.Flags, func(flag string) bool { return flag == "low_coverage" })
 	}
 	return DayMetric{
-		DayKey:              dayKeyOf(r.DayKey),
-		Steps:               int4Val(r.Steps),
-		AvgHr:               float4Val(r.AvgHr),
-		RestingHr:           float4Val(r.RestingHr),
-		HrvRmssd:            float4Val(r.HrvRmssdMs),
-		RespRate:            float4Val(r.RespRate),
-		Spo2Avg:             float4Val(r.Spo2Avg),
-		Spo2Min:             int2Val(r.Spo2Min),
-		Spo2SleepAvg:        float4Val(r.Spo2SleepAvg),
-		Spo2SleepMin:        int2Val(r.Spo2SleepMin),
-		Spo2Samples:         int(r.Spo2N),
-		StressAvg:           float4Val(r.StressAvg),
-		SkinTempNightC:      float4Val(r.SkinTempNightC),
-		SkinTempDeviationC:  float4Val(r.SkinTempDevC),
-		SleepScore:          int2Val(r.SleepScore),
-		SleepMins:           int2Val(r.SleepMins),
-		SleepDeepMins:       int2Val(r.SleepDeepMins),
-		SleepRemMins:        int2Val(r.SleepRemMins),
-		SleepLightMins:      int2Val(r.SleepLightMins),
-		SleepWakeMins:       int2Val(r.SleepWakeMins),
-		TimeInBedMins:       int2Val(r.TimeInBedMins),
-		SleepEfficiencyPct:  int2Val(r.SleepEfficiencyPct),
-		NapCount:            int(r.NapCount),
-		WorkoutCount:        int(r.WorkoutCount),
-		AutoActivityCount:   int(r.AutoActivityCount),
-		WorkoutCalories:     int4Val(r.WorkoutCalories),
-		TrainingLoad:        float4Val(r.Trimp),
-		PaiScore:            int2Val(r.PaiScore),
-		Readiness:           score,
-		ReadinessStatus:     readinessStatus(components),
-		ReadinessBand:       readinessBand(score),
-		ReadinessComponents: components,
-		UpdatedAt:           r.UpdatedAt.Time,
-	}
-}
-
-func readinessStatus(components json.RawMessage) *string {
-	if len(components) == 0 {
-		return nil
-	}
-	var wrapper struct {
-		Status string `json:"status"`
-	}
-	if err := json.Unmarshal(components, &wrapper); err != nil || wrapper.Status == "" {
-		return nil
-	}
-	return new(wrapper.Status)
-}
-
-func readinessBand(score *int) *string {
-	if score == nil {
-		return nil
-	}
-	return new(readiness.Band(*score))
+		DayKey:             dayKeyOf(r.DayKey),
+		Steps:              int4Val(r.Steps),
+		AvgHr:              float4Val(r.AvgHr),
+		RestingHr:          float4Val(r.RestingHr),
+		HrvRmssd:           float4Val(r.HrvRmssdMs),
+		RespRate:           float4Val(r.RespRate),
+		Spo2Avg:            float4Val(r.Spo2Avg),
+		Spo2Min:            int2Val(r.Spo2Min),
+		Spo2SleepAvg:       float4Val(r.Spo2SleepAvg),
+		Spo2SleepMin:       int2Val(r.Spo2SleepMin),
+		Spo2Samples:        int(r.Spo2N),
+		StressAvg:          float4Val(r.StressAvg),
+		SkinTempNightC:     float4Val(r.SkinTempNightC),
+		SkinTempDeviationC: float4Val(r.SkinTempDevC),
+		SleepScore:         int2Val(r.SleepScore),
+		SleepMins:          int2Val(r.SleepMins),
+		SleepDeepMins:      int2Val(r.SleepDeepMins),
+		SleepRemMins:       int2Val(r.SleepRemMins),
+		SleepLightMins:     int2Val(r.SleepLightMins),
+		SleepWakeMins:      int2Val(r.SleepWakeMins),
+		TimeInBedMins:      int2Val(r.TimeInBedMins),
+		SleepEfficiencyPct: int2Val(r.SleepEfficiencyPct),
+		NapCount:           int(r.NapCount),
+		WorkoutCount:       int(r.WorkoutCount),
+		AutoActivityCount:  int(r.AutoActivityCount),
+		WorkoutCalories:    int4Val(r.WorkoutCalories),
+		TrainingLoad:       float4Val(r.Trimp),
+		PaiScore:           int2Val(r.PaiScore),
+		ReadinessStatus:    readiness.StatusNoData,
+		Readings:           readings,
+		UpdatedAt:          r.UpdatedAt.Time,
+	}, nil
 }
 
 func (s *Store) ListSleep(ctx context.Context, from, to string) ([]SleepMetric, error) {

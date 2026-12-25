@@ -57,7 +57,6 @@ type LoadUpdate struct {
 
 type ReadinessUpdate struct {
 	DayKey         time.Time
-	Score          *int
 	Components     json.RawMessage
 	TempDeviationC *float64
 }

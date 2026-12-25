@@ -18,9 +18,9 @@ func TestYearTrendSparseWeeksAndLeapDay(t *testing.T) {
 	}
 	readiness := map[string]float64{
 		"2024-02-29": 80,
-		"2024-02-28": 60,
-		"2024-02-21": 50,
-		"2024-02-13": 20,
+		"2024-02-28": 70,
+		"2024-02-21": 60,
+		"2024-02-13": 59,
 	}
 	lookup := func(values map[string]float64) func(string) *float64 {
 		return func(key string) *float64 {
