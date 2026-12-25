@@ -12,10 +12,10 @@ func TestBand(t *testing.T) {
 		want  string
 	}{
 		{0, readiness.BandLow},
-		{33, readiness.BandLow},
-		{34, readiness.BandFair},
-		{66, readiness.BandFair},
-		{67, readiness.BandGood},
+		{59, readiness.BandLow},
+		{60, readiness.BandFair},
+		{74, readiness.BandFair},
+		{75, readiness.BandGood},
 		{100, readiness.BandGood},
 	}
 	for _, tc := range tests {

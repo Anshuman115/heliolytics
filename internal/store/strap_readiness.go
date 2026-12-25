@@ -5,17 +5,21 @@ import (
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
+	"github.com/Anshuman115/heliolytics/internal/readiness"
 	"github.com/Anshuman115/heliolytics/internal/store/db"
 )
 
-// StrapReadiness is the strap's own readiness score for one day. It is served
-// beside our readiness and never feeds it.
+// StrapReadiness is the strap's readiness for one day. Its score is the day's
+// readiness, and HoldingBack names the parts below the fair band.
 type StrapReadiness struct {
 	DayKey      string                   `json:"dayKey"`
 	Score       int                      `json:"score"`
 	SleepHrvMs  int                      `json:"sleepHrvMs"`
 	SleepRhrBpm int                      `json:"sleepRhrBpm"`
 	Components  StrapReadinessComponents `json:"components"`
+	HoldingBack []string                 `json:"holdingBack"`
+
+	observedAt time.Time
 }
 
 type StrapReadinessComponents struct {
@@ -23,6 +27,21 @@ type StrapReadinessComponents struct {
 	SkinTemp  *int `json:"skinTemp"`
 	RestingHr *int `json:"restingHr"`
 	Breathing *int `json:"breathing"`
+}
+
+func (c StrapReadinessComponents) holdingBack() []string {
+	out := []string{}
+	for _, part := range []struct {
+		name  string
+		score *int
+	}{
+		{"hrv", c.Hrv}, {"skinTemp", c.SkinTemp}, {"restingHr", c.RestingHr}, {"breathing", c.Breathing},
+	} {
+		if part.score != nil && *part.score < readiness.FairFrom {
+			out = append(out, part.name)
+		}
+	}
+	return out
 }
 
 // writeStrapReadiness stores one row per IST day. The greater strap update
@@ -63,12 +82,8 @@ func writeStrapReadiness(ctx context.Context, q *db.Queries, rows []health.Strap
 	return nil
 }
 
-// ListStrapReadiness returns the eligible strap scores of the days, by day key.
-func (s *Store) ListStrapReadiness(ctx context.Context, from, to string) (map[string]StrapReadiness, error) {
-	fromDay, toDay, err := dayBounds(from, to)
-	if err != nil {
-		return nil, err
-	}
+// strapReadinessByDay returns the eligible strap scores of the days, by day key.
+func (s *Store) strapReadinessByDay(ctx context.Context, fromDay, toDay time.Time) (map[string]StrapReadiness, error) {
 	rows, err := s.q.ListStrapReadiness(ctx, db.ListStrapReadinessParams{
 		FromDay: pgDate(fromDay),
 		ToDay:   pgDate(toDay),
@@ -79,17 +94,20 @@ func (s *Store) ListStrapReadiness(ctx context.Context, from, to string) (map[st
 	out := make(map[string]StrapReadiness, len(rows))
 	for _, r := range rows {
 		day := dayKeyOf(r.DayKey)
+		components := StrapReadinessComponents{
+			Hrv:       int2Val(r.HrvScore),
+			SkinTemp:  int2Val(r.SkinTempScore),
+			RestingHr: int2Val(r.RestingHrScore),
+			Breathing: int2Val(r.BreathingScore),
+		}
 		out[day] = StrapReadiness{
 			DayKey:      day,
 			Score:       int(r.Score),
 			SleepHrvMs:  int(r.SleepHrvMs),
 			SleepRhrBpm: int(r.SleepRhrBpm),
-			Components: StrapReadinessComponents{
-				Hrv:       int2Val(r.HrvScore),
-				SkinTemp:  int2Val(r.SkinTempScore),
-				RestingHr: int2Val(r.RestingHrScore),
-				Breathing: int2Val(r.BreathingScore),
-			},
+			Components:  components,
+			HoldingBack: components.holdingBack(),
+			observedAt:  r.ObservedAt.Time,
 		}
 	}
 	return out, nil

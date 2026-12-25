@@ -6,8 +6,11 @@ const (
 	BandGood = "good"
 
 	// GoodFrom and FairFrom are the lowest scores of the good and fair bands.
-	GoodFrom = 67
-	FairFrom = 34
+	GoodFrom = 75
+	FairFrom = 60
+
+	StatusScored = "scored"
+	StatusNoData = "no_data"
 )
 
 // Band names the display band of a readiness score.

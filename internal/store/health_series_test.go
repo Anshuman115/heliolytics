@@ -38,33 +38,18 @@ func TestListDaysKeepsExplicitNullsAndDisplayBands(t *testing.T) {
 	if got.Spo2Samples != 0 || got.NapCount != 0 || got.WorkoutCount != 0 || got.AutoActivityCount != 0 {
 		t.Fatalf("counts = %+v, want zero without measurements", got)
 	}
-	if got.Readiness != nil || got.ReadinessStatus != nil || got.ReadinessBand != nil {
-		t.Fatalf("readiness = %+v, want null", got)
-	}
-	if got.ReadinessComponents != nil {
-		t.Fatalf("components = %s, want null", got.ReadinessComponents)
+	if got.Readiness != nil || got.ReadinessStatus != "no_data" || got.ReadinessBand != nil {
+		t.Fatalf("readiness = %+v, want none", got)
 	}
 
-	if _, err := st.pool.Exec(ctx, `
-		UPDATE daily_metrics SET readiness = 70, pai_score = 0,
-		  readiness_components = '{"status":"scored"}'::jsonb
-		WHERE day_key = $1`, day); err != nil {
-		t.Fatalf("update readiness: %v", err)
+	if _, err := st.pool.Exec(ctx, `UPDATE daily_metrics SET pai_score = 0 WHERE day_key = $1`, day); err != nil {
+		t.Fatalf("update pai score: %v", err)
 	}
 	rows, err = st.ListDays(ctx, "2026-10-01", "2026-10-01")
 	if err != nil {
 		t.Fatalf("list days: %v", err)
 	}
 	got = rows[0]
-	if got.Readiness == nil || *got.Readiness != 70 {
-		t.Fatalf("readiness = %v", got.Readiness)
-	}
-	if got.ReadinessStatus == nil || *got.ReadinessStatus != "scored" {
-		t.Fatalf("readiness status = %v", got.ReadinessStatus)
-	}
-	if got.ReadinessBand == nil || *got.ReadinessBand != "good" {
-		t.Fatalf("readiness band = %v", got.ReadinessBand)
-	}
 	if got.PaiScore == nil || *got.PaiScore != 0 {
 		t.Fatalf("pai score = %v, want a measured zero", got.PaiScore)
 	}

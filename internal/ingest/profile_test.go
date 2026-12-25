@@ -97,7 +97,7 @@ func TestUpdateProfileDOBAndSexRecomputeLoad(t *testing.T) {
 		t.Fatalf("daily rows = %d, want 1", len(days))
 	}
 	if days[0].TrainingLoad == nil {
-		t.Fatalf("load = nil, want a computed TRIMP; components = %s", days[0].ReadinessComponents)
+		t.Fatalf("load = nil, want a computed TRIMP; readings = %+v", days[0].Readings)
 	}
 
 	cleared := store.ProfilePatch{

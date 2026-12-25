@@ -66,7 +66,7 @@ sort.Slice(out, func(i, j int) bool { return out[i].DayKey < out[j].DayKey })
 writeJSON(w, http.StatusOK, daysResponse{Days: out})
 ```
 
-`rangeBounds` reads `from` and `to`, applies the 30-day default and enforces the cap of 366 days. The context comes from the request, so a client that disconnects cancels the query. This handler does not parse blobs, run the detector or compute readiness. It reads stored rows.
+`rangeBounds` reads `from` and `to`, applies the 30-day default and enforces the cap of 366 days. The context comes from the request, so a client that disconnects cancels the query. This handler does not parse blobs, run the detector or compute anything. It reads stored rows.
 
 `writeStoreFailure` takes a fourth argument, `invalidCode`. When it is set, the function answers a store `InvalidRowError` with 422 and that code. The days route passes `""`, so an invalid row is a 500 here. A cancelled or expired context gets 503 `request_timeout`.
 
@@ -92,7 +92,7 @@ ORDER BY day_key ASC;
 
 sqlc turns each `sqlc.arg` name into a Go parameter. The query sends both ends of the range as parameters, never as pasted text, and both ends are inclusive. sqlc writes the Go code under `internal/store/db`. Edit the SQL, not the generated files.
 
-The row mapping decides nullability. A nullable column becomes a Go pointer, and nil means that the metric is missing. The store copies the stored readiness score and its `readiness_components` as they are. It derives `readinessStatus` from the components and `readinessBand` from the score. It does not compute the score again.
+The row mapping decides nullability. A nullable column becomes a Go pointer, and nil means that the metric is missing. The store decodes `readiness_components`, then sets the readiness score, status and band from the strap score of the same day in `strap_readiness`. A strap score on a day without a row adds a day with null readings.
 
 ## 5. JSON returns to the client
 

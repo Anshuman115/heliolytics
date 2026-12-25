@@ -39,7 +39,7 @@ The files in `internal/schema/migrations` are compiled into the server. The `mig
 | `workout_observations` | Every workout candidate that a session submitted |
 | `pai_scores` | Device PAI score with its record time and the part keys that supplied it |
 | `pai_records` | Every decoded PAI record by time, with the supplying part keys; flagged copies stay beside valid ones |
-| `strap_readiness` | `ch0049_08` strap scores, one eligible row per IST day (latest strap update); flagged copies stay per session. Never feeds `daily_metrics` |
+| `strap_readiness` | `ch0049_08` strap scores, one eligible row per IST day (latest strap update); flagged copies stay per session. The day's readiness; joined on read, not copied to `daily_metrics` |
 | `daily_metrics` | One row for each supported day, written by the rollup |
 | `coverage` | One watermark for each measured type |
 | `transfer_cursors` | One confirmed next START for each accepted part key |

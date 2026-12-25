@@ -81,7 +81,9 @@ func (h *metricsHandler) buildWeekSummary(ctx context.Context, weekStart time.Ti
 	}
 	daysByKey := make(map[string]store.DayMetric, len(dayRows))
 	for _, row := range dayRows {
-		daysByKey[row.DayKey] = row
+		if !row.StrapOnly {
+			daysByKey[row.DayKey] = row
+		}
 	}
 
 	activities, err := h.st.ListActivities(ctx, formatDay(dataFrom), formatDay(weekEnd))

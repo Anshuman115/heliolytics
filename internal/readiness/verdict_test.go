@@ -12,12 +12,12 @@ func TestVerdict(t *testing.T) {
 		want  string
 	}{
 		{0, readiness.VerdictRest},
-		{33, readiness.VerdictRest},
-		{34, readiness.VerdictEasy},
-		{66, readiness.VerdictEasy},
-		{67, readiness.VerdictTrain},
-		{79, readiness.VerdictTrain},
-		{80, readiness.VerdictPush},
+		{59, readiness.VerdictRest},
+		{60, readiness.VerdictEasy},
+		{74, readiness.VerdictEasy},
+		{75, readiness.VerdictTrain},
+		{87, readiness.VerdictTrain},
+		{88, readiness.VerdictPush},
 		{100, readiness.VerdictPush},
 	}
 	for _, tc := range tests {

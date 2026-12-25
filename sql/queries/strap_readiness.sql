@@ -36,7 +36,7 @@ WHERE NOT strap_readiness.out_of_range
 
 -- name: ListStrapReadiness :many
 SELECT day_key, score, sleep_hrv_ms, sleep_rhr_bpm, hrv_score, skin_temp_score,
-       resting_hr_score, breathing_score
+       resting_hr_score, breathing_score, observed_at
 FROM strap_readiness
 WHERE NOT out_of_range
   AND day_key BETWEEN sqlc.arg(from_day)::date AND sqlc.arg(to_day)::date

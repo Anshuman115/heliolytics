@@ -8,12 +8,12 @@ const (
 
 	// VerdictPushFrom, VerdictTrainFrom and VerdictEasyFrom are the lowest
 	// scores of the Push, Train and Easy verdicts.
-	VerdictPushFrom  = 80
-	VerdictTrainFrom = 67
-	VerdictEasyFrom  = 34
+	VerdictPushFrom  = 88
+	VerdictTrainFrom = 75
+	VerdictEasyFrom  = 60
 )
 
-// Verdict names the training verdict for a scored readiness score.
+// Verdict names the training verdict of a readiness score.
 func Verdict(score int) string {
 	switch {
 	case score >= VerdictPushFrom:

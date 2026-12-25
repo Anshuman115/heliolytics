@@ -149,8 +149,7 @@ func TestBulkDailyWritesKeepNullZeroAndNoOpSemantics(t *testing.T) {
 		}
 		return tx.WriteReadiness(ctx, []ReadinessUpdate{{
 			DayKey:         health.Day(2026, time.October, 2),
-			Score:          new(70),
-			Components:     []byte(`{"status":"scored"}`),
+			Components:     []byte(`{"baselineNights":5}`),
 			TempDeviationC: nil,
 		}})
 	})
@@ -161,8 +160,8 @@ func TestBulkDailyWritesKeepNullZeroAndNoOpSemantics(t *testing.T) {
 	if len(rows) != 1 || rows[0].TrainingLoad == nil || *rows[0].TrainingLoad != 12.5 {
 		t.Fatalf("training load = %+v", rows)
 	}
-	if rows[0].Readiness == nil || *rows[0].Readiness != 70 {
-		t.Fatalf("readiness = %v", rows[0].Readiness)
+	if rows[0].Readings.BaselineNights != 5 {
+		t.Fatalf("readings = %+v", rows[0].Readings)
 	}
 }
 

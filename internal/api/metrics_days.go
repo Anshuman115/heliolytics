@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"math"
 	"net/http"
 
@@ -65,15 +64,31 @@ type dayMetric struct {
 	TrainingLoad        *float64              `json:"trainingLoad"`
 	PaiScore            *int                  `json:"paiScore"`
 	Readiness           *int                  `json:"readiness"`
-	ReadinessStatus     *string               `json:"readinessStatus"`
+	ReadinessStatus     string                `json:"readinessStatus"`
 	ReadinessBand       *string               `json:"readinessBand"`
-	ReadinessComponents json.RawMessage       `json:"readinessComponents"`
+	ReadinessComponents nightReadings         `json:"readinessComponents"`
 	Verdict             *string               `json:"verdict"`
 	RecoveryBaseline    recoveryBaselineJSON  `json:"recoveryBaseline"`
 	SleepDebtMin        *int                  `json:"sleepDebtMin"`
 	HrvSdnn             *hrvSdnnSummary       `json:"hrvSdnn"`
 	StrapReadiness      *store.StrapReadiness `json:"strapReadiness"`
 	UpdatedAt           string                `json:"updatedAt"`
+}
+
+// nightReadings compares the night's readings with the prior nights. Its status
+// says only whether the strap scored the day.
+type nightReadings struct {
+	Status         string         `json:"status"`
+	BaselineNights int            `json:"baselineNights"`
+	Components     []nightReading `json:"components"`
+	Flags          []string       `json:"flags"`
+}
+
+type nightReading struct {
+	readiness.Component
+	Delta   *float64   `json:"delta"`
+	Effect  *string    `json:"effect"`
+	Series7 []*float64 `json:"series7"`
 }
 
 type recoveryBaselineJSON struct {
@@ -134,11 +149,6 @@ func (h *metricsHandler) days(w http.ResponseWriter, r *http.Request) {
 	for _, day := range energyDays {
 		energyByDay[day.DayKey] = day.TotalKcal
 	}
-	strapByDay, err := h.st.ListStrapReadiness(r.Context(), fromKey, toKey)
-	if err != nil {
-		writeStoreFailure(w, "days", err, "")
-		return
-	}
 	out := make([]dayMetric, 0, len(rows))
 	for _, row := range rows {
 		if row.DayKey < fromKey || row.DayKey > toKey {
@@ -148,16 +158,12 @@ func (h *metricsHandler) days(w http.ResponseWriter, r *http.Request) {
 		if kcal, ok := energyByDay[row.DayKey]; ok {
 			metric.DayCaloriesKcal = new(kcal)
 		}
-		if strap, ok := strapByDay[row.DayKey]; ok {
-			metric.StrapReadiness = &strap
-		}
 		out = append(out, metric)
 	}
 	writeJSON(w, http.StatusOK, daysResponse{Days: out})
 }
 
 func dayMetricOf(row store.DayMetric, sdnnByDay map[string]store.SdnnDay, ctx daysContext) dayMetric {
-	info := ctx.byDay[row.DayKey]
 	return dayMetric{
 		DayKey:              row.DayKey,
 		Steps:               row.Steps,
@@ -190,23 +196,18 @@ func dayMetricOf(row store.DayMetric, sdnnByDay map[string]store.SdnnDay, ctx da
 		Readiness:           row.Readiness,
 		ReadinessStatus:     row.ReadinessStatus,
 		ReadinessBand:       row.ReadinessBand,
-		ReadinessComponents: enrichComponents(row.ReadinessComponents, row.DayKey, ctx.byDay),
-		Verdict:             verdictOf(info),
+		ReadinessComponents: nightReadingsOf(row, ctx.byDay),
+		Verdict:             verdictOf(row.Readiness),
 		RecoveryBaseline:    recoveryBaselineOf(row.DayKey, ctx.byDay),
 		SleepDebtMin:        ctx.sleepDebt(row.DayKey),
 		HrvSdnn:             sdnnSummary(row.DayKey, sdnnByDay),
+		StrapReadiness:      row.Strap,
 		UpdatedAt:           formatInstant(row.UpdatedAt),
 	}
 }
 
-type dayReadiness struct {
-	status string
-	score  *int
-	values map[string]*float64
-}
-
 type daysContext struct {
-	byDay       map[string]dayReadiness
+	byDay       map[string]store.DayMetric
 	asleepMins  map[string]int
 	hasSleep    map[string]bool
 	sleepTarget *int
@@ -214,46 +215,19 @@ type daysContext struct {
 
 func newDaysContext(rows []store.DayMetric, sleeps []store.SleepMetric, target *int) daysContext {
 	ctx := daysContext{
-		byDay:       make(map[string]dayReadiness, len(rows)),
+		byDay:       make(map[string]store.DayMetric, len(rows)),
 		asleepMins:  make(map[string]int, len(sleeps)),
 		hasSleep:    make(map[string]bool, len(sleeps)),
 		sleepTarget: target,
 	}
 	for _, row := range rows {
-		ctx.byDay[row.DayKey] = readinessOf(row)
+		ctx.byDay[row.DayKey] = row
 	}
 	for _, sleep := range sleeps {
 		ctx.asleepMins[sleep.DayKey] += sleep.Row.TotalMins
 		ctx.hasSleep[sleep.DayKey] = true
 	}
 	return ctx
-}
-
-func readinessOf(row store.DayMetric) dayReadiness {
-	info := dayReadiness{score: row.Readiness, values: make(map[string]*float64)}
-	if row.ReadinessStatus != nil {
-		info.status = *row.ReadinessStatus
-	}
-	if len(row.ReadinessComponents) == 0 {
-		return info
-	}
-	var decoded struct {
-		Status     string `json:"status"`
-		Components []struct {
-			Name  string   `json:"name"`
-			Value *float64 `json:"value"`
-		} `json:"components"`
-	}
-	if err := json.Unmarshal(row.ReadinessComponents, &decoded); err != nil {
-		return info
-	}
-	if info.status == "" {
-		info.status = decoded.Status
-	}
-	for _, comp := range decoded.Components {
-		info.values[comp.Name] = comp.Value
-	}
-	return info
 }
 
 func (c daysContext) sleepDebt(dayKey string) *int {
@@ -267,15 +241,14 @@ func (c daysContext) sleepDebt(dayKey string) *int {
 	return &debt
 }
 
-func verdictOf(info dayReadiness) *string {
-	if info.status != readiness.StatusScored || info.score == nil {
+func verdictOf(score *int) *string {
+	if score == nil {
 		return nil
 	}
-	verdict := readiness.Verdict(*info.score)
-	return &verdict
+	return new(readiness.Verdict(*score))
 }
 
-func recoveryBaselineOf(dayKey string, byDay map[string]dayReadiness) recoveryBaselineJSON {
+func recoveryBaselineOf(dayKey string, byDay map[string]store.DayMetric) recoveryBaselineJSON {
 	day, err := health.ParseDay(dayKey)
 	if err != nil {
 		return recoveryBaselineJSON{}
@@ -283,12 +256,10 @@ func recoveryBaselineOf(dayKey string, byDay map[string]dayReadiness) recoveryBa
 	sum, nights := 0, 0
 	for offset := -recoveryBaselineDays; offset <= -1; offset++ {
 		key := formatDay(day.AddDate(0, 0, offset))
-		info, ok := byDay[key]
-		if !ok || info.status != readiness.StatusScored || info.score == nil {
-			continue
+		if score := byDay[key].Readiness; score != nil {
+			sum += *score
+			nights++
 		}
-		sum += *info.score
-		nights++
 	}
 	out := recoveryBaselineJSON{NightsScored: nights}
 	if nights > 0 {
@@ -298,57 +269,35 @@ func recoveryBaselineOf(dayKey string, byDay map[string]dayReadiness) recoveryBa
 	return out
 }
 
-func enrichComponents(raw json.RawMessage, dayKey string, byDay map[string]dayReadiness) json.RawMessage {
-	if len(raw) == 0 {
-		return raw
+func nightReadingsOf(row store.DayMetric, byDay map[string]store.DayMetric) nightReadings {
+	out := nightReadings{
+		Status:         row.ReadinessStatus,
+		BaselineNights: row.Readings.BaselineNights,
+		Components:     make([]nightReading, 0, len(row.Readings.Components)),
+		Flags:          row.Readings.Flags,
 	}
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &top); err != nil {
-		return raw
-	}
-	componentsRaw, ok := top["components"]
-	if !ok {
-		return raw
-	}
-	var components []map[string]json.RawMessage
-	if err := json.Unmarshal(componentsRaw, &components); err != nil {
-		return raw
-	}
-	day, err := health.ParseDay(dayKey)
+	day, err := health.ParseDay(row.DayKey)
 	if err != nil {
-		return raw
+		return out
 	}
-	for _, comp := range components {
-		name, _ := decodeString(comp["name"])
-		value := decodeFloat(comp["value"])
-		center := decodeFloat(comp["center"])
-		z := decodeFloat(comp["z"])
-		var delta *float64
-		if value != nil && center != nil {
-			v := *value - readiness.CenterInValueUnits(name, *center)
-			delta = &v
+	for _, comp := range row.Readings.Components {
+		reading := nightReading{
+			Component: comp,
+			Effect:    contributorEffect(comp.Name, comp.Z),
+			Series7:   make([]*float64, series7Days),
 		}
-		series := make([]*float64, series7Days)
+		if comp.Value != nil && comp.Center != nil {
+			reading.Delta = new(*comp.Value - readiness.CenterInValueUnits(comp.Name, *comp.Center))
+		}
 		for i := range series7Days {
 			key := formatDay(day.AddDate(0, 0, -(series7Days - 1 - i)))
-			if info, ok := byDay[key]; ok {
-				if v, ok := info.values[name]; ok {
-					series[i] = v
+			for _, other := range byDay[key].Readings.Components {
+				if other.Name == comp.Name {
+					reading.Series7[i] = other.Value
 				}
 			}
 		}
-		comp["delta"] = marshalOptional(delta)
-		comp["effect"] = marshalOptional(contributorEffect(name, z))
-		comp["series7"] = marshalJSON(series)
-	}
-	updated, err := json.Marshal(components)
-	if err != nil {
-		return raw
-	}
-	top["components"] = updated
-	out, err := json.Marshal(top)
-	if err != nil {
-		return raw
+		out.Components = append(out.Components, reading)
 	}
 	return out
 }
@@ -378,32 +327,6 @@ func contributorEffect(name string, z *float64) *string {
 	default:
 		return new("holdingBackALittle")
 	}
-}
-
-func decodeFloat(raw json.RawMessage) *float64 {
-	if len(raw) == 0 {
-		return nil
-	}
-	var out *float64
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil
-	}
-	return out
-}
-
-func marshalOptional[T any](value *T) json.RawMessage {
-	if value == nil {
-		return json.RawMessage("null")
-	}
-	return marshalJSON(*value)
-}
-
-func marshalJSON(value any) json.RawMessage {
-	out, err := json.Marshal(value)
-	if err != nil {
-		return json.RawMessage("null")
-	}
-	return out
 }
 
 func sdnnSummary(dayKey string, byDay map[string]store.SdnnDay) *hrvSdnnSummary {

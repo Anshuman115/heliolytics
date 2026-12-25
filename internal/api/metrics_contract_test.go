@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -69,9 +70,14 @@ func TestDailyMetricsKeepsNullsAndZeros(t *testing.T) {
 	if samples, ok := first["spo2Samples"].(float64); !ok || samples != 0 {
 		t.Fatalf("spo2Samples = %v, want 0", first["spo2Samples"])
 	}
-	for _, key := range []string{"readiness", "readinessStatus", "readinessBand", "readinessComponents"} {
-		if value, present := first[key]; !present || value != nil {
-			t.Fatalf("%s = %v (present=%v), want null", key, value, present)
+	for _, day := range body.Days {
+		for _, key := range []string{"readiness", "readinessBand", "verdict", "strapReadiness"} {
+			if value, present := day[key]; !present || value != nil {
+				t.Fatalf("%s %s = %v (present=%v), want null without a strap score", day["dayKey"], key, value, present)
+			}
+		}
+		if day["readinessStatus"] != "no_data" {
+			t.Fatalf("%s readinessStatus = %v", day["dayKey"], day["readinessStatus"])
 		}
 	}
 	if _, present := first["timeInBedMins"]; !present {
@@ -85,14 +91,9 @@ func TestDailyMetricsKeepsNullsAndZeros(t *testing.T) {
 	if kcal, ok := second["dayCaloriesKcal"].(float64); !ok || kcal != 1234 {
 		t.Fatalf("dayCaloriesKcal = %v, want 1234", second["dayCaloriesKcal"])
 	}
-	if second["readinessStatus"] != "scored" {
-		t.Fatalf("readinessStatus = %v", second["readinessStatus"])
-	}
-	if second["readinessBand"] != "fair" {
-		t.Fatalf("readinessBand = %v", second["readinessBand"])
-	}
-	if second["readinessComponents"] == nil {
-		t.Fatal("readinessComponents dropped")
+	want := map[string]any{"status": "no_data", "baselineNights": 20.0, "components": []any{}, "flags": []any{}}
+	if !reflect.DeepEqual(second["readinessComponents"], want) {
+		t.Fatalf("readinessComponents = %v, want %v", second["readinessComponents"], want)
 	}
 }
 

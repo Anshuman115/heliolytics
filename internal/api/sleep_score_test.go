@@ -119,6 +119,7 @@ func TestSleepScoreOfBandsRatingsAndUnscored(t *testing.T) {
 		wantAwake  string
 	}{
 		{"good", testInt(81), 462, testInt(81), new("good"), "onTrack", "helping"},
+		{"good low", testInt(67), 462, testInt(67), new("good"), "onTrack", "helping"},
 		{"fair top", testInt(66), 462, testInt(66), new("fair"), "onTrack", "helping"},
 		{"fair low", testInt(34), 462, testInt(34), new("fair"), "onTrack", "helping"},
 		{"low", testInt(33), 462, testInt(33), new("low"), "onTrack", "helping"},

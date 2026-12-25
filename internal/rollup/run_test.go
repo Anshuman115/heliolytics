@@ -86,11 +86,8 @@ func TestRunPersistsHonestZeroStepsAndExactDomain(t *testing.T) {
 	if days[0].Steps == nil || *days[0].Steps != 0 {
 		t.Fatalf("steps = %v, want the measured zero", days[0].Steps)
 	}
-	if len(days[0].ReadinessComponents) == 0 {
-		t.Fatal("readiness explanation must persist even without inputs")
-	}
-	if days[0].ReadinessStatus == nil || *days[0].ReadinessStatus != "no_data" {
-		t.Fatalf("readiness status = %v, want no_data", days[0].ReadinessStatus)
+	if len(days[0].Readings.Components) != 7 {
+		t.Fatalf("readings = %+v, want all seven even without inputs", days[0].Readings)
 	}
 }
 

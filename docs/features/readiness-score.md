@@ -1,32 +1,36 @@
 # Readiness and recovery
 
-Readiness is a Heliolytics score. It uses nightly vitals and the training load of the day before. It is not a clinical assessment, a diagnosis or a copy of a vendor score. The math is in `internal/readiness/readiness.go`. The inputs and the load come from `internal/rollup`.
+`readiness` is the strap's own readiness score of the day, from `ch0049_08`. Heliolytics does not compute a score. It adds the band, the verdict and a comparison of the night's readings with the prior nights. The score is not a clinical assessment or a diagnosis.
 
-## Output model
+The strap score is stored in `strap_readiness`. `ListDays` in `internal/store/metrics_list.go` joins it to the days, and every reader gets it there: the day rows, the recovery baseline, the year trend and compare. The band and the verdict are in `internal/readiness/band.go` and `verdict.go`. The comparison is in `readiness.go`.
 
-Each supported day stores one explanation. It has a status, the components in a fixed order, the flags and `baselineNights`.
+## Score, band and verdict
 
-| Status | Meaning | Score |
+| Score | Band | Verdict |
 |---|---|---|
-| `scored` | The HRV baseline is valid and has at least 14 prior nights | 0 to 100 |
-| `calibrating` | The HRV baseline is valid and has fewer than 14 prior nights | null |
-| `no_baseline` | Tonight's HRV exists, but its baseline does not | null |
-| `no_data` | Tonight's HRV is missing | null |
+| 88 to 100 | `good` | `Push` |
+| 75 to 87 | `good` | `Train` |
+| 60 to 74 | `fair` | `Easy` |
+| 0 to 59 | `low` | `Rest` |
 
-The band is for display only: `good` at 67 or more, `fair` at 34 to 66, `low` at 33 or less. A missing score has no band.
+The status is `scored` when the strap sent an eligible score for the day, and `no_data` otherwise. A day without a score has no band and no verdict. A day with a score and no other readings is still `scored`.
+
+`strapReadiness.holdingBack` names the strap's parts below 60, in the order `hrv`, `skinTemp`, `restingHr`, `breathing`. A part that the strap left unset is not named.
+
+The strap's sleep score has its own band: `good` at 67 or more, `fair` at 34 to 66, `low` at 33 or less.
 
 ## Inputs
 
 The nightly values come from the daily row of the same day. The rollup computes them only on a night with enough main sleep. It uses the union of the main sleep sessions of that day, and naps do not count.
 
-- HRV: the mean of the `0x49` RMSSD samples in the sleep union. Readiness uses the natural log of that mean.
+- HRV: the mean of the `0x49` RMSSD samples in the sleep union. The comparison uses the natural log of that mean.
 - Sleeping heart rate: the lowest five-minute mean of the `0x01` heart rate in the sleep union.
 - Respiration: the mean of the `0x38` samples in the sleep union.
 - Skin temperature: the mean of the on-wrist temperature samples in the sleep union.
 - Sleep: the device sleep score of the longest main sleep session.
 - Load: the TRIMP of the day before.
 
-A missing input is null, never zero. The score can be computed when the load and other optional components are missing.
+A missing input is null, never zero.
 
 ## Baseline and spread
 
@@ -46,25 +50,21 @@ The prior term makes the spread change smoothly as the night count grows. The sp
 | Respiration | 0.5 br/min | 0.25 |
 | Skin temperature | 0.35 C | 0.15 |
 
-## Components and weights
+## Components
 
-The components, in order, with their base weights:
+The components keep this order. `z` is the distance from the center in spreads.
 
-| Component | Weight | Sub-score |
-|---|---|---|
-| `hrv` | 0.30 | `clamp(50 + 25z, 0, 100)` |
-| `hrv_balance` | 0.15 | The same formula, with the mean log HRV of `[D-6, D]` and half the HRV spread |
-| `sleeping_hr` | 0.20 | `clamp(50 - 25z, 0, 100)` |
-| `sleep` | 0.15 | `clamp(sleep_score, 0, 100)` |
-| `skin_temp` | 0.10 | `clamp(50 - 25 * max(0, abs(z) - 1), 0, 50)` |
-| `resp_rate` | 0.05 | `clamp(50 - 25z, 0, 100)` |
-| `load` | 0.05 | `clamp(50 - 25 * (ratio - 1), 0, 75)` |
+| Component | Compared with |
+|---|---|
+| `hrv` | The log HRV baseline |
+| `hrv_balance` | The log HRV baseline, with the mean log HRV of `[D-6, D]` and half the spread |
+| `sleeping_hr` | Its baseline |
+| `sleep` | Nothing; only the value is stored |
+| `skin_temp` | Its baseline |
+| `resp_rate` | Its baseline |
+| `load` | Nothing; the value is the TRIMP of the day before, and `n` counts the valid days in `[D-28, D-1]` |
 
-A higher HRV never lowers the HRV sub-score. The sub-score reaches 100 at two standard deviations above the center. The score has no high-HRV penalty. The sleep score is used as the device reports it.
-
-HRV balance needs at least three valid nights in the seven-day window and a valid HRV baseline. Load uses `ratio = trimp(D-1) / max(chronic_mean, 10)`. The chronic mean needs at least 14 valid daily TRIMP values in `[D-28, D-1]`. A recorded day with zero load is valid, and it gets the cap of 75.
-
-The weights of the present components are scaled to sum to 1, so the stored points sum to the raw score. In the `no_data` and `no_baseline` states, the available components still show their values and scaled weights. The top-level score and raw value stay null.
+HRV balance needs at least three valid nights in the seven-day window and a valid HRV baseline. `baselineNights` is the number of prior nights in the HRV baseline.
 
 ## Training load
 
@@ -90,27 +90,28 @@ A covered day whose minutes are all below the 0.30 threshold reports exactly 0. 
 
 ## Persistence and recomputation
 
-Readiness runs after the daily aggregates and the load, inside the ingest, profile and rebuild transactions.
+The comparison runs after the daily aggregates and the load, inside the ingest, profile and rebuild transactions.
 
-- Only supported days get rows. A gap or a removed day is a missing input and is never stored as a `no_data` row.
-- The stored explanation always has the status, every component, the flags, `baselineNights` and the temperature deviation.
-- A change to the birth date or sex, including a clear, recomputes every stored load and readiness value. A change to the name, height or weight does not.
+- Only days with measurements get a stored row. A day with only a strap score is served with null readings and no components.
+- The stored comparison has every component, the flags and `baselineNights`. The temperature deviation has its own column.
+- A change to the birth date or sex, including a clear, recomputes every stored load and comparison. A change to the name, height or weight does not.
 - The rollup recomputes from the earliest affected day through today or the latest supported day. A change to an older night therefore also refreshes the later resting heart rate baselines.
+
+The column `daily_metrics.readiness` is not used. It can hold old values.
 
 ## Flags
 
 The flags appear in this order:
 
 1. `missing:<component>` for each absent input, in component order.
-2. `baseline_stale:<component>` for each present input without a usable baseline.
+2. `baseline_stale:<component>` for each present input without a usable baseline. For `load` it means fewer than 14 valid days in `[D-28, D-1]`.
 3. `temp_high` at `z >= 2`, or `temp_low` at `z <= -2`.
-4. `load_spike` when all seven acute days and the chronic baseline are valid and `mean7 / max(chronic, 10) >= 1.5`.
-5. `low_coverage` when the base weights of the scored components sum to less than 0.70.
+4. `load_spike` when all seven acute days and at least 14 days of the last 28 are valid and `mean7 / max(mean28, 10) >= 1.5`.
 
 `load_spike` compares the recent strain only. It does not predict injury.
 
 ## Limitations
 
-The weights, priors, thresholds, prior strength, bands and coverage floor are Heliolytics choices. They are not validated medicine, and no universal industry formula exists. If you change one of them, replay a test database into a fresh target and compare the results.
+The strap's formula is not published. The band and verdict limits, the priors and the floors are Heliolytics choices and are not validated medicine. If you change a prior or a floor, replay a test database into a fresh target and compare the results.
 
 A temperature sample is on wrist when it is unflagged, within 0 to 50 C, and a usable `0x01` activity minute exists in the same minute with the device's off-wrist flag clear. Blank, flagged, off-wrist or missing activity gives off wrist. A valid heart rate is not required.
