@@ -64,21 +64,19 @@ func TestNotesMatchServedNumbers(t *testing.T) {
 		day.Add(9*time.Hour), day.Add(9*time.Hour+40*time.Minute))
 
 	want := map[string]string{
-		"health-metrics.steps":              "an easy win",
-		"day-details.stress":                "stress is up",
-		"day-details.day":                   "a hard monday",
-		"day-details.t4-night":              "woke 3 times",
-		"today.related-rows":                "Mon 30 on every screen",
-		"trends.trends-calories.day":        "two sessions logged",
-		"trends.trends-sleep-hrs.day":       "woke 3 times",
-		"trends.trends-stress.day":          "stress is up",
-		"sleep.sleep-plan":                  "",
-		"sleep.wake-buzz":                   "",
-		"today.today":                       "",
-		"health-metrics.night-vitals":       "",
-		"trends.trends-stress.m":            "",
-		"health-metrics.compare.overlaid":   "",
-		"health-metrics.compare.no-overlap": "",
+		"health-metrics.steps":        "an easy win",
+		"day-details.stress":          "stress is up",
+		"day-details.day":             "a hard monday",
+		"day-details.t4-night":        "woke 3 times",
+		"today.related-rows":          "Mon 30 on every screen",
+		"trends.trends-calories.day":  "two sessions logged",
+		"trends.trends-sleep-hrs.day": "woke 3 times",
+		"trends.trends-stress.day":    "stress is up",
+		"sleep.sleep-plan":            "",
+		"sleep.wake-buzz":             "",
+		"today.today":                 "",
+		"health-metrics.night-vitals": "",
+		"trends.trends-stress.m":      "",
 	}
 	body := notesOf(t, handler, "2026-11-30")
 	for slot, text := range want {

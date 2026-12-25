@@ -28,13 +28,17 @@ func (in Input) trendDay(out lines) {
 	if in.Workouts > 0 {
 		out.add("trends.trends-calories.day", plural(in.Workouts, "session")+" logged")
 	}
+	sleptThrough := ""
+	if in.Wakes != nil && *in.Wakes == 0 {
+		sleptThrough = "slept through"
+	}
 	if in.SleepWakeMins != nil && in.InBedMins != nil && *in.InBedMins > 0 {
 		pct := int(math.Round(float64(*in.SleepWakeMins) * 100 / float64(*in.InBedMins)))
-		out.add("trends.trends-efficiency.day", pick(pct == 0, "slept through", words(pct)+" percent awake"))
+		out.add("trends.trends-efficiency.day", pick(pct == 0, sleptThrough, words(pct)+" percent awake"))
 	}
 	if in.SleepWakeMins != nil {
 		out.add("trends.trends-in-bed.day",
-			pick(*in.SleepWakeMins == 0, "slept through", fmt.Sprintf("%dm awake", *in.SleepWakeMins)))
+			pick(*in.SleepWakeMins == 0, sleptThrough, fmt.Sprintf("%dm awake", *in.SleepWakeMins)))
 	}
 	if half := len(in.DayHRV) / 2; len(in.DayHRV) >= minPoints {
 		change := tidy(mean(in.DayHRV[len(in.DayHRV)-half:]) - mean(in.DayHRV[:half]))
