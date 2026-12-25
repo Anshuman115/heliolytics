@@ -149,9 +149,10 @@ func TestActivityDetailStrapWorkoutZonesAndRecovery(t *testing.T) {
 		detailSampleSeed{at: start, bpm: 90},
 		detailSampleSeed{at: end.Add(-time.Minute), bpm: 150},
 		detailSampleSeed{at: end, bpm: 140},
-		detailSampleSeed{at: end.Add(time.Minute), bpm: 126},
 	)
 	seedDetailEffect(t, s, end, 61, end)
+	seedRecoverySession(t, s)
+	seedRecoveryAllDaySample(t, s, end.Add(time.Minute), "0x57", 126)
 
 	id := "w" + strconv.FormatInt(start.Unix(), 10)
 	body, raw := decodeActivityDetail(t, s, id)

@@ -51,83 +51,136 @@ func (s *Store) ListRecoveryInputs(ctx context.Context, day time.Time) (Recovery
 	return out, nil
 }
 
-// WorkoutRecovery returns recovery hours and heart-rate drop for a served
-// workout that has a strap record, using the record's served bounds.
+// WorkoutRecovery returns recovery hours and heart-rate drop for a served phone
+// or strap workout.
 func (s *Store) WorkoutRecovery(ctx context.Context, served ServedActivity) (WorkoutRecoveryFigures, error) {
-	start, ok := served.StrapWorkoutStart()
-	if !ok || served.Kind != health.KindWorkout {
+	start, hasStrap := served.StrapWorkoutStart()
+	if served.Kind != health.KindWorkout || !hasStrap && served.Origin != ActivityOriginPhone {
 		return WorkoutRecoveryFigures{}, nil
 	}
-	samples, err := s.linkedWorkoutHRSamples(ctx, start)
-	if err != nil {
-		return WorkoutRecoveryFigures{}, err
-	}
-	if len(samples) == 0 {
-		return WorkoutRecoveryFigures{}, nil
-	}
-	lastSample := samples[len(samples)-1].At
-	own := recoveryWorkout(served, samples[0].At, lastSample)
-	if own.SpanEnd.Before(own.SpanStart) {
-		return WorkoutRecoveryFigures{}, nil
-	}
-	effects, err := s.recoveryEffectsBetween(ctx, served.Row.StartedAt, own.LatestEffectEnd())
-	if err != nil {
-		return WorkoutRecoveryFigures{}, err
-	}
-	if len(effects) == 0 {
-		return WorkoutRecoveryFigures{}, nil
-	}
-	workouts, err := s.workoutSampleSpans(ctx, effects[0].EndTime, effects[len(effects)-1].EndTime)
-	if err != nil {
-		return WorkoutRecoveryFigures{}, err
-	}
-	associated := recovery.Associate(effects, workouts)
-	effect, ok := associated[served.ID]
-	if !ok {
-		return WorkoutRecoveryFigures{}, nil
+	var linked []recovery.Sample
+	var err error
+	if hasStrap {
+		if linked, err = s.linkedWorkoutHRSamples(ctx, start); err != nil {
+			return WorkoutRecoveryFigures{}, err
+		}
 	}
 	var out WorkoutRecoveryFigures
-	if effect.RecoveryMin != nil {
-		hours := recovery.WindowHours(*effect.RecoveryMin)
-		out.RecoveryHours = &hours
-	}
-	// After a late start the samples run early by the delay, so no drop is read.
-	if effect.EndTime.After(lastSample.Add(recovery.EndSlack)) {
-		return out, nil
-	}
-	samples, err = s.hrDropSamples(ctx, effect.EndTime, samples)
-	if err != nil {
+	if out.RecoveryHours, err = s.workoutRecoveryHours(ctx, served, linked); err != nil {
 		return WorkoutRecoveryFigures{}, err
 	}
-	out.HRDropBpm = recovery.HRDrop(samples, effect.EndTime)
+	if out.HRDropBpm, err = s.workoutHRDrop(ctx, served, linked); err != nil {
+		return WorkoutRecoveryFigures{}, err
+	}
 	return out, nil
 }
 
-// hrDropSamples appends the all-day high-resolution readings within two
-// seconds of the after target, preferring 0x57 over 0x4C over 0x55 over 0x02
-// at one instant so HRDrop keeps the winner.
-func (s *Store) hrDropSamples(ctx context.Context, endTime time.Time, linked []recovery.Sample) ([]recovery.Sample, error) {
-	target := endTime.Add(time.Minute)
-	rows, err := s.ListHighResolutionHeartRate(ctx,
-		target.Add(-2*time.Second), target.Add(2*time.Second+time.Nanosecond))
+// workoutRecoveryHours needs an effect that belongs to the workout. The strap
+// keeps only its latest one, so most workouts have none.
+func (s *Store) workoutRecoveryHours(ctx context.Context, served ServedActivity, linked []recovery.Sample) (*int, error) {
+	if len(linked) == 0 {
+		return nil, nil
+	}
+	own := recoveryWorkout(served, linked[0].At, linked[len(linked)-1].At)
+	if own.SpanEnd.Before(own.SpanStart) {
+		return nil, nil
+	}
+	effects, err := s.recoveryEffectsBetween(ctx, served.Row.StartedAt, own.LatestEffectEnd())
+	if err != nil || len(effects) == 0 {
+		return nil, err
+	}
+	workouts, err := s.workoutSampleSpans(ctx, effects[0].EndTime, effects[len(effects)-1].EndTime)
 	if err != nil {
 		return nil, err
 	}
-	if len(rows) == 0 {
-		return linked, nil
+	effect, ok := recovery.Associate(effects, workouts)[served.ID]
+	if !ok || effect.RecoveryMin == nil {
+		return nil, nil
+	}
+	return new(recovery.WindowHours(*effect.RecoveryMin)), nil
+}
+
+// workoutHRDrop is the heart rate one minute before the served end minus the
+// one a minute after it, negative when it rose.
+func (s *Store) workoutHRDrop(ctx context.Context, served ServedActivity, linked []recovery.Sample) (*int, error) {
+	beforeAt, afterAt := served.Row.EndedAt.Add(-time.Minute), served.Row.EndedAt.Add(time.Minute)
+	if beforeAt.Before(served.Row.StartedAt) {
+		return nil, nil
+	}
+	after, ok, err := s.allDayBPM(ctx, afterAt)
+	if err != nil || !ok {
+		return nil, err
+	}
+	before, ok, err := s.allDayBPM(ctx, beforeAt)
+	if err == nil && !ok {
+		before, ok, err = s.workoutBPM(ctx, served, linked, beforeAt)
+	}
+	if err != nil || !ok {
+		return nil, err
+	}
+	return new(before - after), nil
+}
+
+// allDayBPM is the all-day high-resolution reading nearest to at, preferring
+// 0x57 over 0x4C over 0x55 over 0x02 at one instant.
+func (s *Store) allDayBPM(ctx context.Context, at time.Time) (int, bool, error) {
+	rows, err := s.ListHighResolutionHeartRate(ctx,
+		at.Add(-recovery.SampleReach), at.Add(recovery.SampleReach+time.Microsecond))
+	if err != nil {
+		return 0, false, err
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
-		if !rows[i].At.Equal(rows[j].At) {
-			return rows[i].At.Before(rows[j].At)
-		}
 		return hrSourceRank(rows[i].Source) < hrSourceRank(rows[j].Source)
 	})
-	out := make([]recovery.Sample, 0, len(linked)+len(rows))
-	out = append(out, linked...)
+	samples := make([]recovery.Sample, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, recovery.Sample{At: row.At, BPM: row.BPM})
+		samples = append(samples, recovery.Sample{At: row.At, BPM: row.BPM})
 	}
-	return out, nil
+	bpm, ok := recovery.NearestBPM(samples, at)
+	return bpm, ok, nil
+}
+
+// workoutBPM is the workout's own reading nearest to at: the phone's, else the
+// strap's.
+func (s *Store) workoutBPM(ctx context.Context, served ServedActivity, linked []recovery.Sample, at time.Time) (int, bool, error) {
+	if served.Origin == ActivityOriginPhone {
+		workout, err := s.GetFinishedPhoneWorkoutByID(ctx, served.ID)
+		if err != nil {
+			return 0, false, err
+		}
+		if workout != nil {
+			var samples []recovery.Sample
+			for _, sample := range workout.Samples {
+				if sample.HR != nil {
+					samples = append(samples, recovery.Sample{At: sample.TS, BPM: *sample.HR})
+				}
+			}
+			if bpm, ok := recovery.NearestBPM(samples, at); ok {
+				return bpm, true, nil
+			}
+		}
+	}
+	if len(linked) == 0 {
+		return 0, false, nil
+	}
+	late, err := s.strapStartedLate(ctx, served, linked[len(linked)-1].At)
+	if err != nil || late {
+		return 0, false, err
+	}
+	bpm, ok := recovery.NearestBPM(linked, at)
+	return bpm, ok, nil
+}
+
+// strapStartedLate reports a strap that began after the start the phone gave
+// it. Its samples then run early by the delay, so they end before the phone's
+// workout and before the strap's own effect.
+func (s *Store) strapStartedLate(ctx context.Context, served ServedActivity, lastSample time.Time) (bool, error) {
+	if served.StrapCopy != nil && served.OriginalEnd.After(served.StrapCopy.EndedAt.Add(recovery.EndSlack)) {
+		return true, nil
+	}
+	effects, err := s.recoveryEffectsBetween(ctx,
+		lastSample.Add(recovery.EndSlack+time.Microsecond), lastSample.Add(recovery.StartWindow+recovery.EndSlack))
+	return len(effects) > 0, err
 }
 
 func hrSourceRank(source string) int {

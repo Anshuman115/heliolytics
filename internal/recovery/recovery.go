@@ -1,5 +1,5 @@
 // Package recovery associates 0x3B workout effects with canonical workouts and
-// computes recovery windows and heart-rate drop.
+// computes recovery windows.
 package recovery
 
 import (
@@ -16,6 +16,9 @@ const EndSlack = 2 * time.Second
 // summary and samples from the start the phone gave it but an effect with its
 // own clock, so an effect follows them by that delay.
 const StartWindow = 120 * time.Second
+
+// SampleReach is how far a heart-rate reading may be from the wanted instant.
+const SampleReach = 2 * time.Second
 
 // Effect is one unflagged workout_effects row with an end time.
 type Effect struct {
@@ -42,7 +45,7 @@ func (w Workout) LatestEffectEnd() time.Time {
 	return w.SpanEnd.Add(StartWindow + EndSlack)
 }
 
-// Sample is one valid linked 0x06 heart-rate reading.
+// Sample is one valid heart-rate reading.
 type Sample struct {
 	At  time.Time
 	BPM int
@@ -145,60 +148,21 @@ func hoursLeft(readyAt, now time.Time) (int, bool) {
 	return int((remaining + time.Hour - 1) / time.Hour), false
 }
 
-// HRDrop returns the HR one minute before endTime minus one minute after it,
-// each the nearest valid sample within 2 seconds (ties earlier), or nil when
-// the before target is outside the sample span or a target has no sample.
-func HRDrop(samples []Sample, endTime time.Time) *int {
-	if len(samples) == 0 {
-		return nil
-	}
-	first, last := samples[0].At, samples[0].At
-	for _, sample := range samples[1:] {
-		if sample.At.Before(first) {
-			first = sample.At
-		}
-		if sample.At.After(last) {
-			last = sample.At
-		}
-	}
-	beforeTarget := endTime.Add(-time.Minute)
-	afterTarget := endTime.Add(time.Minute)
-	if beforeTarget.Before(first) || beforeTarget.After(last) {
-		return nil
-	}
-	before, ok := nearestBPM(samples, beforeTarget)
-	if !ok {
-		return nil
-	}
-	after, ok := nearestBPM(samples, afterTarget)
-	if !ok {
-		return nil
-	}
-	drop := before - after
-	return &drop
-}
-
-func nearestBPM(samples []Sample, target time.Time) (int, bool) {
+// NearestBPM returns the sample nearest to target within SampleReach. Ties go to
+// the earlier one, then to the first in samples.
+func NearestBPM(samples []Sample, target time.Time) (int, bool) {
 	found := false
 	var best Sample
 	var bestDistance time.Duration
 	for _, sample := range samples {
-		distance := sample.At.Sub(target)
-		if distance < 0 {
-			distance = -distance
-		}
-		if distance > 2*time.Second {
+		distance := sample.At.Sub(target).Abs()
+		if distance > SampleReach {
 			continue
 		}
 		if !found || distance < bestDistance ||
 			(distance == bestDistance && sample.At.Before(best.At)) {
-			best = sample
-			bestDistance = distance
-			found = true
+			best, bestDistance, found = sample, distance, true
 		}
 	}
-	if !found {
-		return 0, false
-	}
-	return best.BPM, true
+	return best.BPM, found
 }

@@ -219,9 +219,9 @@ func TestJoinedWorkoutDetailAndRecoveryTime(t *testing.T) {
 		recoverySampleSeed{at: pairStart, bpm: 100},
 		recoverySampleSeed{at: end.Add(-time.Minute), bpm: 150},
 		recoverySampleSeed{at: end, bpm: 140},
-		recoverySampleSeed{at: end.Add(time.Minute), bpm: 126},
 	)
 	seedRecoveryEffect(t, s, end, new(61), false)
+	seedRecoveryAllDaySample(t, s, end.Add(time.Minute), "0x57", 126)
 	id := putPhonePair(t, s, pairStart)
 	strapID := "w" + strconv.FormatInt(track, 10)
 	setRestingHR(t, s)
