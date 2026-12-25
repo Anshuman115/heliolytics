@@ -217,7 +217,6 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	goals := &goalsHandler{st: st, now: now}
 	checkIns := &checkInsHandler{st: st, now: now}
 	workouts := &workoutsHandler{st: st, now: now}
-	workoutPlans := &workoutPlansHandler{st: st, now: now}
 	sleepPlan := &sleepPlanHandler{st: st, now: now}
 	stepsDay := &stepsHandler{st: st, now: now}
 	yourNormal := &yourNormalHandler{st: st, now: now}
@@ -340,10 +339,6 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		},
 		"/api/notes": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(notes.get)},
-		},
-		"/api/workout-plans": {
-			http.MethodGet:  {protected: true, handler: http.HandlerFunc(workoutPlans.get)},
-			http.MethodPost: {protected: true, maxBody: maxWorkoutPlanBody, prepare: prepareWorkoutPlan, handler: http.HandlerFunc(workoutPlans.post)},
 		},
 		"/api/sleep-plan": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(sleepPlan.get)},

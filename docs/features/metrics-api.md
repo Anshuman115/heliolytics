@@ -56,8 +56,6 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `PUT /api/check-ins/{date}` | `phone` only | none | 204 with an empty body |
 | `PUT /api/workouts/{clientId}` | `phone` only | none | 200 with the stored `workout-session` |
 | `GET /api/notes` | token | none | One IST day's note lines by slot |
-| `GET /api/workout-plans` | token | none | `plans`: saved interval plans, newest first |
-| `POST /api/workout-plans` | `phone` only | none | 200 with the stored plan and its server `id` |
 | `GET /api/sleep-plan` | token | none | The sleep plan computed from goals, profile and stored wake times |
 | `PUT /api/sleep-plan` | `phone` only | none | 200 with the stored `sleep-plan` |
 | `GET /api/morning-summary` | token | none | One night ending on `date` against its plan |
@@ -263,12 +261,6 @@ Slots:
 | `workouts.summary.<activityId>` | One activity of the day |
 
 A week needs 4 recorded days and a month 20. The SpO2 lines for `w`, `m` and `6m` read the daily averages, and the `day` line the day's own readings. `6m` compares the last 90 days with the 90 before, and `y` the last 13 weeks with the first 13; each part needs 14 recorded days.
-
-## Workout plans
-
-`GET /api/workout-plans` returns `plans`, an array of saved interval plans newest first, ordered by creation time descending then `id`. An empty list is `[]`. Each plan carries `id`, `name`, `reps`, `repDistanceM`, `repSec`, `restSec` and `sportId`; `repDistanceM` and `repSec` are null for the unused side.
-
-`POST /api/workout-plans` accepts one strict JSON object with `id`, `name`, `reps`, `repDistanceM`, `repSec`, `restSec` and `sportId`. The app sends an empty `id`; the server ignores any submitted value and stores a new `id` of `wp_` followed by 16 lowercase hex characters. Valid plans have a non-empty `name`, `reps` above 0, `restSec` at least 0 and exactly one of `repDistanceM` and `repSec`. Any other value gets 400 `invalid_workout_plan` with a message naming the field, and stores nothing. A plan equal to a stored plan on `name`, `reps`, `repDistanceM`, `repSec`, `restSec` and `sportId` returns the stored plan and stores nothing. At most 10 distinct plans are stored; the next distinct create gets 422 `workout_plan_limit`. Success returns 200 with the stored plan. There is no update or delete route; saved workouts keep their own plan copy.
 
 ## Sleep plan and morning summary
 

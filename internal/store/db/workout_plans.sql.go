@@ -11,17 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const countWorkoutPlans = `-- name: CountWorkoutPlans :one
-SELECT count(*) FROM workout_plans
-`
-
-func (q *Queries) CountWorkoutPlans(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, countWorkoutPlans)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const insertWorkoutPlan = `-- name: InsertWorkoutPlan :exec
 INSERT INTO workout_plans (id, name, reps, rep_distance_m, rep_sec, rest_sec, sport_id, created_at)
 VALUES (
@@ -94,48 +83,4 @@ func (q *Queries) ListWorkoutPlans(ctx context.Context) ([]WorkoutPlan, error) {
 		return nil, err
 	}
 	return items, nil
-}
-
-const selectWorkoutPlanByFields = `-- name: SelectWorkoutPlanByFields :one
-SELECT id, name, reps, rep_distance_m, rep_sec, rest_sec, sport_id, created_at
-FROM workout_plans
-WHERE name = $1::text
-  AND reps = $2::int
-  AND rep_distance_m IS NOT DISTINCT FROM $3::int
-  AND rep_sec IS NOT DISTINCT FROM $4::int
-  AND rest_sec = $5::int
-  AND sport_id = $6::text
-LIMIT 1
-`
-
-type SelectWorkoutPlanByFieldsParams struct {
-	Name         string      `json:"name"`
-	Reps         int32       `json:"reps"`
-	RepDistanceM pgtype.Int4 `json:"rep_distance_m"`
-	RepSec       pgtype.Int4 `json:"rep_sec"`
-	RestSec      int32       `json:"rest_sec"`
-	SportID      string      `json:"sport_id"`
-}
-
-func (q *Queries) SelectWorkoutPlanByFields(ctx context.Context, arg SelectWorkoutPlanByFieldsParams) (WorkoutPlan, error) {
-	row := q.db.QueryRow(ctx, selectWorkoutPlanByFields,
-		arg.Name,
-		arg.Reps,
-		arg.RepDistanceM,
-		arg.RepSec,
-		arg.RestSec,
-		arg.SportID,
-	)
-	var i WorkoutPlan
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Reps,
-		&i.RepDistanceM,
-		&i.RepSec,
-		&i.RestSec,
-		&i.SportID,
-		&i.CreatedAt,
-	)
-	return i, err
 }
