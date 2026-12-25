@@ -148,7 +148,7 @@ The eight sample tables retain readings outside their time or value limits as `o
 
 ## Results
 
-The response has `sessionId`, `complete`, `types` and `warnings`. Each entry in `types` has `status`, `rows`, `dropped`, `flagged`, `trailingBytes`, `warnings` and `dataThrough`. `status` is `accepted`, `partial` or `raw_only`.
+The response has `sessionId`, `complete`, `types` and `warnings`. Each entry in `types` has `status`, `rows`, `dropped`, `flagged`, `warnings` and `dataThrough`. `status` is `accepted`, `partial` or `raw_only`.
 
 A type that failed structurally answers `partial` with `rows` 0 and `dropped` 0, and `complete` is false. It carries one warning, `type_rejected key=<code> reason=<failure code> offset=<byte offset>`, for example `type_rejected key=0x49 reason=invalid_framing offset=9`. The top-level `warnings` list repeats each of these warnings, sorted. The offset is the start of the first record that failed. A session with a failed type still answers 200, and an identical retry returns the same result. A catalog that does not validate still fails the whole request with 422 `invalid_catalog`.
 
