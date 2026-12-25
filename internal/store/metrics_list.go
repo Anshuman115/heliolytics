@@ -136,7 +136,7 @@ func (d *DayMetric) setStrap(strap StrapReadiness) {
 	d.ReadinessBand = new(readiness.Band(strap.Score))
 }
 
-func dayMetricFromRow(r db.DailyMetric) (DayMetric, error) {
+func dayMetricFromRow(r db.ListDailyMetricsRow) (DayMetric, error) {
 	readings := readiness.Result{Components: []readiness.Component{}, Flags: []string{}}
 	if len(r.ReadinessComponents) > 0 {
 		if err := json.Unmarshal(r.ReadinessComponents, &readings); err != nil {
@@ -287,14 +287,6 @@ func activityIDOf(kind string, startedAt time.Time) string {
 		prefix = "u"
 	}
 	return prefix + strconv.FormatInt(startedAt.Unix(), 10)
-}
-
-func int4FloatPtr(v pgtype.Int4) *float64 {
-	value := int4Val(v)
-	if value == nil {
-		return nil
-	}
-	return new(float64(*value))
 }
 
 func setEventCount(events []byte) *int {

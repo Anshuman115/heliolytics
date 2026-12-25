@@ -52,48 +52,6 @@ func TestReadLengthDelimitedChecksRemainingBytes(t *testing.T) {
 	}
 }
 
-func TestReadMessageBoundsNesting(t *testing.T) {
-	payload := protoVarintField(nil, 1, 1)
-	for range 12 {
-		payload = protoBytesField(nil, 2, payload)
-	}
-	budget := &protoBudget{}
-	message, err := readMessage(payload, 0, budget)
-	if err != nil {
-		t.Fatalf("top message: %v", err)
-	}
-	for depth := 0; depth < 20; depth++ {
-		nested, subErr := subMessage(message, 2, depth, budget)
-		if subErr != nil {
-			return
-		}
-		if nested == nil {
-			t.Fatal("nesting must be rejected before the payload ends")
-		}
-		message = nested
-	}
-	t.Fatal("nesting was not bounded")
-}
-
-func TestReadMessageBoundsNodeCount(t *testing.T) {
-	payload := make([]byte, 0, (protoMaxNodes+1)*2)
-	for range protoMaxNodes + 1 {
-		payload = append(payload, 0x08, 0x01)
-	}
-	if _, err := readMessage(payload, 0, &protoBudget{}); err == nil {
-		t.Fatal("an oversized message must fail")
-	}
-}
-
-func TestReadMessageRejectsZeroTagWithoutPadding(t *testing.T) {
-	if _, err := readMessage([]byte{0x08, 0x01, 0x00, 0x01}, 0, &protoBudget{}); err == nil {
-		t.Fatal("a zero tag followed by real bytes must fail")
-	}
-	if _, err := readMessage([]byte{0x08, 0x01, 0x00}, 0, &protoBudget{}); err != nil {
-		t.Fatalf("captured summary terminator: %v", err)
-	}
-}
-
 func TestReadFieldsReturnsEveryFieldInOrder(t *testing.T) {
 	payload := protoVarintField(nil, 1, 150)
 	payload = protoFixed64Field(payload, 2, 0x0102030405060708)

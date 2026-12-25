@@ -1,9 +1,3 @@
--- name: ListActivitiesRange :many
-SELECT sqlc.embed(activities)
-FROM activities
-WHERE day_key >= sqlc.arg(from_day) AND day_key <= sqlc.arg(to_day)
-ORDER BY started_at ASC, kind COLLATE "C" ASC;
-
 -- name: ListActivitiesOverlapping :many
 SELECT sqlc.embed(activities)
 FROM activities
@@ -124,4 +118,3 @@ WHERE kind = 'workout'
   AND (sqlc.narg(session_id)::text IS NULL OR session_id = sqlc.narg(session_id)::text)
 ORDER BY ended_at DESC
 LIMIT 1;
-

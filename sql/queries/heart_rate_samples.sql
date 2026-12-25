@@ -76,11 +76,6 @@ FROM computed
 GROUP BY day_key, day_start
 ORDER BY start_time ASC;
 
--- name: HeartRateDayBounds :many
-(SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
-UNION ALL
-(SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_range ORDER BY sampled_at DESC LIMIT 1);
-
 -- name: ListHeartRateMinuteMean :many
 SELECT date_trunc('minute', sampled_at)::timestamptz AS minute_at,
        source,
