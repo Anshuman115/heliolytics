@@ -41,7 +41,6 @@ type compareBody struct {
 	Metrics           []string         `json:"metrics"`
 	SharedDays        int              `json:"sharedDays"`
 	MovedTogetherDays int              `json:"movedTogetherDays"`
-	Link              *string          `json:"link"`
 	Series            []compareDayBody `json:"series"`
 }
 
@@ -79,9 +78,12 @@ func getCompare(t *testing.T, s *stack, query string) (*json.RawMessage, int, co
 func seedTrendDay(t *testing.T, s *stack, dayKey string, hrv, sleepScore, readiness *float64) {
 	t.Helper()
 	if _, err := s.sql.Exec(t.Context(), `INSERT INTO daily_metrics
-		(day_key, hrv_rmssd_ms, sleep_score, readiness)
-		VALUES ($1, $2, $3, $4)`, dayKey, hrv, sleepScore, readiness); err != nil {
+		(day_key, hrv_rmssd_ms, sleep_score)
+		VALUES ($1, $2, $3)`, dayKey, hrv, sleepScore); err != nil {
 		t.Fatalf("seed trend day %s: %v", dayKey, err)
+	}
+	if readiness != nil {
+		seedStrapScore(t, s, dayKey, int(*readiness))
 	}
 }
 
@@ -92,7 +94,7 @@ func TestYearTrendRouteContract(t *testing.T) {
 	t.Run("populated", func(t *testing.T) {
 		s := newStack(t)
 		seedTrendDay(t, s, today.Format(health.DateLayout), nil, nil, new(float64(80)))
-		seedTrendDay(t, s, today.AddDate(0, 0, -7).Format(health.DateLayout), nil, nil, new(float64(50)))
+		seedTrendDay(t, s, today.AddDate(0, 0, -7).Format(health.DateLayout), nil, nil, new(float64(60)))
 		seedTrendDay(t, s, today.AddDate(0, 0, -14).Format(health.DateLayout), nil, nil, new(float64(20)))
 
 		raw, status, body := getYearTrend(t, s, "readiness", "range=year")
@@ -129,7 +131,7 @@ func TestYearTrendRouteContract(t *testing.T) {
 		for _, seed := range []struct {
 			offset int
 			want   float64
-		}{{0, 80}, {-7, 50}, {-14, 20}} {
+		}{{0, 80}, {-7, 60}, {-14, 20}} {
 			week := mondayOf(today.AddDate(0, 0, seed.offset)).Format(health.DateLayout)
 			point, ok := byWeek[week]
 			if !ok || point.Avg == nil || *point.Avg != seed.want || point.DaysWithData != 1 {
@@ -257,8 +259,8 @@ func TestYearTrendPastEndClipsAndPagesWithoutGap(t *testing.T) {
 	sunday := from.AddDate(0, 0, -1)
 	seedTrendDay(t, s, day(wednesday), new(float64(50)), nil, new(float64(80)))
 	seedTrendDay(t, s, day(thursday), new(float64(90)), nil, new(float64(20)))
-	seedTrendDay(t, s, day(from), new(float64(40)), nil, new(float64(50)))
-	seedTrendDay(t, s, day(sunday), new(float64(70)), nil, new(float64(50)))
+	seedTrendDay(t, s, day(from), new(float64(40)), nil, new(float64(60)))
+	seedTrendDay(t, s, day(sunday), new(float64(70)), nil, new(float64(60)))
 
 	raw, status, page := getYearTrend(t, s, "hrv", "range=year&to="+day(wednesday))
 	if status != http.StatusOK {
@@ -363,16 +365,6 @@ func TestCompareRouteContract(t *testing.T) {
 			body.Metrics[0] != "sleepScore" || body.Metrics[1] != "hrv" {
 			t.Fatalf("compare header = %+v", body)
 		}
-		if body.Link != nil {
-			t.Fatalf("link = %q, want null", *body.Link)
-		}
-		var decoded map[string]json.RawMessage
-		if err := json.Unmarshal(*raw, &decoded); err != nil {
-			t.Fatalf("decode raw: %v", err)
-		}
-		if string(decoded["link"]) != "null" {
-			t.Fatalf("link raw = %s, want null", decoded["link"])
-		}
 		if body.SharedDays != 2 || body.MovedTogetherDays != 1 {
 			t.Fatalf("shared=%d together=%d, want 2/1", body.SharedDays, body.MovedTogetherDays)
 		}
@@ -411,7 +403,7 @@ func TestCompareRouteContract(t *testing.T) {
 		}
 		if body.Range != "month" || len(body.Metrics) != 2 || body.Metrics[0] != "hrv" ||
 			body.Metrics[1] != "readiness" || body.SharedDays != 0 || body.MovedTogetherDays != 0 ||
-			body.Link != nil || len(body.Series) != 0 {
+			len(body.Series) != 0 {
 			t.Fatalf("empty compare = %+v", body)
 		}
 	})

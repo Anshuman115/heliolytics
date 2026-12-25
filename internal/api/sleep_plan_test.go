@@ -94,7 +94,6 @@ func TestSleepPlanBedtimeUsesTomorrowsWake(t *testing.T) {
 			}
 			if err := st.PutSleepPlan(t.Context(), store.SleepPlan{
 				WakeWeekday: "06:30", WakeWeekend: "07:30", DaysMask: tc.mask,
-				UpdatedAt: tc.now.UTC(),
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -128,7 +127,7 @@ func TestSleepPlanEmptyAndPopulatedShapes(t *testing.T) {
 	var empty map[string]any
 	decodeJSON(t, rec, &empty)
 	wantKeys := []string{"bedtime", "daysMask", "nights", "nightsWorn", "sleepNeedMin",
-		"targetMin", "targetSource", "updatedAt", "wakeWeekday", "wakeWeekend", "windDownLeadMin"}
+		"targetMin", "targetSource", "wakeWeekday", "wakeWeekend", "windDownLeadMin"}
 	if len(empty) != len(wantKeys) {
 		t.Fatalf("empty keys = %v", empty)
 	}
@@ -143,7 +142,7 @@ func TestSleepPlanEmptyAndPopulatedShapes(t *testing.T) {
 	lead := 45
 	if err := st.PutSleepPlan(t.Context(), store.SleepPlan{
 		WakeWeekday: "06:30", WakeWeekend: "07:30", DaysMask: "1111111",
-		WindDownLeadMin: &lead, UpdatedAt: now.UTC(),
+		WindDownLeadMin: &lead,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +206,7 @@ func TestSleepPlanNightsWornIsLastFourteenDays(t *testing.T) {
 		lead := 45
 		if err := st.PutSleepPlan(t.Context(), store.SleepPlan{
 			WakeWeekday: "06:30", WakeWeekend: "07:30", DaysMask: "1111111",
-			WindDownLeadMin: &lead, UpdatedAt: now.UTC(),
+			WindDownLeadMin: &lead,
 		}); err != nil {
 			t.Fatal(err)
 		}

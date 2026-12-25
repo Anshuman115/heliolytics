@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/store/db"
 	"github.com/jackc/pgx/v5"
@@ -14,7 +13,6 @@ type SleepPlan struct {
 	WakeWeekend     string
 	DaysMask        string
 	WindDownLeadMin *int
-	UpdatedAt       time.Time
 }
 
 func (s *Store) GetSleepPlan(ctx context.Context) (*SleepPlan, error) {
@@ -38,7 +36,6 @@ func getSleepPlan(ctx context.Context, q *db.Queries) (*SleepPlan, error) {
 		WakeWeekend:     row.WakeWeekend,
 		DaysMask:        row.DaysMask,
 		WindDownLeadMin: int4Val(row.WindDownLeadMin),
-		UpdatedAt:       row.UpdatedAt.Time,
 	}, nil
 }
 
@@ -58,6 +55,5 @@ func putSleepPlan(ctx context.Context, q *db.Queries, plan SleepPlan) error {
 		WakeWeekend:     plan.WakeWeekend,
 		DaysMask:        plan.DaysMask,
 		WindDownLeadMin: int4Ptr(plan.WindDownLeadMin),
-		UpdatedAt:       tsAt(plan.UpdatedAt),
 	})
 }

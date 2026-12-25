@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/recovery"
@@ -23,18 +25,26 @@ func (h *metricsHandler) recoveryTime(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	inputs, err := h.st.ListRecoveryInputs(r.Context(), day)
+	out, err := h.recoveryTimeDay(r.Context(), day, now)
 	if err != nil {
 		writeStoreFailure(w, "recovery-time", err, "")
 		return
 	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *metricsHandler) recoveryTimeDay(ctx context.Context, day, now time.Time) (recoveryTimeResponse, error) {
+	inputs, err := h.st.ListRecoveryInputs(ctx, day)
+	if err != nil {
+		return recoveryTimeResponse{}, err
+	}
 	computed := recovery.Compute(day, now, inputs.Effects, inputs.Workouts)
-	writeJSON(w, http.StatusOK, recoveryTimeResponse{
+	return recoveryTimeResponse{
 		DayKey:      computed.DayKey,
 		HoursLeft:   computed.HoursLeft,
 		ReadyAt:     formatOptional(computed.ReadyAt),
 		WorkoutID:   computed.WorkoutID,
 		Recovered:   computed.Recovered,
 		WindowHours: computed.WindowHours,
-	})
+	}, nil
 }

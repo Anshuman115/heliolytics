@@ -7,32 +7,9 @@ const (
 	protoWireFixed64 = 1
 	protoWireBytes   = 2
 	protoWireFixed32 = 5
-	protoMaxDepth    = 8
 	protoMaxNodes    = 4096
 	protoMaxVarint   = 10
 )
-
-type protoMessage struct {
-	fields map[int][]protoValue
-}
-
-type protoValue struct {
-	varint bool
-	number uint64
-	bytes  []byte
-}
-
-type protoBudget struct {
-	nodes int
-}
-
-func (b *protoBudget) spend() error {
-	b.nodes++
-	if b.nodes > protoMaxNodes {
-		return fmt.Errorf("message holds more than %d values", protoMaxNodes)
-	}
-	return nil
-}
 
 func readUvarint(buf []byte, off int) (uint64, int, error) {
 	if off < 0 || off >= len(buf) {
@@ -65,86 +42,6 @@ func readLengthDelimited(buf []byte, off int) ([]byte, int, error) {
 	}
 	end := next + int(length)
 	return buf[next:end], end, nil
-}
-
-func readMessage(buf []byte, depth int, budget *protoBudget) (*protoMessage, error) {
-	if depth > protoMaxDepth {
-		return nil, fmt.Errorf("message nesting exceeds %d levels", protoMaxDepth)
-	}
-	message := &protoMessage{fields: make(map[int][]protoValue)}
-	offset := 0
-	for offset < len(buf) {
-		tag, next, err := readUvarint(buf, offset)
-		if err != nil {
-			return nil, err
-		}
-		field := int(tag >> 3)
-		wire := int(tag & 7)
-		if field == 0 {
-			if depth == 0 && buf[offset] == 0 && offset+1 == len(buf) {
-				break
-			}
-			return nil, fmt.Errorf("field number 0 at offset %d", offset)
-		}
-		if err := budget.spend(); err != nil {
-			return nil, err
-		}
-		offset = next
-		switch wire {
-		case protoWireVarint:
-			number, after, err := readUvarint(buf, offset)
-			if err != nil {
-				return nil, err
-			}
-			message.fields[field] = append(message.fields[field], protoValue{varint: true, number: number})
-			offset = after
-		case protoWireBytes:
-			payload, after, err := readLengthDelimited(buf, offset)
-			if err != nil {
-				return nil, err
-			}
-			message.fields[field] = append(message.fields[field], protoValue{bytes: payload})
-			offset = after
-		case protoWireFixed32:
-			if len(buf)-offset < 4 {
-				return nil, fmt.Errorf("fixed32 field %d at offset %d is truncated", field, offset)
-			}
-			offset += 4
-		case protoWireFixed64:
-			if len(buf)-offset < 8 {
-				return nil, fmt.Errorf("fixed64 field %d at offset %d is truncated", field, offset)
-			}
-			offset += 8
-		default:
-			return nil, fmt.Errorf("unsupported wire type %d for field %d", wire, field)
-		}
-	}
-	return message, nil
-}
-
-func subMessage(parent *protoMessage, field, depth int, budget *protoBudget) (*protoMessage, error) {
-	if parent == nil {
-		return nil, nil
-	}
-	for _, value := range parent.fields[field] {
-		if value.varint {
-			continue
-		}
-		return readMessage(value.bytes, depth+1, budget)
-	}
-	return nil, nil
-}
-
-func varintField(message *protoMessage, field int) (uint64, bool) {
-	if message == nil {
-		return 0, false
-	}
-	for _, value := range message.fields[field] {
-		if value.varint {
-			return value.number, true
-		}
-	}
-	return 0, false
 }
 
 type protoField struct {

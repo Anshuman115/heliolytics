@@ -36,7 +36,7 @@ func TestDailyHRUploadAndReplay(t *testing.T) {
 	if !res.Complete || res.Types["0x3A"].Rows != 3 || res.Types["0x3A"].Flagged != 2 || res.Types["0x3D"].Rows != 2 || res.Types["0x3A"].DataThrough != nil || res.Types["0x3D"].DataThrough != nil {
 		t.Fatalf("upload = %+v", res)
 	}
-	if capture := s.queryStrings(t, `SELECT extract(epoch FROM sampled_at)::bigint || ':' || tz_quarter_hours || ':' || bpm FROM daily_resting_hr WHERE bpm = 48`); !slices.Equal(capture, []string{"1782020813:22:48"}) {
+	if capture := s.queryStrings(t, `SELECT extract(epoch FROM sampled_at)::bigint || ':' || bpm FROM daily_resting_hr WHERE bpm = 48`); !slices.Equal(capture, []string{"1782020813:48"}) {
 		t.Fatalf("stored capture = %v", capture)
 	}
 	for _, tc := range []struct {
@@ -52,8 +52,8 @@ func TestDailyHRUploadAndReplay(t *testing.T) {
 	}
 
 	for _, target := range []*stack{s, replayIntoFreshDB(t, s)} {
-		rows := target.queryStrings(t, `SELECT extract(epoch FROM sampled_at)::bigint || ':' || tz_quarter_hours || ':' || bpm || ':' || out_of_range FROM daily_resting_hr ORDER BY sampled_at, out_of_range, bpm`)
-		want := []string{fmt.Sprintf("%d:22:30:false", beforeMidnight.Unix()), "1782020813:22:50:false", "1782020813:22:121:true", "1782020814:-56:120:false", "1782020814:22:121:true", "1782020815:22:29:true"}
+		rows := target.queryStrings(t, `SELECT extract(epoch FROM sampled_at)::bigint || ':' || bpm || ':' || out_of_range FROM daily_resting_hr ORDER BY sampled_at, out_of_range, bpm`)
+		want := []string{fmt.Sprintf("%d:30:false", beforeMidnight.Unix()), "1782020813:50:false", "1782020813:121:true", "1782020814:120:false", "1782020814:121:true", "1782020815:29:true"}
 		if !slices.Equal(rows, want) {
 			t.Fatalf("stored resting HR = %v, want %v", rows, want)
 		}

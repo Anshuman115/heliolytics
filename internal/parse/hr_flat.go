@@ -26,11 +26,7 @@ func parseHRFlat(source string, raw []byte, catalog Catalog, window Window) ([]h
 			at := epochUTC(int64(binary.LittleEndian.Uint32(page[pos:])))
 			bpm := int(page[pos+stride-1])
 			flagged := !window.contains(at) || bpm < minBPM || bpm > maxBPM
-			row := health.HeartRateSample{At: at, Source: source, BPM: bpm, OutOfRange: flagged}
-			if source == health.TypeHRManual {
-				row.TZQuarterHours = int8(page[pos+4])
-			}
-			set.put(at, flagged, row)
+			set.put(at, flagged, health.HeartRateSample{At: at, Source: source, BPM: bpm, OutOfRange: flagged})
 		}
 		offset += len(page)
 	}

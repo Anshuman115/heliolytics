@@ -39,12 +39,6 @@ func effectSignature(t *testing.T, s *stack) string {
 		FROM workout_effects t WHERE NOT out_of_range`)
 }
 
-func recoverySignature(t *testing.T, s *stack) string {
-	t.Helper()
-	return s.queryText(t, `SELECT count::text || ':' || encode(bpm, 'hex') || ':' || out_of_range::text
-		FROM workout_recovery_hr WHERE NOT out_of_range`)
-}
-
 func cursorText(t *testing.T, s *stack, partKey string) string {
 	t.Helper()
 	return s.queryText(t, `SELECT to_char(next_start AT TIME ZONE 'UTC',
@@ -210,29 +204,10 @@ func TestReplayRecoveryHRSameDayRetry(t *testing.T) {
 	if s.countWhere(t, "raw_blobs", "session_id = 'replay-recovery-0500'") != 1 {
 		t.Fatal("exact retry stored a second raw blob")
 	}
-	rowBefore := recoverySignature(t, s)
-
 	atB := time.Date(2026, 12, 19, 6, 2, 22, 0, time.UTC)
 	s.uploadOK(t, sessionPart(t, "replay-recovery-0602", atB, atB.Add(7*time.Second)),
 		catalog, map[string][]byte{"0x46": raw})
 
-	if n := s.count(t, "workout_recovery_hr"); n != 1 {
-		t.Fatalf("workout_recovery_hr rows = %d, want 1", n)
-	}
-	if keys := s.queryText(t, `SELECT count(*)::text || ':' ||
-		count(DISTINCT (track_id, flag_key))::text FROM workout_recovery_hr`); keys != "1:1" {
-		t.Fatalf("workout_recovery_hr keys = %s, want 1:1", keys)
-	}
-	owner := s.queryText(t, `SELECT count::text || ':' || octet_length(bpm)::text || ':' ||
-		session_id || ':' ||
-		to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-		FROM workout_recovery_hr`)
-	if want := "60:60:replay-recovery-0602:2026-12-19T06:02:29Z"; owner != want {
-		t.Fatalf("recovery row owner = %s, want the later observation %s", owner, want)
-	}
-	if recoverySignature(t, s) != rowBefore {
-		t.Fatal("replay changed a stored recovery block")
-	}
 	if recoveryAfter, detailAfter := served(); recoveryAfter != recoveryBefore || detailAfter != detailBefore {
 		t.Fatal("0x46 replay changed a served recovery value")
 	}
@@ -250,10 +225,6 @@ func TestReplayRecoveryHRSameDayRetry(t *testing.T) {
 	}
 	if again := s.uploadOK(t, sessionC, catalog, map[string][]byte{"0x46": stale}); !reflect.DeepEqual(flagged, again) {
 		t.Fatalf("flagged retry receipt = %+v, want %+v", again, flagged)
-	}
-	if keys := s.queryText(t, `SELECT count(*)::text || ':' ||
-		count(DISTINCT (track_id, flag_key))::text FROM workout_recovery_hr WHERE out_of_range`); keys != "1:1" {
-		t.Fatalf("flagged recovery keys = %s, want 1:1", keys)
 	}
 	if recoveryAfter, detailAfter := served(); recoveryAfter != recoveryBefore || detailAfter != detailBefore {
 		t.Fatal("a flagged recovery block changed a served recovery value")
@@ -273,9 +244,6 @@ func TestReplayRecoveryHRSameDayRetry(t *testing.T) {
 	}
 	if cursor := cursorText(t, s, "0x46"); cursor != nextStart {
 		t.Fatalf("0x46 cursor = %s, want %s", cursor, nextStart)
-	}
-	if n := s.count(t, "workout_recovery_hr"); n != 2 {
-		t.Fatalf("workout_recovery_hr rows = %d, want 2 after a flagged session", n)
 	}
 	var cov struct {
 		Types   map[string]*string `json:"types"`

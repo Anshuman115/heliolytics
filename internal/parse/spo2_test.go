@@ -41,9 +41,6 @@ func TestSpO2TwoRoundsUseCatalogOffsets(t *testing.T) {
 			t.Errorf("row %d = %+v, want 98 percent at %s", i, rows[i], formatFixtureTime(want))
 		}
 	}
-	if rows[0].Mode != "manual" || rows[1].Mode != "auto" {
-		t.Errorf("modes = %q/%q, want manual/auto", rows[0].Mode, rows[1].Mode)
-	}
 }
 
 func TestSpO2SleepTwoRoundsStayRawOnly(t *testing.T) {
@@ -55,7 +52,7 @@ func TestSpO2SleepTwoRoundsStayRawOnly(t *testing.T) {
 		t.Fatalf("parse 0x26: %v", err)
 	}
 	result := batch.Types[health.TypeSpO2Sleep]
-	if result.Status != StatusRawOnly || result.Rows != 0 || result.Dropped != 2 || result.ProcessedThrough != nil {
+	if result.Status != StatusRawOnly || result.Rows != 0 || result.Dropped != 2 {
 		t.Fatalf("result = %+v, want raw_only with two placeholders", result)
 	}
 	if len(result.Warnings) != 1 || result.Warnings[0].String() != "spo2_sleep_placeholder offset=1 count=2" {
@@ -96,17 +93,16 @@ func TestSpO2TrailingFragmentRejectsTheType(t *testing.T) {
 	}
 }
 
-func TestSpO2ValueAndModeBoundaries(t *testing.T) {
+func TestSpO2ValueBoundaries(t *testing.T) {
 	boundaries := loadSpo2Boundaries(t)
 	accepted := []struct {
 		name string
 		pct  int
-		mode string
 	}{
-		{name: "manual-98", pct: 98, mode: "manual"},
-		{name: "automatic-98", pct: 98, mode: "auto"},
-		{name: "pct-70", pct: 70, mode: "manual"},
-		{name: "pct-100", pct: 100, mode: "manual"},
+		{name: "manual-98", pct: 98},
+		{name: "automatic-98", pct: 98},
+		{name: "pct-70", pct: 70},
+		{name: "pct-100", pct: 100},
 	}
 	for _, test := range accepted {
 		t.Run(test.name, func(t *testing.T) {
@@ -117,8 +113,8 @@ func TestSpO2ValueAndModeBoundaries(t *testing.T) {
 			if len(rows) != 1 || result.Dropped != 0 {
 				t.Fatalf("rows=%v result=%+v, want one accepted sample", rows, result)
 			}
-			if rows[0].Pct != test.pct || rows[0].Mode != test.mode {
-				t.Fatalf("row = %+v, want %d percent %s", rows[0], test.pct, test.mode)
+			if rows[0].Pct != test.pct {
+				t.Fatalf("row = %+v, want %d percent", rows[0], test.pct)
 			}
 		})
 	}
@@ -129,7 +125,7 @@ func TestSpO2ValueAndModeBoundaries(t *testing.T) {
 				t.Fatalf("parse case: %v", err)
 			}
 			if len(rows) != 1 || !rows[0].OutOfRange || result.Rows != 0 || result.Flagged != 1 ||
-				result.Dropped != 0 || result.ProcessedThrough != nil {
+				result.Dropped != 0 {
 				t.Fatalf("rows=%v result=%+v, want one flagged sample and no progress", rows, result)
 			}
 		})
@@ -257,7 +253,7 @@ func TestSpO2SleepRealFixtureIsRawOnly(t *testing.T) {
 		t.Fatalf("parse 0x26: %v", err)
 	}
 	result := batch.Types[health.TypeSpO2Sleep]
-	if result.Rows != 0 || result.Dropped != 13 || result.ProcessedThrough != nil {
+	if result.Rows != 0 || result.Dropped != 13 {
 		t.Fatalf("result = %+v, want 13 raw placeholders", result)
 	}
 	if len(result.Warnings) != 1 || result.Warnings[0].String() != "spo2_sleep_placeholder offset=1 count=13" {

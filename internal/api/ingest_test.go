@@ -173,11 +173,11 @@ func TestIngestStoresEveryRawPartKey(t *testing.T) {
 	payloads := map[string]string{
 		"0x07":      "activity-bytes",
 		"0x3F":      "opaque-bytes",
-		"ch0049_08": "readiness-bytes",
+		"ch0049_0c": "readiness-bytes",
 		"ch0022_0c": "\x0d\x01\x00",
 		"probe":     "[]",
 	}
-	order := []string{"0x07", "0x3F", "ch0049_08", "ch0022_0c", "probe"}
+	order := []string{"0x07", "0x3F", "ch0049_0c", "ch0022_0c", "probe"}
 	parts := []part{
 		{name: "session", body: validSessionJSON},
 		{name: "catalog", body: validCatalogJSON},
@@ -488,7 +488,7 @@ func TestIngestStructuralFailures(t *testing.T) {
 			[]string{"unknown_part"}, http.StatusBadRequest},
 		{"lowercase type", []part{session, catalog, {name: "0x0d_raw.bin", body: "x"}},
 			[]string{"unknown_part"}, http.StatusBadRequest},
-		{"missing suffix", []part{session, catalog, {name: "ch0049_08.bin", body: "x"}},
+		{"missing suffix", []part{session, catalog, {name: "ch0049_0c.bin", body: "x"}},
 			[]string{"unknown_part"}, http.StatusBadRequest},
 		{"no raw files", []part{session, catalog}, []string{"empty_upload"}, http.StatusBadRequest},
 		{"empty raw file", []part{session, catalog, {name: "0x01_raw.bin", body: ""}},

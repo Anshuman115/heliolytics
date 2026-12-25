@@ -126,7 +126,7 @@ func (h *metricsHandler) sleepSession(w http.ResponseWriter, r *http.Request) {
 func (h *metricsHandler) patchSleep(w http.ResponseWriter, r *http.Request) {
 	payload := middleware.Payload(r).(sleepEditPayload)
 	view, err := ingest.UpdateSleep(r.Context(), h.st, pathParam(r, "id"),
-		payload.start, payload.end, h.now())
+		payload.start, payload.end)
 	if err != nil {
 		writeSleepFailure(w, "/api/sleep/{id}", err)
 		return

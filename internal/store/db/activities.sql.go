@@ -106,7 +106,7 @@ func (q *Queries) InsertAutoActivities(ctx context.Context, arg InsertAutoActivi
 }
 
 const listActivitiesByStartSecond = `-- name: ListActivitiesByStartSecond :many
-SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.track_id, activities.sport_subtype, activities.exercise_duration_s, activities.total_duration_s, activities.aerobic_te, activities.anaerobic_te, activities.training_load, activities.vo2max_raw, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
+SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.track_id, activities.exercise_duration_s, activities.aerobic_te, activities.vo2max_raw, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
 FROM activities
 WHERE kind = $1::text
   AND started_at >= to_timestamp($2::bigint)
@@ -144,12 +144,8 @@ func (q *Queries) ListActivitiesByStartSecond(ctx context.Context, arg ListActiv
 			&i.Activity.MinHr,
 			&i.Activity.Steps,
 			&i.Activity.TrackID,
-			&i.Activity.SportSubtype,
 			&i.Activity.ExerciseDurationS,
-			&i.Activity.TotalDurationS,
 			&i.Activity.AerobicTe,
-			&i.Activity.AnaerobicTe,
-			&i.Activity.TrainingLoad,
 			&i.Activity.Vo2maxRaw,
 			&i.Activity.HasDetail,
 			&i.Activity.ObservedAt,
@@ -167,7 +163,7 @@ func (q *Queries) ListActivitiesByStartSecond(ctx context.Context, arg ListActiv
 }
 
 const listActivitiesOverlapping = `-- name: ListActivitiesOverlapping :many
-SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.track_id, activities.sport_subtype, activities.exercise_duration_s, activities.total_duration_s, activities.aerobic_te, activities.anaerobic_te, activities.training_load, activities.vo2max_raw, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
+SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.track_id, activities.exercise_duration_s, activities.aerobic_te, activities.vo2max_raw, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
 FROM activities
 WHERE started_at < $1::timestamptz
   AND ended_at > $2::timestamptz
@@ -204,71 +200,8 @@ func (q *Queries) ListActivitiesOverlapping(ctx context.Context, arg ListActivit
 			&i.Activity.MinHr,
 			&i.Activity.Steps,
 			&i.Activity.TrackID,
-			&i.Activity.SportSubtype,
 			&i.Activity.ExerciseDurationS,
-			&i.Activity.TotalDurationS,
 			&i.Activity.AerobicTe,
-			&i.Activity.AnaerobicTe,
-			&i.Activity.TrainingLoad,
-			&i.Activity.Vo2maxRaw,
-			&i.Activity.HasDetail,
-			&i.Activity.ObservedAt,
-			&i.Activity.SessionID,
-			&i.Activity.DayKey,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listActivitiesRange = `-- name: ListActivitiesRange :many
-SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.track_id, activities.sport_subtype, activities.exercise_duration_s, activities.total_duration_s, activities.aerobic_te, activities.anaerobic_te, activities.training_load, activities.vo2max_raw, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
-FROM activities
-WHERE day_key >= $1 AND day_key <= $2
-ORDER BY started_at ASC, kind COLLATE "C" ASC
-`
-
-type ListActivitiesRangeParams struct {
-	FromDay pgtype.Date `json:"from_day"`
-	ToDay   pgtype.Date `json:"to_day"`
-}
-
-type ListActivitiesRangeRow struct {
-	Activity Activity `json:"activity"`
-}
-
-func (q *Queries) ListActivitiesRange(ctx context.Context, arg ListActivitiesRangeParams) ([]ListActivitiesRangeRow, error) {
-	rows, err := q.db.Query(ctx, listActivitiesRange, arg.FromDay, arg.ToDay)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListActivitiesRangeRow{}
-	for rows.Next() {
-		var i ListActivitiesRangeRow
-		if err := rows.Scan(
-			&i.Activity.StartedAt,
-			&i.Activity.Kind,
-			&i.Activity.EndedAt,
-			&i.Activity.SportType,
-			&i.Activity.SportName,
-			&i.Activity.Calories,
-			&i.Activity.AvgHr,
-			&i.Activity.MaxHr,
-			&i.Activity.MinHr,
-			&i.Activity.Steps,
-			&i.Activity.TrackID,
-			&i.Activity.SportSubtype,
-			&i.Activity.ExerciseDurationS,
-			&i.Activity.TotalDurationS,
-			&i.Activity.AerobicTe,
-			&i.Activity.AnaerobicTe,
-			&i.Activity.TrainingLoad,
 			&i.Activity.Vo2maxRaw,
 			&i.Activity.HasDetail,
 			&i.Activity.ObservedAt,
@@ -286,7 +219,7 @@ func (q *Queries) ListActivitiesRange(ctx context.Context, arg ListActivitiesRan
 }
 
 const listAutoActivities = `-- name: ListAutoActivities :many
-SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.track_id, activities.sport_subtype, activities.exercise_duration_s, activities.total_duration_s, activities.aerobic_te, activities.anaerobic_te, activities.training_load, activities.vo2max_raw, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
+SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.track_id, activities.exercise_duration_s, activities.aerobic_te, activities.vo2max_raw, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
 FROM activities
 WHERE kind = 'auto'
   AND started_at < $1 AND ended_at > $2
@@ -323,12 +256,8 @@ func (q *Queries) ListAutoActivities(ctx context.Context, arg ListAutoActivities
 			&i.Activity.MinHr,
 			&i.Activity.Steps,
 			&i.Activity.TrackID,
-			&i.Activity.SportSubtype,
 			&i.Activity.ExerciseDurationS,
-			&i.Activity.TotalDurationS,
 			&i.Activity.AerobicTe,
-			&i.Activity.AnaerobicTe,
-			&i.Activity.TrainingLoad,
 			&i.Activity.Vo2maxRaw,
 			&i.Activity.HasDetail,
 			&i.Activity.ObservedAt,
@@ -384,7 +313,7 @@ func (q *Queries) ListWorkoutIntervalsRange(ctx context.Context, arg ListWorkout
 }
 
 const listWorkoutSessionsOverlapping = `-- name: ListWorkoutSessionsOverlapping :many
-SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.track_id, activities.sport_subtype, activities.exercise_duration_s, activities.total_duration_s, activities.aerobic_te, activities.anaerobic_te, activities.training_load, activities.vo2max_raw, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
+SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.track_id, activities.exercise_duration_s, activities.aerobic_te, activities.vo2max_raw, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
 FROM activities
 WHERE kind = 'workout'
   AND started_at < $1 AND ended_at > $2
@@ -421,12 +350,8 @@ func (q *Queries) ListWorkoutSessionsOverlapping(ctx context.Context, arg ListWo
 			&i.Activity.MinHr,
 			&i.Activity.Steps,
 			&i.Activity.TrackID,
-			&i.Activity.SportSubtype,
 			&i.Activity.ExerciseDurationS,
-			&i.Activity.TotalDurationS,
 			&i.Activity.AerobicTe,
-			&i.Activity.AnaerobicTe,
-			&i.Activity.TrainingLoad,
 			&i.Activity.Vo2maxRaw,
 			&i.Activity.HasDetail,
 			&i.Activity.ObservedAt,
@@ -467,15 +392,13 @@ func (q *Queries) MaxWorkoutEndAt(ctx context.Context, arg MaxWorkoutEndAtParams
 const upsertWorkoutSession = `-- name: UpsertWorkoutSession :exec
 INSERT INTO activities (started_at, kind, ended_at, sport_type, sport_name,
   calories, avg_hr, max_hr, min_hr, steps, has_detail, observed_at, session_id,
-  track_id, sport_subtype, exercise_duration_s, total_duration_s,
-  aerobic_te, anaerobic_te, training_load, vo2max_raw)
+  track_id, exercise_duration_s, aerobic_te, vo2max_raw)
 VALUES (
   $1, 'workout', $2, $3,
   $4, $5, $6, $7,
   $8, $9, $10, $11,
   $12, $13, $14,
-  $15, $16, $17,
-  $18, $19, $20
+  $15, $16
 )
 ON CONFLICT (started_at, kind) DO UPDATE SET
   ended_at = EXCLUDED.ended_at,
@@ -490,12 +413,8 @@ ON CONFLICT (started_at, kind) DO UPDATE SET
   observed_at = EXCLUDED.observed_at,
   session_id = EXCLUDED.session_id,
   track_id = EXCLUDED.track_id,
-  sport_subtype = EXCLUDED.sport_subtype,
   exercise_duration_s = EXCLUDED.exercise_duration_s,
-  total_duration_s = EXCLUDED.total_duration_s,
   aerobic_te = EXCLUDED.aerobic_te,
-  anaerobic_te = EXCLUDED.anaerobic_te,
-  training_load = EXCLUDED.training_load,
   vo2max_raw = EXCLUDED.vo2max_raw
 `
 
@@ -513,12 +432,8 @@ type UpsertWorkoutSessionParams struct {
 	ObservedAt        pgtype.Timestamptz `json:"observed_at"`
 	SessionID         string             `json:"session_id"`
 	TrackID           pgtype.Int8        `json:"track_id"`
-	SportSubtype      pgtype.Int2        `json:"sport_subtype"`
 	ExerciseDurationS pgtype.Int4        `json:"exercise_duration_s"`
-	TotalDurationS    pgtype.Int4        `json:"total_duration_s"`
 	AerobicTe         pgtype.Float4      `json:"aerobic_te"`
-	AnaerobicTe       pgtype.Float4      `json:"anaerobic_te"`
-	TrainingLoad      pgtype.Int8        `json:"training_load"`
 	Vo2maxRaw         pgtype.Int8        `json:"vo2max_raw"`
 }
 
@@ -537,12 +452,8 @@ func (q *Queries) UpsertWorkoutSession(ctx context.Context, arg UpsertWorkoutSes
 		arg.ObservedAt,
 		arg.SessionID,
 		arg.TrackID,
-		arg.SportSubtype,
 		arg.ExerciseDurationS,
-		arg.TotalDurationS,
 		arg.AerobicTe,
-		arg.AnaerobicTe,
-		arg.TrainingLoad,
 		arg.Vo2maxRaw,
 	)
 	return err

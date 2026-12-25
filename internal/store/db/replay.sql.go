@@ -23,7 +23,6 @@ UNION ALL SELECT EXISTS (SELECT 1 FROM temperature_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM hrv_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM sdnn_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM sleep_oxygen_nights) AS present
-UNION ALL SELECT EXISTS (SELECT 1 FROM sleep_oxygen_events) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM stress_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM resp_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM spo2_samples) AS present
@@ -40,24 +39,20 @@ UNION ALL SELECT EXISTS (SELECT 1 FROM transfer_cursors) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM profile) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM goals) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM check_ins) AS present
-UNION ALL SELECT EXISTS (SELECT 1 FROM notes) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM sleep_edits) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM sleep_plan) AS present
-UNION ALL SELECT EXISTS (SELECT 1 FROM workout_plans) AS present
-UNION ALL SELECT EXISTS (SELECT 1 FROM strap_auth_info) AS present
-UNION ALL SELECT EXISTS (SELECT 1 FROM strap_connection_size) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM daily_resting_hr) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM daily_max_hr) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM workout_effects) AS present
-UNION ALL SELECT EXISTS (SELECT 1 FROM workout_recovery_hr) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM workout_hr_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM battery_readings) AS present
-UNION ALL SELECT EXISTS (SELECT 1 FROM battery_module_info) AS present
-UNION ALL SELECT EXISTS (SELECT 1 FROM live_activity_snapshots) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM phone_workouts) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM phone_workout_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM manual_workouts) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM activity_edits) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM habit_days) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM habit_age_weeks) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM strap_readiness) AS present
 `
 
 func (q *Queries) AnyApplicationRows(ctx context.Context) ([]bool, error) {

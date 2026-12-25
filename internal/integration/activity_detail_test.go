@@ -20,30 +20,12 @@ type activityDetailSplitBody struct {
 	Zone *int `json:"zone"`
 }
 
-type activityDetailSetBody struct {
-	N        *int     `json:"n"`
-	Reps     *int     `json:"reps"`
-	Kg       *float64 `json:"kg"`
-	At       *string  `json:"at"`
-	Exercise *string  `json:"exercise"`
-	Done     *bool    `json:"done"`
-	RestSec  *int     `json:"restSec"`
-}
-
-type activityDetailRoundBody struct {
-	Round       int  `json:"round"`
-	Bpm         int  `json:"bpm"`
-	RestDropBpm *int `json:"restDropBpm"`
-}
-
 type activityDetailCompareBody struct {
-	ID            string  `json:"id"`
-	DistanceM     *int    `json:"distanceM"`
-	PaceDeltaSec  *int    `json:"paceDeltaSec"`
-	Label         *string `json:"label"`
-	DayKey        string  `json:"dayKey"`
-	AvgHrDelta    *int    `json:"avgHrDelta"`
-	LiftedKgDelta *int    `json:"liftedKgDelta"`
+	ID           string `json:"id"`
+	DistanceM    *int   `json:"distanceM"`
+	PaceDeltaSec *int   `json:"paceDeltaSec"`
+	DayKey       string `json:"dayKey"`
+	AvgHrDelta   *int   `json:"avgHrDelta"`
 }
 
 type activityDetailBody struct {
@@ -66,28 +48,12 @@ type activityDetailBody struct {
 	CaloriesEstimated bool                       `json:"caloriesEstimated"`
 	Zones             []activityDetailZoneBody   `json:"zones"`
 	Splits            []activityDetailSplitBody  `json:"splits"`
-	Sets              []activityDetailSetBody    `json:"sets"`
-	Rounds            []activityDetailRoundBody  `json:"rounds"`
 	TrainingLoad      *float64                   `json:"trainingLoad"`
 	TrainingEffect    *float64                   `json:"trainingEffect"`
 	RecoveryHours     *int                       `json:"recoveryHours"`
 	HrDropBpm         *int                       `json:"hrDropBpm"`
 	LoadUsual         *float64                   `json:"loadUsual"`
 	CompareToLast     *activityDetailCompareBody `json:"compareToLast"`
-	WeekSessions      int                        `json:"weekSessions"`
-	TrainingEffectLbl *string                    `json:"trainingEffectLabel"`
-	IntensityLabel    *string                    `json:"intensityLabel"`
-	LoadLabel         *string                    `json:"loadLabel"`
-	HrDropLabel       *string                    `json:"hrDropLabel"`
-	AvgRestLabel      *string                    `json:"avgRestLabel"`
-	Vo2Max            *float64                   `json:"vo2Max"`
-	ElevationGainM    *int                       `json:"elevationGainM"`
-	WorkSec           *int                       `json:"workSec"`
-	RestSec           *int                       `json:"restSec"`
-	BreathRpm         *float64                   `json:"breathRpm"`
-	MindfulWeek       json.RawMessage            `json:"mindfulWeek"`
-	AvgRestSec        *int                       `json:"avgRestSec"`
-	AvgRestDropBpm    *int                       `json:"avgRestDropBpm"`
 }
 
 func decodeActivityDetail(t *testing.T, s *stack, id string) (activityDetailBody, map[string]json.RawMessage) {
@@ -161,8 +127,8 @@ func seedDetailSamples(t *testing.T, s *stack, track int64, workoutStart time.Ti
 func seedDetailEffect(t *testing.T, s *stack, at time.Time, recoveryMin int, endTime time.Time) {
 	t.Helper()
 	if _, err := s.sql.Exec(t.Context(), `INSERT INTO workout_effects
-		(effect_time, recovery_min, end_time, fields, session_id, observed_at)
-		VALUES ($1, $2, $3, '{}'::jsonb, 'detail-session', $1)`,
+		(effect_time, recovery_min, end_time, session_id, observed_at)
+		VALUES ($1, $2, $3, 'detail-session', $1)`,
 		at, recoveryMin, endTime.Unix()); err != nil {
 		t.Fatalf("seed detail effect: %v", err)
 	}
@@ -216,11 +182,11 @@ func TestActivityDetailStrapWorkoutZonesAndRecovery(t *testing.T) {
 	if body.RecoveryHours == nil || *body.RecoveryHours != 2 || body.HrDropBpm == nil || *body.HrDropBpm != 24 {
 		t.Fatalf("recovery = %+v, want hours 2 and drop 24", body)
 	}
-	if body.TrainingLoad != nil || body.LoadUsual != nil || body.CompareToLast != nil || body.WeekSessions != 1 {
-		t.Fatalf("strap load/compare/week = %+v", body)
+	if body.TrainingLoad != nil || body.LoadUsual != nil || body.CompareToLast != nil {
+		t.Fatalf("strap load/compare = %+v", body)
 	}
-	if string(raw["splits"]) != "null" || string(raw["sets"]) != "null" || string(raw["rounds"]) != "null" {
-		t.Fatalf("strap collections = splits:%s sets:%s rounds:%s", raw["splits"], raw["sets"], raw["rounds"])
+	if string(raw["splits"]) != "null" {
+		t.Fatalf("strap splits = %s", raw["splits"])
 	}
 }
 
@@ -233,7 +199,6 @@ func TestActivityDetailPhoneRunSplitsAndCaloriesEstimated(t *testing.T) {
 		"clientId": clientID, "sportId": "run", "sportFamily": "distance",
 		"state": "finished", "startedAt": "2026-12-06T04:00:00Z", "endedAt": "2026-12-06T04:20:00Z",
 		"distanceM": 2500, "steps": 300,
-		"events": []any{}, "peakHrByRound": []any{}, "laps": []any{},
 		"pauses": []any{map[string]any{"startedAt": "2026-12-06T04:06:30Z", "endedAt": "2026-12-06T04:07:30Z"}},
 		"samples": []any{
 			map[string]any{"ts": "2026-12-06T04:00:00Z", "lat": 12.97, "lng": 77.59, "hr": 130, "distanceM": 0},
@@ -307,11 +272,8 @@ func TestActivityDetailPhoneRunSplitsAndCaloriesEstimated(t *testing.T) {
 		t.Fatalf("phone zones = %+v, want %+v", body.Zones, wantZones)
 	}
 	if body.TrainingLoad != nil || body.LoadUsual != nil || body.CompareToLast != nil ||
-		body.WeekSessions != 1 || body.CaloriesEstimated == false {
-		t.Fatalf("phone load/compare/week = %+v", body)
-	}
-	if string(raw["sets"]) != "null" || string(raw["rounds"]) != "null" {
-		t.Fatalf("phone collections = sets:%s rounds:%s", raw["sets"], raw["rounds"])
+		body.CaloriesEstimated == false {
+		t.Fatalf("phone load/compare = %+v", body)
 	}
 }
 
@@ -334,11 +296,11 @@ func TestActivityDetailNoHRAndFirstWorkoutOfSport(t *testing.T) {
 	if body.Zones == nil || len(body.Zones) != 0 {
 		t.Fatalf("decoded zones = %#v, want empty", body.Zones)
 	}
-	if body.Source != "recorded" || body.CaloriesEstimated || body.WeekSessions != 1 {
+	if body.Source != "recorded" || body.CaloriesEstimated {
 		t.Fatalf("no-HR basics = %+v", body)
 	}
-	if string(raw["splits"]) != "null" || string(raw["sets"]) != "null" || string(raw["rounds"]) != "null" {
-		t.Fatalf("no-HR collections = %s/%s/%s", raw["splits"], raw["sets"], raw["rounds"])
+	if string(raw["splits"]) != "null" {
+		t.Fatalf("no-HR splits = %s", raw["splits"])
 	}
 }
 
@@ -381,7 +343,7 @@ func TestActivityDetailUnknownMalformedAndWrongMethod(t *testing.T) {
 	}
 }
 
-func TestActivityDetailPhoneSetsRoundsAndCompareToLast(t *testing.T) {
+func TestActivityDetailPhoneCompareToLast(t *testing.T) {
 	s := newStack(t)
 	putProfileOK(t, s, `{"maxHr":200}`, http.StatusNoContent)
 
@@ -389,10 +351,6 @@ func TestActivityDetailPhoneSetsRoundsAndCompareToLast(t *testing.T) {
 		"clientId": "w_prior_strength", "sportId": "run", "sportFamily": "distance",
 		"state": "finished", "startedAt": "2026-11-27T04:00:00Z", "endedAt": "2026-11-27T04:25:00Z",
 		"distanceM": 4000,
-		"events": []any{
-			map[string]any{"type": "set", "n": 1, "reps": 10, "kg": 40, "at": "2026-11-27T04:05:00Z"},
-		},
-		"peakHrByRound": []any{},
 	}), "w_prior_strength")
 	priorID, _ := prior["id"].(string)
 
@@ -400,37 +358,10 @@ func TestActivityDetailPhoneSetsRoundsAndCompareToLast(t *testing.T) {
 		"clientId": "w_current_strength", "sportId": "run", "sportFamily": "distance",
 		"state": "finished", "startedAt": "2026-12-06T04:00:00Z", "endedAt": "2026-12-06T04:30:00Z",
 		"distanceM": 5000,
-		"plan":      map[string]any{"exercise": "Squat"},
-		"events": []any{
-			map[string]any{"type": "set", "n": 1, "reps": 10, "kg": 50, "at": "2026-12-06T04:05:00Z"},
-			map[string]any{"type": "set", "n": 2, "reps": 5, "kg": 60, "at": "2026-12-06T04:10:00Z"},
-			map[string]any{"type": "round", "n": 3, "at": "2026-12-06T04:12:00Z"},
-		},
-		"peakHrByRound": []any{map[string]any{"round": 1, "bpm": 160}},
 	}), "w_current_strength")
 	currentID, _ := current["id"].(string)
 
-	body, raw := decodeActivityDetail(t, s, currentID)
-	if len(body.Sets) != 2 {
-		t.Fatalf("sets = %+v, want 2", body.Sets)
-	}
-	if body.Sets[0].N == nil || *body.Sets[0].N != 1 || body.Sets[0].Reps == nil || *body.Sets[0].Reps != 10 ||
-		body.Sets[0].Kg == nil || *body.Sets[0].Kg != 50 || body.Sets[0].At == nil ||
-		*body.Sets[0].At != "2026-12-06T04:05:00Z" || body.Sets[0].Exercise == nil ||
-		*body.Sets[0].Exercise != "Squat" || body.Sets[0].Done != nil || body.Sets[0].RestSec != nil {
-		t.Fatalf("first set = %+v", body.Sets[0])
-	}
-	var rawSets []map[string]json.RawMessage
-	if err := json.Unmarshal(raw["sets"], &rawSets); err != nil || len(rawSets) != 2 {
-		t.Fatalf("raw sets = %s (%v)", raw["sets"], err)
-	}
-	if string(rawSets[0]["done"]) != "null" || string(rawSets[0]["restSec"]) != "null" {
-		t.Fatalf("raw set nulls = done:%s restSec:%s", rawSets[0]["done"], rawSets[0]["restSec"])
-	}
-	if len(body.Rounds) != 1 || body.Rounds[0].Round != 1 || body.Rounds[0].Bpm != 160 ||
-		body.Rounds[0].RestDropBpm != nil {
-		t.Fatalf("rounds = %+v", body.Rounds)
-	}
+	body, _ := decodeActivityDetail(t, s, currentID)
 	if body.CompareToLast == nil {
 		t.Fatal("compareToLast is nil, want the prior run")
 	}
@@ -438,12 +369,11 @@ func TestActivityDetailPhoneSetsRoundsAndCompareToLast(t *testing.T) {
 	if compare.ID != priorID || compare.DayKey != "2026-11-27" ||
 		compare.DistanceM == nil || *compare.DistanceM != 4000 ||
 		compare.PaceDeltaSec == nil || *compare.PaceDeltaSec != -15 ||
-		compare.AvgHrDelta != nil || compare.Label != nil ||
-		compare.LiftedKgDelta == nil || *compare.LiftedKgDelta != 400 {
-		t.Fatalf("compare = %+v, want prior %s, pace -15, lifted 400", compare, priorID)
+		compare.AvgHrDelta != nil {
+		t.Fatalf("compare = %+v, want prior %s, pace -15", compare, priorID)
 	}
-	if body.WeekSessions != 1 || body.TrainingLoad != nil || body.LoadUsual != nil {
-		t.Fatalf("weekly/load = %+v", body)
+	if body.TrainingLoad != nil || body.LoadUsual != nil {
+		t.Fatalf("load = %+v", body)
 	}
 }
 
@@ -508,7 +438,7 @@ func TestActivityDetailAutoActivity(t *testing.T) {
 		body.CompareToLast != nil || body.RecoveryHours != nil || body.HrDropBpm != nil {
 		t.Fatalf("auto derived fields = zones:%s %+v", raw["zones"], body)
 	}
-	if string(raw["splits"]) != "null" || string(raw["sets"]) != "null" || string(raw["rounds"]) != "null" {
-		t.Fatalf("auto collections = %s/%s/%s", raw["splits"], raw["sets"], raw["rounds"])
+	if string(raw["splits"]) != "null" {
+		t.Fatalf("auto splits = %s", raw["splits"])
 	}
 }

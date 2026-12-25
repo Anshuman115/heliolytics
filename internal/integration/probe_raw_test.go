@@ -55,18 +55,9 @@ func probeTableDumps(t *testing.T, db *stack) map[string]string {
 	t.Helper()
 	return map[string]string{
 		"battery_readings": db.queryText(t, `SELECT coalesce(jsonb_agg(jsonb_build_object(
-			'session', session_id, 'index', entry_index, 'at', received_at, 'source', source,
-			'flags', flags, 'level', level, 'state', charge_state, 'last_full', last_full_charge_at,
-			'last_charge', last_charge_at, 'last_level', last_charge_level, 'life', battery_life_min,
-			'charge_time', charge_time_min, 'raw', encode(raw, 'hex'), 'flagged', out_of_range
+			'session', session_id, 'index', entry_index, 'at', received_at, 'level', level, 'state', charge_state, 'last_full', last_full_charge_at,
+			'life', battery_life_min, 'charge_time', charge_time_min, 'flagged', out_of_range
 		) ORDER BY received_at, session_id, entry_index), '[]')::text FROM battery_readings`),
-		"battery_module_info": db.queryText(t, `SELECT coalesce(jsonb_agg(jsonb_build_object(
-			'session', session_id, 'index', entry_index, 'at', received_at, 'version', version,
-			'trickle', trickle_charge, 'solar', solar_charge, 'raw', encode(raw, 'hex')
-		) ORDER BY received_at, session_id, entry_index), '[]')::text FROM battery_module_info`),
-		"live_activity_snapshots": db.liveActivityRows(t),
-		"strap_auth_info":         deviceRows(t, db, "strap_auth_info"),
-		"strap_connection_size":   deviceRows(t, db, "strap_connection_size"),
 		"coverage": db.queryText(t, `SELECT coalesce(jsonb_agg(jsonb_build_object(
 			'type', type_code, 'through', data_through
 		) ORDER BY type_code), '[]')::text FROM coverage`),
@@ -132,10 +123,8 @@ func TestProbeSportListRawOnly(t *testing.T) {
 	if !result.Complete || p.Status != "accepted" || p.Rows != 1 || len(p.Warnings) != 0 {
 		t.Fatalf("sport_list probe: %+v", result)
 	}
-	for _, table := range []string{"battery_readings", "battery_module_info", "live_activity_snapshots", "strap_auth_info", "strap_connection_size"} {
-		if n := s.count(t, table); n != 0 {
-			t.Fatalf("%s = %d, want 0 for a raw-only sport_list", table, n)
-		}
+	if n := s.count(t, "battery_readings"); n != 0 {
+		t.Fatalf("battery_readings = %d, want 0 for a raw-only sport_list", n)
 	}
 	assertProbeRawKept(t, s, "sport-list", probe)
 }
@@ -150,17 +139,8 @@ func TestProbeMixedPartRawKeptLive(t *testing.T) {
 	if !result.Complete || p.Status != "accepted" || p.Rows != 10 || len(p.Warnings) != 0 {
 		t.Fatalf("mixed probe: %+v", result)
 	}
-	counts := map[string]int{
-		"battery_readings":        1,
-		"battery_module_info":     1,
-		"live_activity_snapshots": 2,
-		"strap_auth_info":         1,
-		"strap_connection_size":   1,
-	}
-	for table, want := range counts {
-		if n := s.count(t, table); n != want {
-			t.Fatalf("%s = %d, want %d", table, n, want)
-		}
+	if n := s.count(t, "battery_readings"); n != 1 {
+		t.Fatalf("battery_readings = %d, want 1", n)
 	}
 	body := s.batteryHistory(t, "from=2026-06-21&to=2026-06-21")
 	if len(body.Points) != 1 || body.Points[0].Level != 40 ||
@@ -177,7 +157,7 @@ func TestProbeMixedPartReplayMatchesLive(t *testing.T) {
 	catalog := probeCursorCatalog(t, "2026-06-22T06:00:00Z", "2026-06-22T06:00:00Z", istWallClock(at))
 	blobs := map[string][]byte{
 		"probe": probe, "0x01": activityMinute(83, 17), "0x5A": {0x5a, 0x01},
-		"ch0049_08": {9, 1, 0},
+		"ch0049_0c": {9, 1, 0},
 	}
 	sibling := s.uploadOK(t, sessionPart(t, "probe-mixed", at, at.Add(time.Hour)), catalog, blobs)
 	if p := sibling.Types["probe"]; !sibling.Complete || p.Status != "accepted" || p.Rows != 10 || len(p.Warnings) != 0 {
@@ -186,7 +166,7 @@ func TestProbeMixedPartReplayMatchesLive(t *testing.T) {
 	if extra := sibling.Types["0x5A"]; extra.Status != "raw_only" {
 		t.Fatalf("unknown part: %+v", extra)
 	}
-	if channel := sibling.Types["ch0049_08"]; channel.Status != "raw_only" {
+	if channel := sibling.Types["ch0049_0c"]; channel.Status != "raw_only" {
 		t.Fatalf("channel part: %+v", channel)
 	}
 
@@ -284,10 +264,8 @@ func TestProbeInvalidAndTruncatedRawKeptLiveAndReplay(t *testing.T) {
 				t.Fatalf("healthy sibling minutes lost for %s", tt.sessionID)
 			}
 		}
-		for _, table := range []string{"battery_readings", "battery_module_info", "live_activity_snapshots", "strap_auth_info", "strap_connection_size"} {
-			if n := db.count(t, table); n != 0 {
-				t.Fatalf("%s = %d, want 0 for rejected probe parts", table, n)
-			}
+		if n := db.count(t, "battery_readings"); n != 0 {
+			t.Fatalf("battery_readings = %d, want 0 for rejected probe parts", n)
 		}
 		if n := db.countWhere(t, "transfer_cursors", "part_key = 'probe'"); n != 0 {
 			t.Fatalf("probe cursor advanced by %d, want 0", n)

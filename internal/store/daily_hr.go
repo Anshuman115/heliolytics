@@ -101,11 +101,11 @@ func writeDailyHR(ctx context.Context, q *db.Queries, o health.Observations, ses
 			n := len(chunk)
 			p := db.UpsertDailyRestingHrParams{
 				SessionID: sessionID, ObservedAt: tsAt(observedAt),
-				SampledAt: make([]pgtype.Timestamptz, n), TzQuarterHours: make([]int16, n),
-				Bpm: make([]int16, n), OutOfRange: make([]bool, n),
+				SampledAt: make([]pgtype.Timestamptz, n),
+				Bpm:       make([]int16, n), OutOfRange: make([]bool, n),
 			}
 			for j, row := range chunk {
-				p.SampledAt[j], p.TzQuarterHours[j], p.Bpm[j], p.OutOfRange[j] = tsAt(row.At), row.TZQuarterHours, row.BPM, row.OutOfRange
+				p.SampledAt[j], p.Bpm[j], p.OutOfRange[j] = tsAt(row.At), row.BPM, row.OutOfRange
 			}
 			var days []pgtype.Date
 			var err error

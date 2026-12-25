@@ -52,13 +52,13 @@ func TestEnergyBMRWalkingRunningAcceptance(t *testing.T) {
 	w, h := 70.0, 170.0
 	in.WeightKg, in.HeightCm = &w, &h
 	res := EnergyForDay(in)
-	if res == nil || res.MinutesWithData != 2 {
+	if res == nil {
 		t.Fatalf("running result = %+v", res)
 	}
 	b := BMR(70, 170, 30, "male") / 1440
 	want := 2*b + NetKcal(RunningMET(160, 170), 70) + NetKcal(RunningMET(150, 170), 70)
-	if !closeEnergy(res.rawTotal, want) {
-		t.Fatalf("running day raw total = %.6f, want %.6f", res.rawTotal, want)
+	if !closeEnergy(*res, want) {
+		t.Fatalf("running day raw total = %.6f, want %.6f", *res, want)
 	}
 }
 
@@ -74,7 +74,7 @@ func TestEnergyZeroStepAwakeDayAndMissingInputs(t *testing.T) {
 		t.Fatal("zero-step day result is nil")
 	}
 	b := 1648.75 / 1440
-	if res.MinutesWithData != 1440 || !closeEnergy(res.rawTotal, 1440*1.15*b) || res.TotalKcal != 1896 {
+	if !closeEnergy(*res, 1440*1.15*b) || health.RoundHalfUp(*res) != 1896 {
 		t.Fatalf("zero-step day = %+v, want raw %.4f total 1896", res, 1440*1.15*b)
 	}
 
@@ -113,7 +113,7 @@ func TestEnergySleepStepsAndWorkoutMinutes(t *testing.T) {
 	}
 	energyTestProfile(&sleepInput)
 	res := EnergyForDay(sleepInput)
-	if res == nil || res.MinutesWithData != 1 || !closeEnergy(res.rawTotal, 0.95*b) {
+	if res == nil || !closeEnergy(*res, 0.95*b) {
 		t.Fatalf("sleep minute = %+v, want 0.95*b %.6f", res, 0.95*b)
 	}
 
@@ -132,8 +132,8 @@ func TestEnergySleepStepsAndWorkoutMinutes(t *testing.T) {
 			}}}
 			energyTestProfile(&in)
 			res := EnergyForDay(in)
-			if res == nil || res.MinutesWithData != 30 || !closeEnergy(res.rawTotal, tc.want) {
-				t.Fatalf("workout = %+v, want raw %.6f minutes 30", res, tc.want)
+			if res == nil || !closeEnergy(*res, tc.want) {
+				t.Fatalf("workout = %+v, want raw %.6f", res, tc.want)
 			}
 		})
 	}
@@ -162,7 +162,7 @@ func TestEnergyHeartRateReserveSustainedRuns(t *testing.T) {
 			if count >= 5 {
 				want = float64(count) * adjusted
 			}
-			if !closeEnergy(res.rawTotal, want) || res.MinutesWithData != count {
+			if !closeEnergy(*res, want) {
 				t.Fatalf("%d HR minutes = %+v, want raw %.6f", count, res, want)
 			}
 		})
@@ -179,12 +179,12 @@ func TestEnergyStepDomainAndNeighborRules(t *testing.T) {
 		}
 		in.Steps = []health.StepSample{{At: at(0, 0), Steps: 250}}
 		res := EnergyForDay(in)
-		if res == nil || res.MinutesWithData != 1 {
+		if res == nil {
 			t.Fatalf("250-step minute = %+v", res)
 		}
 		want := b + NetKcal(WalkingMET(250, 30, 70, 175), 70)
-		if !closeEnergy(res.rawTotal, want) {
-			t.Fatalf("250-step raw = %.6f, want %.6f", res.rawTotal, want)
+		if !closeEnergy(*res, want) {
+			t.Fatalf("250-step raw = %.6f, want %.6f", *res, want)
 		}
 	})
 	t.Run("stepping neighbor lifts zero-step minute", func(t *testing.T) {
@@ -193,7 +193,7 @@ func TestEnergyStepDomainAndNeighborRules(t *testing.T) {
 		}}
 		energyTestProfile(&in)
 		res := EnergyForDay(in)
-		if res == nil || !closeEnergy(res.rawTotal, 2*1.3*b) {
+		if res == nil || !closeEnergy(*res, 2*1.3*b) {
 			t.Fatalf("stepping neighbor = %+v, want %.6f", res, 2*1.3*b)
 		}
 	})
@@ -204,7 +204,7 @@ func TestEnergyStepDomainAndNeighborRules(t *testing.T) {
 		energyTestProfile(&in)
 		res := EnergyForDay(in)
 		want := 1.3*b + 1.15*b
-		if res == nil || !closeEnergy(res.rawTotal, want) {
+		if res == nil || !closeEnergy(*res, want) {
 			t.Fatalf("gapped minutes = %+v raw, want %.6f", res, want)
 		}
 	})
@@ -213,7 +213,7 @@ func TestEnergyStepDomainAndNeighborRules(t *testing.T) {
 		energyTestProfile(&in)
 		res := EnergyForDay(in)
 		want := b + NetKcal(WalkingMET(160, 30, 70, 175), 70)
-		if res == nil || !closeEnergy(res.rawTotal, want) {
+		if res == nil || !closeEnergy(*res, want) {
 			t.Fatalf("isolated fast step = %+v, want walking %.6f", res, want)
 		}
 	})
@@ -240,14 +240,14 @@ func TestEnergyPhoneWorkoutMinutesUseUncappedHRRule(t *testing.T) {
 	}
 	energyTestProfile(&in)
 	res := EnergyForDay(in)
-	if res == nil || res.MinutesWithData != 4 || !closeEnergy(res.rawTotal, 4*perMinute) {
+	if res == nil || !closeEnergy(*res, 4*perMinute) {
 		t.Fatalf("phone workout = %+v, want raw %.6f (%d x %.6f)", res, 4*perMinute, 4, perMinute)
 	}
 
 	strapCalories := 40
 	in.Workouts = []EnergyWorkout{{Start: at(2, 0), End: at(2, 4), Calories: &strapCalories}}
 	res = EnergyForDay(in)
-	if res == nil || !closeEnergy(res.rawTotal, 40) {
+	if res == nil || !closeEnergy(*res, 40) {
 		t.Fatalf("phone/strap overlap = %+v, want strap 40", res)
 	}
 }

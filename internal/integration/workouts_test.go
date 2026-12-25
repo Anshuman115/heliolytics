@@ -53,8 +53,7 @@ func TestPhoneWorkoutUploadLifecycleAndActivityListing(t *testing.T) {
 	startBody := workoutBody(t, map[string]any{
 		"clientId": clientID, "sportId": "run", "sportFamily": "distance",
 		"state": "recording", "startedAt": started,
-		"plan":   map[string]any{"sets": 3, "reps": 10, "restSec": 90, "exercise": "Bench press"},
-		"events": []any{}, "peakHrByRound": []any{}, "laps": []any{}, "pauses": []any{},
+		"pauses": []any{},
 		"samples": []any{
 			map[string]any{"ts": "2026-12-06T04:30:05Z", "lat": 12.9716, "lng": 77.5946, "accM": 6},
 			map[string]any{"ts": "2026-12-06T04:30:06Z", "hr": 140},
@@ -94,16 +93,8 @@ func TestPhoneWorkoutUploadLifecycleAndActivityListing(t *testing.T) {
 	finishBody := workoutBody(t, map[string]any{
 		"clientId": clientID, "sportId": "run", "sportFamily": "distance",
 		"state": "finished", "startedAt": started, "endedAt": ended,
-		"distanceM": 5000, "paceSecPerKm": 360, "elapsedSec": 1800, "steps": 400, "effort": 7,
-		"plan": map[string]any{"sets": 2, "reps": 8, "restSec": 60, "exercise": "Squat"},
-		"events": []any{
-			map[string]any{"type": "set", "n": 1, "reps": 10, "kg": 40, "durationSec": 48, "at": "2026-12-06T04:40:00Z"},
-			map[string]any{"type": "set", "n": 2, "reps": 8, "kg": 45, "durationSec": 44, "at": "2026-12-06T04:50:00Z"},
-			map[string]any{"type": "round", "n": 1, "at": "2026-12-06T04:55:00Z"},
-		},
-		"peakHrByRound": []any{map[string]any{"round": 1, "bpm": 162}},
-		"laps":          []any{map[string]any{"n": 1, "at": "2026-12-06T04:40:00Z", "distanceM": 1000}},
-		"pauses":        []any{map[string]any{"startedAt": "2026-12-06T04:45:00Z", "endedAt": "2026-12-06T04:46:00Z"}},
+		"distanceM": 5000, "paceSecPerKm": 360, "elapsedSec": 1800, "steps": 400,
+		"pauses": []any{map[string]any{"startedAt": "2026-12-06T04:45:00Z", "endedAt": "2026-12-06T04:46:00Z"}},
 		"samples": []any{
 			map[string]any{"ts": "2026-12-06T05:00:10Z", "lat": 13.0, "lng": 77.6, "accM": 5, "hr": 150, "distanceM": 5000},
 			map[string]any{"ts": "2026-12-06T05:00:11Z", "hr": 151},
@@ -112,12 +103,6 @@ func TestPhoneWorkoutUploadLifecycleAndActivityListing(t *testing.T) {
 	finishReply := workoutReply(t, s, finishBody, clientID)
 	if finishReply["id"] != id || finishReply["state"] != "finished" || finishReply["distanceM"].(float64) != 5000 {
 		t.Fatalf("finish reply = %+v", finishReply)
-	}
-	if plan, _ := finishReply["plan"].(map[string]any); plan == nil || plan["sets"].(float64) != 2 {
-		t.Fatalf("finish plan = %v", finishReply["plan"])
-	}
-	if events, _ := finishReply["events"].([]any); len(events) != 3 {
-		t.Fatalf("finish events = %v", finishReply["events"])
 	}
 	if gps, _ := finishReply["gps"].([]any); len(gps) != 1 {
 		t.Fatalf("finish gps = %v", finishReply["gps"])
@@ -128,7 +113,7 @@ func TestPhoneWorkoutUploadLifecycleAndActivityListing(t *testing.T) {
 	if s.count(t, "phone_workouts") != 1 || s.queryText(t, `SELECT id FROM phone_workouts WHERE client_id = $1`, clientID) != id {
 		t.Fatal("finish changed workout row or id")
 	}
-	updatedAt := s.queryText(t, `SELECT updated_at::text FROM phone_workouts WHERE client_id = $1`, clientID)
+	updatedAt := s.queryText(t, `SELECT xmin::text FROM phone_workouts WHERE client_id = $1`, clientID)
 
 	rec := s.get(t, dashboardClient, "/api/activities", "from=2026-12-06&to=2026-12-06")
 	if rec.Code != http.StatusOK {
@@ -142,7 +127,6 @@ func TestPhoneWorkoutUploadLifecycleAndActivityListing(t *testing.T) {
 			DurationSec int      `json:"durationSec"`
 			SportID     *string  `json:"sportId"`
 			DistanceM   *float64 `json:"distanceM"`
-			Sets        *int     `json:"sets"`
 			Steps       *int     `json:"steps"`
 		} `json:"activities"`
 	}
@@ -155,7 +139,7 @@ func TestPhoneWorkoutUploadLifecycleAndActivityListing(t *testing.T) {
 	row := activities.Activities[0]
 	if row.ID != id || row.Kind != "workout" || row.DayKey != "2026-12-06" || row.DurationSec != 1740 ||
 		row.SportID == nil || *row.SportID != "run" || row.DistanceM == nil || *row.DistanceM != 5000 ||
-		row.Sets == nil || *row.Sets != 2 || row.Steps == nil || *row.Steps != 400 {
+		row.Steps == nil || *row.Steps != 400 {
 		t.Fatalf("activity row = %+v", row)
 	}
 
@@ -168,7 +152,7 @@ func TestPhoneWorkoutUploadLifecycleAndActivityListing(t *testing.T) {
 	if !reflect.DeepEqual(staleReply, finishReply) {
 		t.Fatalf("stale progress reply = %+v, want finished replay %+v", staleReply, finishReply)
 	}
-	if got := s.queryText(t, `SELECT distance_m::text || '|' || updated_at::text FROM phone_workouts WHERE client_id = $1`, clientID); got != "5000|"+updatedAt {
+	if got := s.queryText(t, `SELECT distance_m::text || '|' || xmin::text FROM phone_workouts WHERE client_id = $1`, clientID); got != "5000|"+updatedAt {
 		t.Fatalf("stale progress changed row: %s", got)
 	}
 
@@ -176,7 +160,7 @@ func TestPhoneWorkoutUploadLifecycleAndActivityListing(t *testing.T) {
 	if !reflect.DeepEqual(retryReply, finishReply) {
 		t.Fatalf("idempotent retry reply = %+v, want %+v", retryReply, finishReply)
 	}
-	if got := s.queryText(t, `SELECT updated_at::text FROM phone_workouts WHERE client_id = $1`, clientID); got != updatedAt {
+	if got := s.queryText(t, `SELECT xmin::text FROM phone_workouts WHERE client_id = $1`, clientID); got != updatedAt {
 		t.Fatalf("idempotent retry updated row: %s != %s", got, updatedAt)
 	}
 	if s.count(t, "phone_workouts") != 1 || s.queryText(t, `SELECT count(*)::text FROM phone_workout_samples WHERE client_id = $1`, clientID) != "2" {
@@ -195,7 +179,7 @@ func TestPhoneWorkoutUploadRejectsInvalidBodyAndWebKey(t *testing.T) {
 	}
 	startReply := workoutReply(t, s, workoutBody(t, base), clientID)
 	id := startReply["id"].(string)
-	stateBefore := s.queryText(t, `SELECT state || '|' || coalesce(distance_m::text, 'null') || '|' || updated_at::text FROM phone_workouts WHERE client_id = $1`, clientID)
+	stateBefore := s.queryText(t, `SELECT state || '|' || coalesce(distance_m::text, 'null') || '|' || xmin::text FROM phone_workouts WHERE client_id = $1`, clientID)
 
 	mismatch := make(map[string]any)
 	for k, v := range base {
@@ -226,7 +210,7 @@ func TestPhoneWorkoutUploadRejectsInvalidBodyAndWebKey(t *testing.T) {
 			}
 		})
 	}
-	if got := s.queryText(t, `SELECT state || '|' || coalesce(distance_m::text, 'null') || '|' || updated_at::text FROM phone_workouts WHERE client_id = $1`, clientID); got != stateBefore {
+	if got := s.queryText(t, `SELECT state || '|' || coalesce(distance_m::text, 'null') || '|' || xmin::text FROM phone_workouts WHERE client_id = $1`, clientID); got != stateBefore {
 		t.Fatalf("invalid writes changed snapshot: %s != %s", got, stateBefore)
 	}
 	if got := s.queryText(t, `SELECT id FROM phone_workouts WHERE client_id = $1`, clientID); got != id || s.count(t, "phone_workouts") != 1 {
@@ -238,7 +222,7 @@ func TestPhoneWorkoutUploadRejectsInvalidBodyAndWebKey(t *testing.T) {
 	if status != http.StatusForbidden || code != "forbidden" {
 		t.Fatalf("web PUT status=%d code=%q", status, code)
 	}
-	if got := s.queryText(t, `SELECT state || '|' || coalesce(distance_m::text, 'null') || '|' || updated_at::text FROM phone_workouts WHERE client_id = $1`, clientID); got != stateBefore {
+	if got := s.queryText(t, `SELECT state || '|' || coalesce(distance_m::text, 'null') || '|' || xmin::text FROM phone_workouts WHERE client_id = $1`, clientID); got != stateBefore {
 		t.Fatalf("web write changed snapshot: %s", got)
 	}
 
@@ -339,7 +323,6 @@ func TestRebuildKeepsPhoneWorkoutAndCalories(t *testing.T) {
 		"state": "finished", "startedAt": started.Format(time.RFC3339),
 		"endedAt":   started.Add(15 * time.Minute).Format(time.RFC3339),
 		"distanceM": 4200,
-		"events":    []any{map[string]any{"type": "set", "n": 1, "at": started.Format(time.RFC3339)}, map[string]any{"type": "set", "n": 2, "at": started.Add(time.Minute).Format(time.RFC3339)}},
 		"samples":   workoutHRSamples(started, 15, 150),
 	})
 	reply := workoutReply(t, s, finish, clientID)
@@ -353,13 +336,13 @@ func TestRebuildKeepsPhoneWorkoutAndCalories(t *testing.T) {
 	if sourceCalories == nil || *sourceCalories <= 0 {
 		t.Fatalf("source calories = %v", sourceCalories)
 	}
-	snapshot := s.queryText(t, `SELECT id || '|' || sport_id || '|' || state || '|' || started_at::text || '|' || ended_at::text || '|' || distance_m::text || '|' || events::text FROM phone_workouts WHERE client_id = $1`, clientID)
+	snapshot := s.queryText(t, `SELECT id || '|' || sport_id || '|' || state || '|' || started_at::text || '|' || ended_at::text || '|' || distance_m::text FROM phone_workouts WHERE client_id = $1`, clientID)
 
 	target := replayIntoFreshDB(t, s)
 	if target.count(t, "phone_workouts") != 2 {
 		t.Fatalf("target phone workouts = %d, want 2", target.count(t, "phone_workouts"))
 	}
-	if got := target.queryText(t, `SELECT id || '|' || sport_id || '|' || state || '|' || started_at::text || '|' || ended_at::text || '|' || distance_m::text || '|' || events::text FROM phone_workouts WHERE client_id = $1`, clientID); got != snapshot {
+	if got := target.queryText(t, `SELECT id || '|' || sport_id || '|' || state || '|' || started_at::text || '|' || ended_at::text || '|' || distance_m::text FROM phone_workouts WHERE client_id = $1`, clientID); got != snapshot {
 		t.Fatalf("target snapshot = %s, want %s", got, snapshot)
 	}
 	if target.queryText(t, `SELECT count(*)::text FROM phone_workout_samples WHERE client_id = $1`, clientID) != "15" {
@@ -378,7 +361,6 @@ func TestRebuildKeepsPhoneWorkoutAndCalories(t *testing.T) {
 			Kind      string   `json:"kind"`
 			SportID   *string  `json:"sportId"`
 			DistanceM *float64 `json:"distanceM"`
-			Sets      *int     `json:"sets"`
 		} `json:"activities"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &activities); err != nil {
@@ -389,7 +371,7 @@ func TestRebuildKeepsPhoneWorkoutAndCalories(t *testing.T) {
 	}
 	row := activities.Activities[0]
 	if row.ID != id || row.Kind != "workout" || row.SportID == nil || *row.SportID != "cycling" ||
-		row.DistanceM == nil || *row.DistanceM != 4200 || row.Sets == nil || *row.Sets != 2 {
+		row.DistanceM == nil || *row.DistanceM != 4200 {
 		t.Fatalf("target activity row = %+v", row)
 	}
 }

@@ -72,22 +72,24 @@ func scalarString(t *testing.T, st *Store, sql string, args ...any) string {
 var applicationTables = []string{
 	"sync_sessions", "ingest_results", "raw_blobs",
 	"heart_rate_samples", "step_samples", "activity_minutes", "activity_detail_minutes", "temperature_samples", "hrv_samples", "sdnn_samples",
-	"sleep_oxygen_nights", "sleep_oxygen_events",
+	"sleep_oxygen_nights",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
-	"pai_scores", "pai_records", "workout_recovery_hr", "workout_hr_samples", "daily_metrics", "daily_energy", "coverage", "transfer_cursors", "profile", "devices",
+	"pai_scores", "pai_records", "workout_hr_samples", "daily_metrics", "daily_energy", "coverage", "transfer_cursors", "profile", "devices",
 	"goals", "sleep_edits", "sleep_plan",
-	"phone_workouts", "phone_workout_samples", "workout_plans",
+	"phone_workouts", "phone_workout_samples",
 	"manual_workouts", "activity_edits",
-	"battery_readings", "battery_module_info", "live_activity_snapshots",
-	"strap_auth_info", "strap_connection_size",
+	"battery_readings",
 	"daily_resting_hr", "daily_max_hr", "workout_effects",
+	"habit_days", "habit_age_weeks", "strap_readiness",
 }
 
 var absentTables = []string{
 	"raw_type_blobs", "rhr_samples", "raw_readiness", "raw_pai_scores",
 	"workouts", "activity_sessions", "profiles", "computed_readiness",
-	"health_samples",
+	"health_samples", "canonical_day_keys", "heart_rate_minute_mean",
+	"workout_plans", "notes", "live_activity_snapshots", "strap_auth_info",
+	"strap_connection_size", "battery_module_info", "sleep_oxygen_events", "workout_recovery_hr",
 }
 
 func TestFreshSchemaApplicationInventoryIsEmpty(t *testing.T) {
@@ -104,14 +106,6 @@ func TestFreshSchemaApplicationInventoryIsEmpty(t *testing.T) {
 		if got != "" {
 			t.Fatalf("absent relation %s exists", table)
 		}
-	}
-	if got := scalarString(t, st,
-		`SELECT coalesce(to_regclass('public.canonical_day_keys')::text, '')`); got == "" {
-		t.Fatal("canonical_day_keys view missing")
-	}
-	if got := scalarString(t, st,
-		`SELECT coalesce(to_regclass('public.heart_rate_minute_mean')::text, '')`); got == "" {
-		t.Fatal("heart_rate_minute_mean view missing")
 	}
 }
 
@@ -199,8 +193,6 @@ func TestFreshSchemaAppRolePrivileges(t *testing.T) {
 		{`SELECT has_table_privilege('heliolytics_app', 'sync_sessions', 'UPDATE')`, false, "immutable envelope update forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'raw_blobs', 'DELETE')`, false, "raw delete forbidden"},
 		{`SELECT has_table_privilege('heliolytics_app', 'heart_rate_samples', 'DELETE')`, false, "sample delete forbidden"},
-		{`SELECT has_table_privilege('heliolytics_app', 'canonical_day_keys', 'SELECT')`, true, "view select"},
-		{`SELECT has_table_privilege('heliolytics_app', 'heart_rate_minute_mean', 'SELECT')`, true, "hr minute mean view select"},
 		{`SELECT has_function_privilege('heliolytics_app', 'public.rebuild_database_identity()', 'EXECUTE')`, false, "identity helper owner-only"},
 	}
 	for _, check := range checks {
@@ -251,20 +243,18 @@ func TestSchemaConstraintsRejectInvalidRows(t *testing.T) {
 		 VALUES ('2026-10-19 06:00:01+00', '0x57', 29, 'constraint-session', now())`,
 		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
 		 VALUES ('2026-10-19 06:00:02+00', '0x57', 221, 'constraint-session', now())`,
-		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at, tz_quarter_hours)
-		 VALUES ('2026-10-19 06:00:02+00', '0x02', 24, 'constraint-session', now(), -20)`,
+		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
+		 VALUES ('2026-10-19 06:00:02+00', '0x02', 24, 'constraint-session', now())`,
 		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
 		 VALUES ('2026-10-19 06:00:02+00', '0x4C', 29, 'constraint-session', now())`,
 		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
 		 VALUES ('2026-10-19 06:00:02+00', '0x55', 221, 'constraint-session', now())`,
-		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at, tz_quarter_hours)
-		 VALUES ('2026-10-19 06:00:02+00', '0x55', 80, 'constraint-session', now(), 22)`,
 		`INSERT INTO heart_rate_samples (sampled_at, source, bpm, session_id, observed_at)
 		 VALUES ('2026-10-19 06:00:00+00', '0x99', 60, 'constraint-session', now())`,
 		`INSERT INTO step_samples (sampled_at, steps, session_id, observed_at)
 		 VALUES ('2026-10-19 06:01:00+00', -1, 'constraint-session', now())`,
-		`INSERT INTO spo2_samples (sampled_at, source, pct, mode, session_id, observed_at)
-		 VALUES ('2026-10-19 06:02:00+00', '0x26', 97, 'auto', 'constraint-session', now())`,
+		`INSERT INTO spo2_samples (sampled_at, source, pct, session_id, observed_at)
+		 VALUES ('2026-10-19 06:02:00+00', '0x26', 97, 'constraint-session', now())`,
 		`INSERT INTO hrv_samples (sampled_at, rmssd_ms, session_id, observed_at)
 		 VALUES ('2026-10-19 06:03:00+00', 0, 'constraint-session', now())`,
 		`INSERT INTO resp_samples (sampled_at, br_min, session_id, observed_at)

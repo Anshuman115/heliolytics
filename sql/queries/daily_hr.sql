@@ -1,16 +1,15 @@
 -- name: UpsertDailyRestingHr :many
 WITH written AS (
-  INSERT INTO daily_resting_hr (sampled_at, tz_quarter_hours, bpm, out_of_range, session_id, observed_at)
-  SELECT v.sampled_at, v.tz_quarter_hours, v.bpm, v.out_of_range,
+  INSERT INTO daily_resting_hr (sampled_at, bpm, out_of_range, session_id, observed_at)
+  SELECT v.sampled_at, v.bpm, v.out_of_range,
          sqlc.arg(session_id)::text, sqlc.arg(observed_at)::timestamptz
   FROM ROWS FROM (
     unnest(sqlc.arg(sampled_at)::timestamptz[]),
-    unnest(sqlc.arg(tz_quarter_hours)::smallint[]),
     unnest(sqlc.arg(bpm)::smallint[]),
     unnest(sqlc.arg(out_of_range)::boolean[])
-  ) AS v(sampled_at, tz_quarter_hours, bpm, out_of_range)
+  ) AS v(sampled_at, bpm, out_of_range)
   ON CONFLICT (sampled_at, flag_key) DO UPDATE SET
-    tz_quarter_hours = EXCLUDED.tz_quarter_hours, bpm = EXCLUDED.bpm,
+    bpm = EXCLUDED.bpm,
     session_id = EXCLUDED.session_id, observed_at = EXCLUDED.observed_at
   WHERE NOT daily_resting_hr.out_of_range
     AND (EXCLUDED.observed_at, EXCLUDED.session_id COLLATE "C")
@@ -24,17 +23,16 @@ WHERE NOT w.out_of_range AND old.bpm IS DISTINCT FROM w.bpm;
 
 -- name: UpsertDailyMaxHr :many
 WITH written AS (
-  INSERT INTO daily_max_hr (sampled_at, tz_quarter_hours, bpm, out_of_range, session_id, observed_at)
-  SELECT v.sampled_at, v.tz_quarter_hours, v.bpm, v.out_of_range,
+  INSERT INTO daily_max_hr (sampled_at, bpm, out_of_range, session_id, observed_at)
+  SELECT v.sampled_at, v.bpm, v.out_of_range,
          sqlc.arg(session_id)::text, sqlc.arg(observed_at)::timestamptz
   FROM ROWS FROM (
     unnest(sqlc.arg(sampled_at)::timestamptz[]),
-    unnest(sqlc.arg(tz_quarter_hours)::smallint[]),
     unnest(sqlc.arg(bpm)::smallint[]),
     unnest(sqlc.arg(out_of_range)::boolean[])
-  ) AS v(sampled_at, tz_quarter_hours, bpm, out_of_range)
+  ) AS v(sampled_at, bpm, out_of_range)
   ON CONFLICT (sampled_at, flag_key) DO UPDATE SET
-    tz_quarter_hours = EXCLUDED.tz_quarter_hours, bpm = EXCLUDED.bpm,
+    bpm = EXCLUDED.bpm,
     session_id = EXCLUDED.session_id, observed_at = EXCLUDED.observed_at
   WHERE NOT daily_max_hr.out_of_range
     AND (EXCLUDED.observed_at, EXCLUDED.session_id COLLATE "C")

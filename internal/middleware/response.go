@@ -22,8 +22,6 @@ const (
 	CodeInvalidProfile     = "invalid_profile"
 	CodeGoalOutOfRange     = "goal_out_of_range"
 	CodeInvalidSleepPlan   = "invalid_sleep_plan"
-	CodeInvalidWorkoutPlan = "invalid_workout_plan"
-	CodeWorkoutPlanLimit   = "workout_plan_limit"
 	CodeActivityNotAuto    = "activity_not_auto"
 	CodeSessionConflict    = "session_conflict"
 	CodePayloadTooLarge    = "payload_too_large"
@@ -58,8 +56,6 @@ var errorMessages = map[string]string{
 	CodeInvalidProfile:     "the profile is not valid",
 	CodeGoalOutOfRange:     "every goal must match its allowed range and step",
 	CodeInvalidSleepPlan:   "the sleep plan is not valid",
-	CodeInvalidWorkoutPlan: "the workout plan is not valid",
-	CodeWorkoutPlanLimit:   "at most 10 workout plans can be stored",
 	CodeActivityNotAuto:    "only an auto activity can be kept as a workout",
 	CodeSessionConflict:    "the session was already stored with different content",
 	CodePayloadTooLarge:    "the request body is too large",

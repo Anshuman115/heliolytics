@@ -26,6 +26,7 @@ const (
 	uiBaselineResp   = 14
 	uiBaselineTemp   = 3620
 	uiNightScore     = 78
+	uiStrapScore     = 72
 	uiNightStartHour = 2
 	uiNightEndHour   = 6
 	uiActivityCount  = 720
@@ -61,7 +62,7 @@ func TestSeedUIScenarios(t *testing.T) {
 		t.Fatal("TestSeedLocalSmoke must run before TestSeedUIScenarios")
 	}
 
-	client := &smokeClient{base: config.apiURL, secret: config.secret}
+	client := &smokeClient{base: config.apiURL, token: config.token}
 	today := uiIstToday()
 
 	profile := []byte(`{"name":null,"birthDate":"1991-02-03","sex":"male","heightCm":176.0,"weightKg":70.0}`)
@@ -438,7 +439,11 @@ func uiUploads(t *testing.T, today time.Time) []uiUpload {
 	for offset := 15; offset >= 2; offset-- {
 		out = append(out, uiNightUpload(t, "readiness-baseline", off(offset), uiNightScore))
 	}
-	out = append(out, uiNightUpload(t, "readiness-scored", off(1), uiNightScore))
+	scored := uiNightUpload(t, "readiness-scored", off(1), uiNightScore)
+	strap := strapReply(100, uiStrapScore)
+	binary.LittleEndian.PutUint32(strap[3:], uint32(uiAt(off(1), 1, 30).Unix()))
+	scored.blobs["ch0049_08"] = strap
+	out = append(out, scored)
 	return out
 }
 
@@ -543,10 +548,8 @@ func uiAssertStack(t *testing.T, client *smokeClient, today time.Time) []string 
 	}
 	uiWantString(t, scoredDay+" readinessStatus", scored.ReadinessStatus, "scored")
 	uiWantInt(t, scoredDay+" readinessBaselineNights", uiBaselineNights(t, scoredDay, scored.ReadinessComponents), 19)
-	if scored.Readiness == nil {
-		t.Fatalf("%s readiness is null", scoredDay)
-	}
-	uiWantString(t, scoredDay+" readinessBand", scored.ReadinessBand, uiBandOf(*scored.Readiness))
+	uiWantInt(t, scoredDay+" readiness", scored.Readiness, uiStrapScore)
+	uiWantString(t, scoredDay+" readinessBand", scored.ReadinessBand, "fair")
 	uiAssertScoredComponents(t, scoredDay, scored.ReadinessComponents)
 
 	calibratingDay := uiDate(uiOffset(today, 20))
@@ -554,7 +557,7 @@ func uiAssertStack(t *testing.T, client *smokeClient, today time.Time) []string 
 	if !ok {
 		t.Fatalf("daily-metrics has no row for %s", calibratingDay)
 	}
-	uiWantString(t, calibratingDay+" readinessStatus", calibrating.ReadinessStatus, "calibrating")
+	uiWantString(t, calibratingDay+" readinessStatus", calibrating.ReadinessStatus, "no_data")
 	uiWantInt(t, calibratingDay+" readinessBaselineNights", uiBaselineNights(t, calibratingDay, calibrating.ReadinessComponents), 4)
 	uiWantNullInt(t, calibratingDay+" readiness", calibrating.Readiness)
 	uiWantNullString(t, calibratingDay+" readinessBand", calibrating.ReadinessBand)
@@ -564,7 +567,7 @@ func uiAssertStack(t *testing.T, client *smokeClient, today time.Time) []string 
 	if !ok {
 		t.Fatalf("daily-metrics has no row for %s", noBaselineDay)
 	}
-	uiWantString(t, noBaselineDay+" readinessStatus", noBaseline.ReadinessStatus, "no_baseline")
+	uiWantString(t, noBaselineDay+" readinessStatus", noBaseline.ReadinessStatus, "no_data")
 	uiWantInt(t, noBaselineDay+" readinessBaselineNights", uiBaselineNights(t, noBaselineDay, noBaseline.ReadinessComponents), 0)
 	uiWantNullInt(t, noBaselineDay+" readiness", noBaseline.Readiness)
 
@@ -762,17 +765,6 @@ func uiBaselineNights(t *testing.T, label string, raw json.RawMessage) *int {
 		t.Fatalf("%s readinessComponents: %s", label, raw)
 	}
 	return document.BaselineNights
-}
-
-func uiBandOf(score int) string {
-	switch {
-	case score >= 67:
-		return "good"
-	case score >= 34:
-		return "fair"
-	default:
-		return "low"
-	}
 }
 
 func uiDailyRows(t *testing.T, client *smokeClient, from, to string) map[string]uiDayRow {
@@ -1084,6 +1076,7 @@ func uiWriteManifest(t *testing.T, path string, today time.Time, uploads int,
 			Expected: map[string]any{
 				"night":           night,
 				"readinessStatus": "scored",
+				"readiness":       uiStrapScore,
 				"readinessBand":   "fair",
 				"baselineNights":  19,
 				"componentInputs": map[string]any{"hrv": uiBaselineHRV, "sleeping_hr": uiBaselineBPM, "sleep": uiNightScore, "skin_temp": float64(uiBaselineTemp) / 100, "resp_rate": uiBaselineResp},
@@ -1150,7 +1143,7 @@ func uiWriteManifest(t *testing.T, path string, today time.Time, uploads int,
 			Date: uiDate(uiOffset(today, 20)),
 			Expected: map[string]any{
 				"night":           night,
-				"readinessStatus": "calibrating",
+				"readinessStatus": "no_data",
 				"baselineNights":  4,
 				"readiness":       nil,
 			},

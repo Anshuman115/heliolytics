@@ -33,16 +33,6 @@ func TestRealFixtureReplay(t *testing.T) {
 			t.Errorf("%s result = status=%s rows=%d dropped=%d flagged=%d, want status=%s rows=%d dropped=%d flagged=%d",
 				code, got.Status, got.Rows, got.Dropped, got.Flagged, want.Status, want.Rows, want.Dropped, want.Flagged)
 		}
-		switch {
-		case got.ProcessedThrough == nil && want.ProcessedThrough == nil:
-		case got.ProcessedThrough == nil || want.ProcessedThrough == nil:
-			t.Errorf("%s processedThrough = %v, want %v", code, got.ProcessedThrough, want.ProcessedThrough)
-		default:
-			if !got.ProcessedThrough.Equal(mustParseFixtureTime(t, *want.ProcessedThrough)) {
-				t.Errorf("%s processedThrough = %s, want %s",
-					code, formatFixtureTime(*got.ProcessedThrough), *want.ProcessedThrough)
-			}
-		}
 		if len(got.Warnings) != len(want.Warnings) {
 			t.Fatalf("%s warnings = %v, want %v", code, got.Warnings, want.Warnings)
 		}
@@ -55,7 +45,6 @@ func TestRealFixtureReplay(t *testing.T) {
 
 	checkRealSteps(t, batch, expected)
 	checkRealHeartRate(t, batch, expected)
-	checkRealRecoveryHR(t, batch, expected)
 	checkRealTemperature(t, batch, expected)
 	checkRealScalarSeries(t, batch, expected)
 	checkRealPAI(t, batch, expected)
@@ -144,19 +133,6 @@ func checkRealHeartRate(t *testing.T, batch ParsedBatch, expected expectedFixtur
 	}
 	if got := formatFixtureTime(minutes[len(minutes)-1].At); got != expected.HeartRate.Last {
 		t.Errorf("last HR minute = %s, want %s", got, expected.HeartRate.Last)
-	}
-}
-
-func checkRealRecoveryHR(t *testing.T, batch ParsedBatch, expected expectedFixture) {
-	t.Helper()
-	want := expected.ContinuousHeartRate
-	if len(batch.Observations.RecoveryHR) != 1 || want.Rows != 180 {
-		t.Fatalf("recovery blocks = %d, want one 180-byte block", len(batch.Observations.RecoveryHR))
-	}
-	block := batch.Observations.RecoveryHR[0]
-	if block.Count != want.Rows || int(block.BPM[0]) != want.FirstBPM || int(block.BPM[len(block.BPM)-1]) != want.LastBPM {
-		t.Errorf("0x46 block = count %d edges %d/%d, want %d edges %d/%d",
-			block.Count, block.BPM[0], block.BPM[len(block.BPM)-1], want.Rows, want.FirstBPM, want.LastBPM)
 	}
 }
 
@@ -385,23 +361,11 @@ func checkRealWorkout(t *testing.T, batch ParsedBatch, expected expectedFixture)
 	if got.TrackID == nil || *got.TrackID != 1782094816 {
 		t.Errorf("workout track_id = %v, want 1782094816", got.TrackID)
 	}
-	if got.SportSubtype == nil || *got.SportSubtype != 6 {
-		t.Errorf("workout sport_subtype = %v, want 6", got.SportSubtype)
-	}
 	if got.ExerciseDurationS == nil || *got.ExerciseDurationS != 5383 {
 		t.Errorf("workout exercise_duration_s = %v, want 5383", got.ExerciseDurationS)
 	}
-	if got.TotalDurationS == nil || *got.TotalDurationS != 5383 {
-		t.Errorf("workout total_duration_s = %v, want 5383", got.TotalDurationS)
-	}
 	if got.AerobicTE == nil || *got.AerobicTE != float64(float32(3.4)) {
 		t.Errorf("workout aerobic_te = %v, want 3.4", got.AerobicTE)
-	}
-	if got.AnaerobicTE == nil || *got.AnaerobicTE != float64(float32(1.5)) {
-		t.Errorf("workout anaerobic_te = %v, want 1.5", got.AnaerobicTE)
-	}
-	if got.TrainingLoad == nil || *got.TrainingLoad != 63 {
-		t.Errorf("workout training_load = %v, want 63", got.TrainingLoad)
 	}
 	if got.VO2MaxRaw != nil {
 		t.Errorf("workout vo2max_raw = %d, want absent", *got.VO2MaxRaw)

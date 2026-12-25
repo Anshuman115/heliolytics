@@ -32,28 +32,20 @@ type Split struct {
 	Zone *int `json:"zone"`
 }
 
-type LiftSet struct {
-	Kg   *float64
-	Reps *int
-}
-
 type WorkoutCompare struct {
 	ID          string
 	DayKey      string
 	DurationSec int
 	DistanceM   *int
 	AvgHR       *int
-	Sets        []LiftSet
 }
 
 type Compare struct {
-	ID            string  `json:"id"`
-	DistanceM     *int    `json:"distanceM"`
-	PaceDeltaSec  *int    `json:"paceDeltaSec"`
-	Label         *string `json:"label"`
-	DayKey        string  `json:"dayKey"`
-	AvgHrDelta    *int    `json:"avgHrDelta"`
-	LiftedKgDelta *int    `json:"liftedKgDelta"`
+	ID           string `json:"id"`
+	DistanceM    *int   `json:"distanceM"`
+	PaceDeltaSec *int   `json:"paceDeltaSec"`
+	DayKey       string `json:"dayKey"`
+	AvgHrDelta   *int   `json:"avgHrDelta"`
 }
 
 type LoadWorkout struct {
@@ -223,22 +215,6 @@ func activeSeconds(from, to time.Time, pauses []health.InstantInterval) int {
 	return int(health.ActiveDuration(pauses, from, to) / time.Second)
 }
 
-func LiftKg(sets []LiftSet) *float64 {
-	total := 0.0
-	found := false
-	for _, set := range sets {
-		if set.Kg == nil || set.Reps == nil {
-			continue
-		}
-		total += *set.Kg * float64(*set.Reps)
-		found = true
-	}
-	if !found {
-		return nil
-	}
-	return &total
-}
-
 func CompareWorkouts(current, previous WorkoutCompare) *Compare {
 	out := &Compare{
 		ID:        previous.ID,
@@ -255,12 +231,6 @@ func CompareWorkouts(current, previous WorkoutCompare) *Compare {
 	if current.AvgHR != nil && previous.AvgHR != nil {
 		delta := *current.AvgHR - *previous.AvgHR
 		out.AvgHrDelta = &delta
-	}
-	currentLift := LiftKg(current.Sets)
-	previousLift := LiftKg(previous.Sets)
-	if currentLift != nil && previousLift != nil {
-		delta := int(math.Round(*currentLift - *previousLift))
-		out.LiftedKgDelta = &delta
 	}
 	return out
 }

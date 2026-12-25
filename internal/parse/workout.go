@@ -60,8 +60,7 @@ func parseWorkoutSummaries(raw []byte, window Window, entry *catalogEntry) ([]he
 		byStart[row.StartedAt.UnixNano()] = row
 	}
 	out := sortedValues(byStart, func(a, b health.ActivityRow) bool { return a.StartedAt.Before(b.StartedAt) })
-	through := latest(out, func(r health.ActivityRow) time.Time { return r.EndedAt })
-	result := newResult(len(out), droppedRecords+droppedStats, through)
+	result := newResult(len(out), droppedRecords+droppedStats)
 	if droppedStats > 0 {
 		result.Warnings = append(result.Warnings, Warning{
 			Code: warningWorkoutStatOutOfRange, ByteOffset: firstStatsOffset, Count: droppedStats,
@@ -139,13 +138,16 @@ func (s *workoutSummary) row(window Window, started time.Time) (health.ActivityR
 	if !anchorPlausible(started.Unix()) || s.durationSec <= 0 || s.durationSec > maxAnchorSec {
 		return health.ActivityRow{}, false
 	}
-	end := started.Add(time.Duration(s.durationSec) * time.Second)
-	if end.Unix() > maxAnchorSec {
-		return health.ActivityRow{}, false
-	}
 	start := started.UTC()
-	stopped := end.UTC()
-	if !window.containsInterval(start, stopped) {
+	stopped := start.Add(time.Duration(s.durationSec) * time.Second)
+	// durationSec is active time; the total includes pauses.
+	if total := s.totalDurationS; total != nil && int64(*total) > s.durationSec {
+		if wall := start.Add(time.Duration(*total) * time.Second); wall.Unix() <= maxAnchorSec &&
+			window.containsInterval(start, wall) {
+			stopped = wall
+		}
+	}
+	if stopped.Unix() > maxAnchorSec || !window.containsInterval(start, stopped) {
 		return health.ActivityRow{}, false
 	}
 	return health.ActivityRow{
@@ -154,12 +156,8 @@ func (s *workoutSummary) row(window Window, started time.Time) (health.ActivityR
 		Calories: s.calories, AvgHR: s.avgHR, MaxHR: s.maxHR, MinHR: s.minHR,
 		Steps:             s.steps,
 		TrackID:           s.trackID,
-		SportSubtype:      s.sportSubtype,
 		ExerciseDurationS: s.exerciseDurationS,
-		TotalDurationS:    s.totalDurationS,
 		AerobicTE:         s.aerobicTE,
-		AnaerobicTE:       s.anaerobicTE,
-		TrainingLoad:      s.trainingLoad,
 		VO2MaxRaw:         s.vo2MaxRaw,
 	}, true
 }

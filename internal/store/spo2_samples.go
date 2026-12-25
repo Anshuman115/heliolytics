@@ -18,7 +18,6 @@ func listSpO2(ctx context.Context, q *db.Queries, from, to time.Time) ([]health.
 		out = append(out, health.SpO2Sample{
 			At:     r.SampledAt.Time,
 			Source: r.Source,
-			Mode:   r.Mode,
 			Pct:    int(r.Pct),
 		})
 	}

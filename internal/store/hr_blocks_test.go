@@ -71,7 +71,7 @@ func TestHRBlocksSourceValidationAndDatabaseConstraints(t *testing.T) {
 	}
 }
 
-func TestHeartRateMinuteMeanViewAndQuery(t *testing.T) {
+func TestHeartRateMinuteMean(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
 	min1 := time.Date(2026, 10, 2, 10, 0, 0, 0, time.UTC)
@@ -94,46 +94,11 @@ func TestHeartRateMinuteMeanViewAndQuery(t *testing.T) {
 		return err
 	})
 
-	// Query the SQL view directly.
-	rows, err := st.pool.Query(ctx, `
-		SELECT minute_at AT TIME ZONE 'UTC', source, bpm
-		FROM heart_rate_minute_mean
-		ORDER BY minute_at ASC, source COLLATE "C" ASC`)
-	if err != nil {
-		t.Fatalf("query heart_rate_minute_mean view: %v", err)
-	}
-	defer rows.Close()
-
-	type row struct {
-		at     time.Time
-		source string
-		bpm    int16
-	}
-	var viewRows []row
-	for rows.Next() {
-		var r row
-		if err := rows.Scan(&r.at, &r.source, &r.bpm); err != nil {
-			t.Fatal(err)
-		}
-		viewRows = append(viewRows, r)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
 	want := []HeartRateMinuteMean{
 		{MinuteAt: min1, Source: health.TypeActivity, BPM: 64},
 		{MinuteAt: min1, Source: health.TypeHRBlocks, BPM: 81},
 		{MinuteAt: min2, Source: health.TypeHRBlocks, BPM: 80},
 	}
-	if len(viewRows) != len(want) {
-		t.Fatalf("view rows = %+v, want %+v", viewRows, want)
-	}
-	for i, w := range want {
-		if !viewRows[i].at.Equal(w.MinuteAt) || viewRows[i].source != w.Source || int(viewRows[i].bpm) != w.BPM {
-			t.Fatalf("view row[%d] = %+v, want %+v", i, viewRows[i], w)
-		}
-	}
-
 	// Store.ListHeartRateMinuteMean across full range and sub-minute bounds.
 	got, err := st.ListHeartRateMinuteMean(ctx, min1, min2.Add(time.Minute))
 	if err != nil {

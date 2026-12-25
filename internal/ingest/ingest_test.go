@@ -260,11 +260,8 @@ func TestRunStoresFixtureAndDerivesDailyRows(t *testing.T) {
 		t.Fatalf("daily rows = %d, want the exact canonical key set", len(days))
 	}
 	for _, day := range days {
-		if len(day.ReadinessComponents) == 0 {
-			t.Fatalf("day %s has no persisted readiness explanation", day.DayKey)
-		}
-		if day.ReadinessStatus == nil {
-			t.Fatalf("day %s has no readiness status", day.DayKey)
+		if len(day.Readings.Components) == 0 {
+			t.Fatalf("day %s has no stored readings", day.DayKey)
 		}
 	}
 }

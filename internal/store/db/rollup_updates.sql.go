@@ -327,8 +327,7 @@ UPDATE daily_metrics d SET
   workout_count = typed.workout_count,
   auto_activity_count = typed.auto_activity_count,
   workout_calories = typed.workout_calories,
-  pai_score = typed.pai_score,
-  updated_at = clock_timestamp()
+  pai_score = typed.pai_score
 FROM typed
 WHERE d.day_key = typed.day_key
   AND (d.steps, d.avg_hr, d.resting_hr, d.hrv_rmssd_ms, d.resp_rate, d.spo2_avg,
@@ -416,7 +415,7 @@ WITH v AS (
     unnest($2::numeric[])
   ) AS t(day_key, trimp)
 )
-UPDATE daily_metrics d SET trimp = v.trimp::real, updated_at = clock_timestamp()
+UPDATE daily_metrics d SET trimp = v.trimp::real
 FROM v
 WHERE d.day_key = v.day_key
   AND d.trimp IS DISTINCT FROM v.trimp::real
@@ -434,37 +433,28 @@ func (q *Queries) WriteDailyLoad(ctx context.Context, arg WriteDailyLoadParams) 
 
 const writeDailyReadiness = `-- name: WriteDailyReadiness :exec
 WITH v AS (
-  SELECT day_key, readiness, components, skin_temp_dev_c FROM ROWS FROM (
+  SELECT day_key, components, skin_temp_dev_c FROM ROWS FROM (
     unnest($1::date[]),
-    unnest($2::numeric[]),
-    unnest($3::jsonb[]),
-    unnest($4::numeric[])
-  ) AS t(day_key, readiness, components, skin_temp_dev_c)
+    unnest($2::jsonb[]),
+    unnest($3::numeric[])
+  ) AS t(day_key, components, skin_temp_dev_c)
 )
 UPDATE daily_metrics d SET
-  readiness = v.readiness::smallint,
   readiness_components = v.components,
-  skin_temp_dev_c = v.skin_temp_dev_c::real,
-  updated_at = clock_timestamp()
+  skin_temp_dev_c = v.skin_temp_dev_c::real
 FROM v
 WHERE d.day_key = v.day_key
-  AND (d.readiness, d.readiness_components, d.skin_temp_dev_c)
-      IS DISTINCT FROM (v.readiness::smallint, v.components, v.skin_temp_dev_c::real)
+  AND (d.readiness_components, d.skin_temp_dev_c)
+      IS DISTINCT FROM (v.components, v.skin_temp_dev_c::real)
 `
 
 type WriteDailyReadinessParams struct {
 	DayKey       []pgtype.Date    `json:"day_key"`
-	Readiness    []pgtype.Numeric `json:"readiness"`
 	Components   [][]byte         `json:"components"`
 	SkinTempDevC []pgtype.Numeric `json:"skin_temp_dev_c"`
 }
 
 func (q *Queries) WriteDailyReadiness(ctx context.Context, arg WriteDailyReadinessParams) error {
-	_, err := q.db.Exec(ctx, writeDailyReadiness,
-		arg.DayKey,
-		arg.Readiness,
-		arg.Components,
-		arg.SkinTempDevC,
-	)
+	_, err := q.db.Exec(ctx, writeDailyReadiness, arg.DayKey, arg.Components, arg.SkinTempDevC)
 	return err
 }

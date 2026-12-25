@@ -119,7 +119,10 @@ func runAt(ctx context.Context, tx *store.Tx, in RunInput, today time.Time) erro
 	if err != nil {
 		return err
 	}
-	return writeDailyEnergy(ctx, tx, supported, deleted, profile)
+	if err := writeDailyEnergy(ctx, tx, supported, deleted, profile); err != nil {
+		return err
+	}
+	return updateHabits(ctx, tx, affected, supported, deleted, in.Auto != nil, today)
 }
 
 func writeDailyEnergy(ctx context.Context, tx *store.Tx, days, deleted []time.Time,
@@ -160,7 +163,7 @@ func writeDailyEnergy(ctx context.Context, tx *store.Tx, days, deleted []time.Ti
 			})
 		}
 		for _, day := range days {
-			res := EnergyForDay(EnergyDayInput{
+			total := EnergyForDay(EnergyDayInput{
 				Day:             day,
 				WeightKg:        profile.WeightKg,
 				HeightCm:        profile.HeightCm,
@@ -176,9 +179,8 @@ func writeDailyEnergy(ctx context.Context, tx *store.Tx, days, deleted []time.Ti
 				ServedRestingHR: energyInputs.ServedRestingHR,
 			})
 			update := store.EnergyUpdate{DayKey: day}
-			if res != nil {
-				update.TotalKcal = new(res.TotalKcal)
-				update.MinutesWithData = new(res.MinutesWithData)
+			if total != nil {
+				update.TotalKcal = new(health.RoundHalfUp(*total))
 			}
 			updates = append(updates, update)
 		}
@@ -268,7 +270,6 @@ func computeReadiness(days []time.Time, nights map[int]readiness.Night,
 		}
 		ready = append(ready, store.ReadinessUpdate{
 			DayKey:         day,
-			Score:          res.Score,
 			Components:     components,
 			TempDeviationC: res.TempDeviationC,
 		})
@@ -420,6 +421,11 @@ func (s *daySet) add(t time.Time) {
 }
 
 func (s *daySet) empty() bool { return len(s.byKey) == 0 }
+
+func (s *daySet) has(day time.Time) bool {
+	_, ok := s.byKey[readiness.DateKey(day)]
+	return ok
+}
 
 func (s *daySet) min() time.Time {
 	var out time.Time

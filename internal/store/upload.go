@@ -10,16 +10,12 @@ import (
 // Upload is one immutable session envelope with its raw parts, the
 // observations decoded from them and the submitted type codes.
 type Upload struct {
-	Meta                SessionMeta
-	Catalog             []byte
-	Blobs               []RawBlob
-	Observations        health.Observations
-	BatteryReadings     []health.BatteryReading
-	BatteryModules      []health.BatteryModuleInfo
-	LiveActivity        []health.LiveActivitySnapshot
-	StrapAuthInfo       []health.StrapAuthInfo
-	StrapConnectionSize []health.StrapConnectionSize
-	TypeCodes           []string
+	Meta            SessionMeta
+	Catalog         []byte
+	Blobs           []RawBlob
+	Observations    health.Observations
+	BatteryReadings []health.BatteryReading
+	TypeCodes       []string
 	// Cursors are verified next START marks by part key; the caller has
 	// already applied the complete-transfer rules.
 	Cursors map[string]time.Time
@@ -42,13 +38,7 @@ func (t *Tx) WriteUpload(ctx context.Context, u Upload) (Mutation, error) {
 		return Mutation{}, err
 	}
 	if !retry {
-		if err := t.writeBattery(ctx, meta, u.BatteryReadings, u.BatteryModules); err != nil {
-			return Mutation{}, err
-		}
-		if err := t.writeLiveActivity(ctx, meta, u.LiveActivity); err != nil {
-			return Mutation{}, err
-		}
-		if err := t.writeDeviceInfo(ctx, meta, u.StrapAuthInfo, u.StrapConnectionSize); err != nil {
+		if err := t.writeBattery(ctx, meta.ID, u.BatteryReadings); err != nil {
 			return Mutation{}, err
 		}
 	}
@@ -84,9 +74,6 @@ func (t *Tx) writeObservations(ctx context.Context, sessionID string, observedAt
 		func() error {
 			return writeSamples(ctx, q, sleepOxygenNightTable, o.SleepOxygenNights, sessionID, observedAt, b)
 		},
-		func() error {
-			return writeSamples(ctx, q, sleepOxygenEventTable, o.SleepOxygenEvents, sessionID, observedAt, b)
-		},
 		func() error { return writeSamples(ctx, q, stressTable, o.Stress, sessionID, observedAt, b) },
 		func() error { return writeSamples(ctx, q, respTable, o.Resp, sessionID, observedAt, b) },
 		func() error { return writeSamples(ctx, q, spo2Table, o.SpO2, sessionID, observedAt, b) },
@@ -96,7 +83,6 @@ func (t *Tx) writeObservations(ctx context.Context, sessionID string, observedAt
 		},
 		func() error { return writePAIRecords(ctx, q, o.PAIRecords, sessionID, observedAt) },
 		func() error { return writeSamples(ctx, q, paiTable, o.PAI, sessionID, observedAt, b) },
-		func() error { return writeSamples(ctx, q, recoveryHRTable, o.RecoveryHR, sessionID, observedAt, b) },
 		func() error {
 			return writeSamples(ctx, q, workoutHRTable, o.WorkoutHRSamples, sessionID, observedAt, b)
 		},
@@ -104,6 +90,7 @@ func (t *Tx) writeObservations(ctx context.Context, sessionID string, observedAt
 		func() error {
 			return writeSamples(ctx, q, workoutEffectTable, o.WorkoutEffects, sessionID, observedAt, b)
 		},
+		func() error { return writeStrapReadiness(ctx, q, o.StrapReadiness, sessionID, observedAt) },
 	}
 	for _, write := range writes {
 		if err := write(); err != nil {

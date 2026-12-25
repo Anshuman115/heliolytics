@@ -72,9 +72,6 @@ func syncNormalizedDayBody(t *testing.T, s *stack, day string) string {
 		Days []map[string]any `json:"days"`
 	}
 	decodeRouteBody(t, s.get(t, dashboardClient, "/api/daily-metrics", "from="+day+"&to="+day), &body)
-	for i := range body.Days {
-		delete(body.Days[i], "updatedAt")
-	}
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		t.Fatalf("encode daily body: %v", err)

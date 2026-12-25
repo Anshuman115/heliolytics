@@ -50,12 +50,20 @@ func (h *metricsHandler) regularity(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	today := health.DayOf(h.now())
-	seriesStart := day.AddDate(0, 0, -(regularitySeriesNights - 1))
-	scores, err := h.regularityScores(r.Context(), seriesStart, day, today)
+	out, err := h.regularityDay(r.Context(), day)
 	if err != nil {
 		writeStoreFailure(w, "regularity", err, "")
 		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *metricsHandler) regularityDay(ctx context.Context, day time.Time) (regularityResponse, error) {
+	today := health.DayOf(h.now())
+	seriesStart := day.AddDate(0, 0, -(regularitySeriesNights - 1))
+	scores, err := h.regularityScores(ctx, seriesStart, day, today)
+	if err != nil {
+		return regularityResponse{}, err
 	}
 	nightly := scores.nightly
 	states := scores.states
@@ -109,10 +117,10 @@ func (h *metricsHandler) regularity(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	writeJSON(w, http.StatusOK, regularityResponse{
+	return regularityResponse{
 		DayKey: formatDay(day), Index: index, NightsUsed: nightsUsed,
 		MinNights: health.RegularityMinNights, Usual: usual, Nights: nights, Series30: series,
-	})
+	}, nil
 }
 
 type regularityScores struct {

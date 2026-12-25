@@ -81,7 +81,7 @@ func TestRecoveryAmbiguousWorkoutGivesNull(t *testing.T) {
 	workouts := []Workout{
 		{
 			ID: "w1", StartedAt: end.Add(-40 * time.Minute),
-			SpanStart: end.Add(-40 * time.Minute), SpanEnd: end.Add(20 * time.Minute), HasSpan: true,
+			SpanStart: end.Add(-40 * time.Minute), SpanEnd: end.Add(10 * time.Minute), HasSpan: true,
 		},
 		{
 			ID: "w2", StartedAt: end.Add(-30 * time.Minute),
@@ -154,17 +154,32 @@ func TestRecoveryAssociationRules(t *testing.T) {
 			wantID:   "w1", wantEndTime: end,
 		},
 		{
-			name:     "span ends three seconds before end",
+			name:     "span ends the start window and slack before end",
 			effects:  []Effect{effect},
-			workouts: []Workout{workout("w1", end.Add(-time.Hour), end.Add(-time.Hour), end.Add(-3*time.Second), true)},
+			workouts: []Workout{workout("w1", end.Add(-time.Hour), end.Add(-time.Hour), end.Add(-122*time.Second), true)},
+			wantID:   "w1", wantEndTime: end,
 		},
 		{
-			name:    "slack keeps two workouts ambiguous",
+			name:     "span ends past the start window and slack before end",
+			effects:  []Effect{effect},
+			workouts: []Workout{workout("w1", end.Add(-time.Hour), end.Add(-time.Hour), end.Add(-123*time.Second), true)},
+		},
+		{
+			name:    "trimmed end takes only the slack",
+			effects: []Effect{effect},
+			workouts: []Workout{{
+				ID: "w1", StartedAt: end.Add(-time.Hour), SpanStart: end.Add(-time.Hour),
+				SpanEnd: end.Add(-3 * time.Second), HasSpan: true, EndTrimmed: true,
+			}},
+		},
+		{
+			name:    "the nearest span end wins",
 			effects: []Effect{effect},
 			workouts: []Workout{
-				workout("w1", end.Add(-2*time.Hour), end.Add(-2*time.Hour), end.Add(-time.Second), true),
-				workout("w2", end.Add(-time.Hour), end.Add(-time.Hour), end.Add(-2*time.Second), true),
+				workout("w1", end.Add(-2*time.Hour), end.Add(-2*time.Hour), end.Add(-100*time.Second), true),
+				workout("w2", end.Add(-time.Hour), end.Add(-time.Hour), end.Add(-time.Second), true),
 			},
+			wantID: "w2", wantEndTime: end,
 		},
 		{
 			name:     "no span",
@@ -175,7 +190,7 @@ func TestRecoveryAssociationRules(t *testing.T) {
 			name:    "one spanning candidate among two",
 			effects: []Effect{effect},
 			workouts: []Workout{
-				workout("w1", end.Add(-2*time.Hour), end.Add(-2*time.Hour), end.Add(-time.Minute), true),
+				workout("w1", end.Add(-2*time.Hour), end.Add(-2*time.Hour), end.Add(-time.Hour), true),
 				workout("w2", end.Add(-time.Hour), end.Add(-time.Hour), end.Add(time.Minute), true),
 			},
 			wantID: "w2", wantEndTime: end,

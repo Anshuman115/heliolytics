@@ -13,9 +13,9 @@ func runActivityDays(ctx context.Context, tx *store.Tx, days []time.Time) error 
 }
 
 // UpdateActivity trims an activity and reruns the rollup for the old and new days.
-func UpdateActivity(ctx context.Context, st *store.Store, id string, start, end, now time.Time) error {
+func UpdateActivity(ctx context.Context, st *store.Store, id string, start, end time.Time) error {
 	return st.WithTx(ctx, func(tx *store.Tx) error {
-		days, err := tx.PutActivityEdit(ctx, id, start, end, now)
+		days, err := tx.PutActivityEdit(ctx, id, start, end)
 		if err != nil {
 			return err
 		}
@@ -35,9 +35,9 @@ func DeleteActivity(ctx context.Context, st *store.Store, id string, now time.Ti
 }
 
 // RestoreActivity clears a soft delete and reruns the rollup for its days.
-func RestoreActivity(ctx context.Context, st *store.Store, id string, now time.Time) error {
+func RestoreActivity(ctx context.Context, st *store.Store, id string) error {
 	return st.WithTx(ctx, func(tx *store.Tx) error {
-		days, err := tx.RestoreActivity(ctx, id, now)
+		days, err := tx.RestoreActivity(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -46,9 +46,9 @@ func RestoreActivity(ctx context.Context, st *store.Store, id string, now time.T
 }
 
 // KeepActivity marks an auto activity as a kept workout and reruns its days.
-func KeepActivity(ctx context.Context, st *store.Store, id string, now time.Time) error {
+func KeepActivity(ctx context.Context, st *store.Store, id string) error {
 	return st.WithTx(ctx, func(tx *store.Tx) error {
-		days, err := tx.KeepActivity(ctx, id, now)
+		days, err := tx.KeepActivity(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -56,7 +56,7 @@ func KeepActivity(ctx context.Context, st *store.Store, id string, now time.Time
 	})
 }
 
-func CreateManualWorkout(ctx context.Context, st *store.Store, workout store.ManualWorkout, now time.Time) (store.ManualWorkout, error) {
+func CreateManualWorkout(ctx context.Context, st *store.Store, workout store.ManualWorkout) (store.ManualWorkout, error) {
 	err := st.WithTx(ctx, func(tx *store.Tx) error {
 		if err := tx.InsertManualWorkout(ctx, workout); err != nil {
 			return err

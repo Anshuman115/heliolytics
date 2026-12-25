@@ -78,11 +78,11 @@ func TestHRFlatSignedUploadAndReplay(t *testing.T) {
 			t.Fatalf("intensity minutes: %+v, %v; want %+v", rows, err, want)
 		}
 		wantHR := []health.HeartRateSample{
-			{At: at, Source: "0x02", BPM: 72, TZQuarterHours: 22},
+			{At: at, Source: "0x02", BPM: 72},
 			{At: at, Source: "0x4C", BPM: 90},
 			{At: at, Source: "0x55", BPM: 76},
 			{At: at, Source: "0x57", BPM: 100},
-			{At: at.Add(time.Second), Source: "0x02", BPM: 70, TZQuarterHours: -20},
+			{At: at.Add(time.Second), Source: "0x02", BPM: 70},
 			{At: at.Add(time.Second), Source: "0x55", BPM: 76},
 			{At: at.Add(time.Second), Source: "0x57", BPM: 101},
 		}

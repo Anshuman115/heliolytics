@@ -14,92 +14,54 @@ const errCodeBatteryEntryMalformed = "battery_entry_malformed"
 // last-charge level, battery life and charge time.
 var batteryFieldSizes = [...]int{1, 8, 8, 1, 4, 2}
 
-// parseBattery decodes the battery and battery_version probe entries. An
-// unrecognized marker or layout stays raw-only; a recognized reply too short
-// for its known fields rejects the probe type atomically.
-func parseBattery(entries []probeEntry) ([]health.BatteryReading, []health.BatteryModuleInfo, error) {
+// parseBattery decodes the battery probe entries. An unrecognized marker or
+// layout stays raw-only; a recognized reply too short for its known fields
+// rejects the probe type atomically.
+func parseBattery(entries []probeEntry) ([]health.BatteryReading, error) {
 	var readings []health.BatteryReading
-	var modules []health.BatteryModuleInfo
 	for i, entry := range entries {
 		raw := entry.Bytes
-		if len(raw) == 0 {
+		if entry.Kind != "battery" || len(raw) == 0 || raw[0] != 4 && raw[0] != 5 {
 			continue
 		}
-		switch entry.Kind {
-		case "battery":
-			if raw[0] != 4 && raw[0] != 5 {
-				continue
-			}
-			if len(raw) < 3 {
-				return nil, nil, truncatedEntry(errCodeBatteryEntryMalformed, i, entry)
-			}
-			flags := raw[1]
-			if flags&0xc0 != 0 {
-				continue
-			}
-			var fields [len(batteryFieldSizes)][]byte
-			rest := raw[3:]
-			for bit, size := range batteryFieldSizes {
-				if flags&(1<<bit) == 0 {
-					continue
-				}
-				if len(rest) < size {
-					return nil, nil, truncatedEntry(errCodeBatteryEntryMalformed, i, entry)
-				}
-				fields[bit], rest = rest[:size], rest[size:]
-			}
-			if len(rest) != 0 {
-				continue
-			}
-			row := health.BatteryReading{
-				EntryIndex: i, ReceivedAt: entry.ReceivedAt, Source: "reply", Flags: int(flags),
-				Level: int(raw[2]), Raw: raw,
-				LastFullChargeAt: batteryTime(fields[1]), LastChargeAt: batteryTime(fields[2]),
-			}
-			if raw[0] == 5 {
-				row.Source = "push"
-			}
-			if fields[0] != nil {
-				row.ChargeState = new(int(fields[0][0]))
-			}
-			if fields[3] != nil {
-				row.LastChargeLevel = new(int(fields[3][0]))
-			}
-			if fields[4] != nil {
-				row.BatteryLifeMin = new(int64(binary.LittleEndian.Uint32(fields[4])))
-			}
-			if fields[5] != nil {
-				row.ChargeTimeMin = new(int(binary.LittleEndian.Uint16(fields[5])))
-			}
-			row.OutOfRange = row.Level > 100 || row.ChargeState != nil && *row.ChargeState > 2
-			readings = append(readings, row)
-		case "battery_version":
-			if raw[0] != 2 {
-				continue
-			}
-			if len(raw) < 2 {
-				return nil, nil, truncatedEntry(errCodeBatteryEntryMalformed, i, entry)
-			}
-			if len(raw) > 4 {
-				continue
-			}
-			row := health.BatteryModuleInfo{EntryIndex: i, ReceivedAt: entry.ReceivedAt, Version: int(raw[1]), Raw: raw}
-			if len(raw) >= 3 {
-				if raw[2] > 1 {
-					continue
-				}
-				row.TrickleCharge = new(raw[2] == 1)
-			}
-			if len(raw) == 4 {
-				if raw[3] > 1 {
-					continue
-				}
-				row.SolarCharge = new(raw[3] == 1)
-			}
-			modules = append(modules, row)
+		if len(raw) < 3 {
+			return nil, truncatedEntry(errCodeBatteryEntryMalformed, i, entry)
 		}
+		flags := raw[1]
+		if flags&0xc0 != 0 {
+			continue
+		}
+		var fields [len(batteryFieldSizes)][]byte
+		rest := raw[3:]
+		for bit, size := range batteryFieldSizes {
+			if flags&(1<<bit) == 0 {
+				continue
+			}
+			if len(rest) < size {
+				return nil, truncatedEntry(errCodeBatteryEntryMalformed, i, entry)
+			}
+			fields[bit], rest = rest[:size], rest[size:]
+		}
+		if len(rest) != 0 {
+			continue
+		}
+		row := health.BatteryReading{
+			EntryIndex: i, ReceivedAt: entry.ReceivedAt, Level: int(raw[2]),
+			LastFullChargeAt: batteryTime(fields[1]),
+		}
+		if fields[0] != nil {
+			row.ChargeState = new(int(fields[0][0]))
+		}
+		if fields[4] != nil {
+			row.BatteryLifeMin = new(int64(binary.LittleEndian.Uint32(fields[4])))
+		}
+		if fields[5] != nil {
+			row.ChargeTimeMin = new(int(binary.LittleEndian.Uint16(fields[5])))
+		}
+		row.OutOfRange = row.Level > 100 || row.ChargeState != nil && *row.ChargeState > 2
+		readings = append(readings, row)
 	}
-	return readings, modules, nil
+	return readings, nil
 }
 
 // batteryTime reads a local wall-clock time: 8 bytes of year u16, month, day,

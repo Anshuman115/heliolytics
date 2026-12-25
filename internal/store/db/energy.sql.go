@@ -22,7 +22,7 @@ func (q *Queries) DeleteDailyEnergy(ctx context.Context, days []pgtype.Date) err
 }
 
 const listDailyEnergy = `-- name: ListDailyEnergy :many
-SELECT day_key, total_kcal, minutes_with_data
+SELECT day_key, total_kcal
 FROM daily_energy
 WHERE day_key >= $1 AND day_key <= $2
 ORDER BY day_key ASC
@@ -42,7 +42,7 @@ func (q *Queries) ListDailyEnergy(ctx context.Context, arg ListDailyEnergyParams
 	items := []DailyEnergy{}
 	for rows.Next() {
 		var i DailyEnergy
-		if err := rows.Scan(&i.DayKey, &i.TotalKcal, &i.MinutesWithData); err != nil {
+		if err := rows.Scan(&i.DayKey, &i.TotalKcal); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -93,28 +93,24 @@ func (q *Queries) ListServedRestingHr(ctx context.Context, arg ListServedResting
 
 const upsertDailyEnergy = `-- name: UpsertDailyEnergy :exec
 WITH v AS (
-  SELECT day_key, total_kcal, minutes_with_data FROM ROWS FROM (
+  SELECT day_key, total_kcal FROM ROWS FROM (
     unnest($1::date[]),
-    unnest($2::int[]),
-    unnest($3::int[])
-  ) AS t(day_key, total_kcal, minutes_with_data)
+    unnest($2::int[])
+  ) AS t(day_key, total_kcal)
 )
-INSERT INTO daily_energy (day_key, total_kcal, minutes_with_data)
-SELECT day_key, total_kcal, minutes_with_data FROM v
+INSERT INTO daily_energy (day_key, total_kcal)
+SELECT day_key, total_kcal FROM v
 ON CONFLICT (day_key) DO UPDATE SET
-  total_kcal = EXCLUDED.total_kcal,
-  minutes_with_data = EXCLUDED.minutes_with_data
-WHERE (daily_energy.total_kcal, daily_energy.minutes_with_data)
-      IS DISTINCT FROM (EXCLUDED.total_kcal, EXCLUDED.minutes_with_data)
+  total_kcal = EXCLUDED.total_kcal
+WHERE daily_energy.total_kcal IS DISTINCT FROM EXCLUDED.total_kcal
 `
 
 type UpsertDailyEnergyParams struct {
-	DayKey          []pgtype.Date `json:"day_key"`
-	TotalKcal       []int32       `json:"total_kcal"`
-	MinutesWithData []int32       `json:"minutes_with_data"`
+	DayKey    []pgtype.Date `json:"day_key"`
+	TotalKcal []int32       `json:"total_kcal"`
 }
 
 func (q *Queries) UpsertDailyEnergy(ctx context.Context, arg UpsertDailyEnergyParams) error {
-	_, err := q.db.Exec(ctx, upsertDailyEnergy, arg.DayKey, arg.TotalKcal, arg.MinutesWithData)
+	_, err := q.db.Exec(ctx, upsertDailyEnergy, arg.DayKey, arg.TotalKcal)
 	return err
 }

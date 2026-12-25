@@ -41,12 +41,6 @@ type EnergyDayInput struct {
 	ServedRestingHR []health.DailyHR
 }
 
-type EnergyResult struct {
-	TotalKcal       int
-	MinutesWithData int
-	rawTotal        float64
-}
-
 // BMR is the Mifflin-St Jeor basal rate with the unset-sex offset.
 func BMR(weightKg, heightCm float64, age int, sex string) float64 {
 	offset := -78.0
@@ -106,7 +100,9 @@ type energyMinute struct {
 	phoneHrCount   int
 }
 
-func EnergyForDay(in EnergyDayInput) *EnergyResult {
+// EnergyForDay returns the day's kcal, or nil without a full body profile or
+// any data.
+func EnergyForDay(in EnergyDayInput) *float64 {
 	if in.WeightKg == nil || in.HeightCm == nil || in.BirthDate == nil {
 		return nil
 	}
@@ -303,11 +299,7 @@ func EnergyForDay(in EnergyDayInput) *EnergyResult {
 		}
 		total += value
 	}
-	return &EnergyResult{
-		TotalKcal:       health.RoundHalfUp(total),
-		MinutesWithData: len(keys),
-		rawTotal:        total,
-	}
+	return &total
 }
 
 func forEachOverlapMinute(dayStart, dayEnd, start, end time.Time, fn func(time.Time, time.Duration)) {

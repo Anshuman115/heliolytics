@@ -227,8 +227,7 @@ UPDATE daily_metrics d SET
   workout_count = typed.workout_count,
   auto_activity_count = typed.auto_activity_count,
   workout_calories = typed.workout_calories,
-  pai_score = typed.pai_score,
-  updated_at = clock_timestamp()
+  pai_score = typed.pai_score
 FROM typed
 WHERE d.day_key = typed.day_key
   AND (d.steps, d.avg_hr, d.resting_hr, d.hrv_rmssd_ms, d.resp_rate, d.spo2_avg,
@@ -254,7 +253,7 @@ WITH v AS (
     unnest(sqlc.arg(trimp)::numeric[])
   ) AS t(day_key, trimp)
 )
-UPDATE daily_metrics d SET trimp = v.trimp::real, updated_at = clock_timestamp()
+UPDATE daily_metrics d SET trimp = v.trimp::real
 FROM v
 WHERE d.day_key = v.day_key
   AND d.trimp IS DISTINCT FROM v.trimp::real;
@@ -263,17 +262,14 @@ WHERE d.day_key = v.day_key
 WITH v AS (
   SELECT * FROM ROWS FROM (
     unnest(sqlc.arg(day_key)::date[]),
-    unnest(sqlc.arg(readiness)::numeric[]),
     unnest(sqlc.arg(components)::jsonb[]),
     unnest(sqlc.arg(skin_temp_dev_c)::numeric[])
-  ) AS t(day_key, readiness, components, skin_temp_dev_c)
+  ) AS t(day_key, components, skin_temp_dev_c)
 )
 UPDATE daily_metrics d SET
-  readiness = v.readiness::smallint,
   readiness_components = v.components,
-  skin_temp_dev_c = v.skin_temp_dev_c::real,
-  updated_at = clock_timestamp()
+  skin_temp_dev_c = v.skin_temp_dev_c::real
 FROM v
 WHERE d.day_key = v.day_key
-  AND (d.readiness, d.readiness_components, d.skin_temp_dev_c)
-      IS DISTINCT FROM (v.readiness::smallint, v.components, v.skin_temp_dev_c::real);
+  AND (d.readiness_components, d.skin_temp_dev_c)
+      IS DISTINCT FROM (v.components, v.skin_temp_dev_c::real);

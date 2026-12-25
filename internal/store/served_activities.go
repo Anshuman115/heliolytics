@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"math"
 	"sort"
 	"strconv"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store/db"
-	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -32,14 +30,15 @@ type ServedActivity struct {
 	OriginalEnd   time.Time
 	SportID       *string
 	DistanceM     *int
-	Sets          *int
 	ClientID      string
-	Events        []byte
 	Pauses        []byte
 	Edit          *ActivityEdit
+	// StrapCopy is the strap workout joined into a phone workout, unedited.
+	StrapCopy *health.ActivityRow
 }
 
-// DurationSec is the served span minus the pauses inside it.
+// DurationSec is the served span minus the pauses inside it, and at most the
+// strap's active time.
 func (a ServedActivity) DurationSec() (int, error) {
 	var pauses []health.Pause
 	if len(a.Pauses) > 0 {
@@ -48,12 +47,15 @@ func (a ServedActivity) DurationSec() (int, error) {
 		}
 	}
 	start, end := a.Row.StartedAt, a.Row.EndedAt
-	return int(health.ActiveDuration(health.PauseIntervals(pauses, end), start, end) / time.Second), nil
+	seconds := int(health.ActiveDuration(health.PauseIntervals(pauses, end), start, end) / time.Second)
+	if active := a.Row.ExerciseDurationS; active != nil {
+		seconds = min(seconds, *active)
+	}
+	return seconds, nil
 }
 
 // ActivityID is a parsed activity wire id.
 type ActivityID struct {
-	ID     string
 	Origin string
 	Kind   string
 	Unix   int64
@@ -71,7 +73,7 @@ func ParseActivityID(id string) (ActivityID, bool) {
 		if strings.HasPrefix(id, "man_") {
 			origin = ActivityOriginManual
 		}
-		return ActivityID{ID: id, Origin: origin, Kind: health.KindWorkout}, true
+		return ActivityID{Origin: origin, Kind: health.KindWorkout}, true
 	}
 	if len(id) < 2 || (id[0] != 'w' && id[0] != 'u') {
 		return ActivityID{}, false
@@ -84,7 +86,7 @@ func ParseActivityID(id string) (ActivityID, bool) {
 	if id[0] == 'u' {
 		kind = health.KindAuto
 	}
-	return ActivityID{ID: id, Origin: ActivityOriginStrap, Kind: kind, Unix: seconds}, true
+	return ActivityID{Origin: ActivityOriginStrap, Kind: kind, Unix: seconds}, true
 }
 
 type phoneActivitySource struct {
@@ -96,7 +98,6 @@ type phoneActivitySource struct {
 	endedAt   *time.Time
 	distanceM *int
 	steps     *int
-	events    []byte
 	pauses    []byte
 }
 
@@ -153,8 +154,6 @@ func servedPhoneActivity(src phoneActivitySource, edit *ActivityEdit) (ServedAct
 		SportID:       new(src.sportID),
 		ClientID:      src.clientID,
 		DistanceM:     src.distanceM,
-		Sets:          setEventCount(src.events),
-		Events:        src.events,
 		Pauses:        src.pauses,
 		Edit:          edit,
 	}, true
@@ -277,14 +276,7 @@ func (s *Store) ListServedActivities(ctx context.Context, from, to time.Time) ([
 }
 
 func listServedActivities(ctx context.Context, q *db.Queries, from, to time.Time) ([]ServedActivity, error) {
-	strapRows, err := q.ListActivitiesOverlapping(ctx, db.ListActivitiesOverlappingParams{
-		FromAt: tsAt(from), ToAt: tsAt(to),
-	})
-	if err != nil {
-		return nil, err
-	}
-	phoneRows, err := q.ListFinishedPhoneWorkoutsOverlapping(ctx,
-		db.ListFinishedPhoneWorkoutsOverlappingParams{FromAt: tsAt(from), ToAt: tsAt(to)})
+	copies, err := readWorkoutCopies(ctx, q, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -293,14 +285,13 @@ func listServedActivities(ctx context.Context, q *db.Queries, from, to time.Time
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]string, 0, len(strapRows)+len(phoneRows)+len(manualRows))
-	strapIDs := make([]string, len(strapRows))
-	for i, r := range strapRows {
-		row := activityRowOf(r.Activity)
+	ids := make([]string, 0, len(copies.straps)+len(copies.phones)+len(manualRows))
+	strapIDs := make([]string, len(copies.straps))
+	for i, row := range copies.straps {
 		strapIDs[i] = activityIDOf(row.Kind, row.StartedAt)
 		ids = append(ids, strapIDs[i])
 	}
-	for _, r := range phoneRows {
+	for _, r := range copies.phones {
 		ids = append(ids, r.ID)
 	}
 	for _, r := range manualRows {
@@ -310,19 +301,27 @@ func listServedActivities(ctx context.Context, q *db.Queries, from, to time.Time
 	if err != nil {
 		return nil, err
 	}
+	within := func(start, end time.Time) bool { return start.Before(to) && end.After(from) }
+	joinedStraps := copies.joinedStrapIDs()
 	out := make([]ServedActivity, 0, len(ids))
-	for i, r := range strapRows {
-		row := activityRowOf(r.Activity)
+	for i, row := range copies.straps {
+		if joinedStraps[strapIDs[i]] || !within(row.StartedAt, row.EndedAt) {
+			continue
+		}
 		if served, ok := servedStrapActivity(row, edits[strapIDs[i]]); ok {
 			out = append(out, served)
 		}
 	}
-	for _, r := range phoneRows {
+	for _, r := range copies.phones {
+		strap := copies.joined[r.ID]
+		if !within(r.StartedAt.Time, r.EndedAt.Time) && !within(strap.StartedAt, strap.EndedAt) {
+			continue
+		}
 		src := phoneActivitySource{
 			id: r.ID, clientID: r.ClientID, sportID: r.SportID, state: "finished",
 			startedAt: r.StartedAt.Time.UTC(), endedAt: tsTime(r.EndedAt),
 			distanceM: int4Val(r.DistanceM), steps: int4Val(r.Steps),
-			events: r.Events, pauses: r.Pauses,
+			pauses: r.Pauses,
 		}
 		if served, ok := servedPhoneActivity(src, edits[r.ID]); ok {
 			out = append(out, served)
@@ -335,6 +334,11 @@ func listServedActivities(ctx context.Context, q *db.Queries, from, to time.Time
 	}
 	if err := fillPhoneSampleStats(ctx, q, out); err != nil {
 		return nil, err
+	}
+	for i := range out {
+		if strap, ok := copies.joined[out[i].ID]; ok {
+			out[i].takeStrapCopy(strap)
+		}
 	}
 	if err := fillManualHeartRate(ctx, q, out); err != nil {
 		return nil, err
@@ -352,78 +356,20 @@ func listServedActivities(ctx context.Context, q *db.Queries, from, to time.Time
 	return out, nil
 }
 
+// GetServedActivity returns the listed activity with id, nil when none is.
 func (s *Store) GetServedActivity(ctx context.Context, id string) (*ServedActivity, error) {
-	ref, ok := ParseActivityID(id)
-	if !ok {
-		return nil, nil
+	origin, err := getActivityOrigin(ctx, s.q, id)
+	if err != nil || origin == nil {
+		return nil, err
 	}
-	edit, err := getActivityEdit(ctx, s.q, id)
+	served, err := s.ListServedActivities(ctx, origin.Start, origin.Start.Add(time.Microsecond))
 	if err != nil {
 		return nil, err
 	}
-	switch ref.Origin {
-	case ActivityOriginManual:
-		row, err := s.q.GetManualWorkout(ctx, id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil
+	for i := range served {
+		if served[i].ID == id {
+			return &served[i], nil
 		}
-		if err != nil {
-			return nil, err
-		}
-		served, ok := servedManualActivity(manualWorkoutOf(row), edit)
-		if !ok {
-			return nil, nil
-		}
-		one := []ServedActivity{served}
-		if err := fillManualHeartRate(ctx, s.q, one); err != nil {
-			return nil, err
-		}
-		return &one[0], nil
-	case ActivityOriginPhone:
-		row, err := s.q.GetPhoneWorkoutByID(ctx, id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		src := phoneActivitySource{
-			id: row.PhoneWorkout.ID, clientID: row.PhoneWorkout.ClientID,
-			sportID: row.PhoneWorkout.SportID,
-			state:   row.PhoneWorkout.State, startedAt: row.PhoneWorkout.StartedAt.Time,
-			endedAt:   tsTime(row.PhoneWorkout.EndedAt),
-			distanceM: int4Val(row.PhoneWorkout.DistanceM),
-			steps:     int4Val(row.PhoneWorkout.Steps),
-			events:    jsonPayload(row.PhoneWorkout.Events),
-			pauses:    jsonPayload(row.PhoneWorkout.Pauses),
-		}
-		served, ok := servedPhoneActivity(src, edit)
-		if !ok {
-			return nil, nil
-		}
-		one := []ServedActivity{served}
-		if err := fillPhoneSampleStats(ctx, s.q, one); err != nil {
-			return nil, err
-		}
-		return &one[0], nil
-	default:
-		rows, err := s.q.ListActivitiesByStartSecond(ctx, db.ListActivitiesByStartSecondParams{
-			Kind: ref.Kind, Unix: ref.Unix,
-		})
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range rows {
-			row := activityRowOf(r.Activity)
-			if activityIDOf(row.Kind, row.StartedAt) != id {
-				continue
-			}
-			served, ok := servedStrapActivity(row, edit)
-			if !ok {
-				return nil, nil
-			}
-			return &served, nil
-		}
-		return nil, nil
 	}
+	return nil, nil
 }

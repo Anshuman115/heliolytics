@@ -64,9 +64,6 @@ func TestStressSpotsUploadAndReplay(t *testing.T) {
 		if err != nil || len(spots) != 2 || spots[0].Stress != 0 || spots[1].Stress != 37 {
 			t.Fatalf("eligible spots = %+v, err %v", spots, err)
 		}
-		if keys := db.queryStrings(t, `SELECT day_key::text FROM canonical_day_keys ORDER BY day_key`); !slices.Equal(keys, []string{"2026-06-21"}) {
-			t.Fatalf("canonical days = %v", keys)
-		}
 		cov, err := db.db.GetCoverage(t.Context())
 		if err != nil {
 			t.Fatal(err)

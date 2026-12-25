@@ -169,11 +169,11 @@ func (q *Queries) ListPostureMinutesByDay(ctx context.Context, day pgtype.Date) 
 
 const upsertActivityDetailMinutes = `-- name: UpsertActivityDetailMinutes :exec
 INSERT INTO activity_detail_minutes (
-  sampled_at, version, distance_type, floors, run, fat_burn, stand, walk, sit,
-  steps, calories, distance_cm, out_of_range, session_id, observed_at
+  sampled_at, version, floors, run, stand, walk, sit, distance_cm,
+  out_of_range, session_id, observed_at
 )
-SELECT v.sampled_at, v.version, v.distance_type, v.floors, v.run, v.fat_burn,
-       v.stand, v.walk, v.sit, v.steps, v.calories, v.distance_cm, v.out_of_range,
+SELECT v.sampled_at, v.version, v.floors, v.run, v.stand, v.walk, v.sit,
+       v.distance_cm, v.out_of_range,
        $1::text, $2::timestamptz
 FROM ROWS FROM (
   unnest($3::timestamptz[]),
@@ -183,25 +183,17 @@ FROM ROWS FROM (
   unnest($7::smallint[]),
   unnest($8::smallint[]),
   unnest($9::smallint[]),
-  unnest($10::smallint[]),
-  unnest($11::smallint[]),
-  unnest($12::smallint[]),
-  unnest($13::smallint[]),
-  unnest($14::int[]),
-  unnest($15::boolean[])
-) AS v(sampled_at, version, distance_type, floors, run, fat_burn, stand, walk,
-       sit, steps, calories, distance_cm, out_of_range)
+  unnest($10::int[]),
+  unnest($11::boolean[])
+) AS v(sampled_at, version, floors, run, stand, walk, sit,
+       distance_cm, out_of_range)
 ON CONFLICT (sampled_at, flag_key, blank) DO UPDATE SET
   version = EXCLUDED.version,
-  distance_type = EXCLUDED.distance_type,
   floors = EXCLUDED.floors,
   run = EXCLUDED.run,
-  fat_burn = EXCLUDED.fat_burn,
   stand = EXCLUDED.stand,
   walk = EXCLUDED.walk,
   sit = EXCLUDED.sit,
-  steps = EXCLUDED.steps,
-  calories = EXCLUDED.calories,
   distance_cm = EXCLUDED.distance_cm,
   out_of_range = EXCLUDED.out_of_range,
   session_id = EXCLUDED.session_id,
@@ -212,21 +204,17 @@ WHERE NOT activity_detail_minutes.blank AND NOT activity_detail_minutes.out_of_r
 `
 
 type UpsertActivityDetailMinutesParams struct {
-	SessionID    string               `json:"session_id"`
-	ObservedAt   pgtype.Timestamptz   `json:"observed_at"`
-	SampledAt    []pgtype.Timestamptz `json:"sampled_at"`
-	Version      []int16              `json:"version"`
-	DistanceType []int16              `json:"distance_type"`
-	Floors       []int16              `json:"floors"`
-	Run          []int16              `json:"run"`
-	FatBurn      []int16              `json:"fat_burn"`
-	Stand        []int16              `json:"stand"`
-	Walk         []int16              `json:"walk"`
-	Sit          []int16              `json:"sit"`
-	Steps        []int16              `json:"steps"`
-	Calories     []int16              `json:"calories"`
-	DistanceCm   []int32              `json:"distance_cm"`
-	OutOfRange   []bool               `json:"out_of_range"`
+	SessionID  string               `json:"session_id"`
+	ObservedAt pgtype.Timestamptz   `json:"observed_at"`
+	SampledAt  []pgtype.Timestamptz `json:"sampled_at"`
+	Version    []int16              `json:"version"`
+	Floors     []int16              `json:"floors"`
+	Run        []int16              `json:"run"`
+	Stand      []int16              `json:"stand"`
+	Walk       []int16              `json:"walk"`
+	Sit        []int16              `json:"sit"`
+	DistanceCm []int32              `json:"distance_cm"`
+	OutOfRange []bool               `json:"out_of_range"`
 }
 
 func (q *Queries) UpsertActivityDetailMinutes(ctx context.Context, arg UpsertActivityDetailMinutesParams) error {
@@ -235,15 +223,11 @@ func (q *Queries) UpsertActivityDetailMinutes(ctx context.Context, arg UpsertAct
 		arg.ObservedAt,
 		arg.SampledAt,
 		arg.Version,
-		arg.DistanceType,
 		arg.Floors,
 		arg.Run,
-		arg.FatBurn,
 		arg.Stand,
 		arg.Walk,
 		arg.Sit,
-		arg.Steps,
-		arg.Calories,
 		arg.DistanceCm,
 		arg.OutOfRange,
 	)

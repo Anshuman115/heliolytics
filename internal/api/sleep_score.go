@@ -108,6 +108,17 @@ func (h *metricsHandler) sleepNeed(ctx context.Context) (*int, error) {
 	return target, nil
 }
 
+// sleepBand names the display band of the strap's sleep score.
+func sleepBand(score int) string {
+	switch {
+	case score >= 67:
+		return readiness.BandGood
+	case score >= 34:
+		return readiness.BandFair
+	}
+	return readiness.BandLow
+}
+
 func sleepScoreOf(dayKey string, row *health.SleepRow, need *int) sleepScoreResponse {
 	out := sleepScoreResponse{
 		DayKey:     dayKey,
@@ -122,7 +133,7 @@ func sleepScoreOf(dayKey string, row *health.SleepRow, need *int) sleepScoreResp
 		if row.Score != nil {
 			score := *row.Score
 			out.Score = &score
-			band := readiness.Band(score)
+			band := sleepBand(score)
 			out.Band = &band
 		}
 	}
@@ -189,7 +200,7 @@ func awakeAfterOnset(stages []health.SleepStagePoint) *int {
 	}
 	var total time.Duration
 	for _, stage := range stages[onset:] {
-		if stage.Type == 7 {
+		if stage.Type == stageAwake {
 			total += stage.End.Sub(stage.Start)
 		}
 	}

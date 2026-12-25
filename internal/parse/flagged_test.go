@@ -37,10 +37,6 @@ func TestActivityHeartRateBoundariesAreFlaggedOrDropped(t *testing.T) {
 	if result.Dropped != 2 || result.Flagged != 4 || result.Rows != 2+len(bpms) {
 		t.Fatalf("result = %+v, want dropped 2, flagged 4, rows 2 HR + 8 steps", result)
 	}
-	if want := time.Date(2026, 7, 26, 4, 30, 0, 0, time.UTC).Add(7 * time.Minute); result.ProcessedThrough == nil ||
-		!result.ProcessedThrough.Equal(want) {
-		t.Fatalf("through = %v, want last step minute %s", result.ProcessedThrough, want)
-	}
 }
 
 func TestActivityStepWireBoundaries(t *testing.T) {
@@ -77,8 +73,5 @@ func TestStressBoundariesAreFlaggedNotDropped(t *testing.T) {
 	result := batch.Types[health.TypeStress]
 	if result.Rows != 2 || result.Flagged != 2 || result.Dropped != 0 {
 		t.Fatalf("result = %+v, want 2 eligible, 2 flagged", result)
-	}
-	if want := time.Date(2026, 7, 25, 18, 29, 0, 0, time.UTC).Add(time.Minute); !result.ProcessedThrough.Equal(want) {
-		t.Fatalf("through = %v, want %s: flagged minutes never advance it", result.ProcessedThrough, want)
 	}
 }

@@ -64,8 +64,8 @@ func seedRecoveryEffect(t *testing.T, s *stack, end time.Time, recoveryMin *int,
 		minutes = *recoveryMin
 	}
 	if _, err := s.sql.Exec(t.Context(), `INSERT INTO workout_effects
-		(effect_time, recovery_min, end_time, fields, session_id, observed_at, out_of_range)
-		VALUES ($1, $2, $3, '{}'::jsonb, 'recovery-session', $1, $4)`,
+		(effect_time, recovery_min, end_time, session_id, observed_at, out_of_range)
+		VALUES ($1, $2, $3, 'recovery-session', $1, $4)`,
 		end, minutes, end.Unix(), outOfRange); err != nil {
 		t.Fatalf("seed recovery effect: %v", err)
 	}
@@ -74,9 +74,8 @@ func seedRecoveryEffect(t *testing.T, s *stack, end time.Time, recoveryMin *int,
 func seedRecoveryAllDaySample(t *testing.T, s *stack, at time.Time, source string, bpm int) {
 	t.Helper()
 	if _, err := s.sql.Exec(t.Context(), `INSERT INTO heart_rate_samples
-		(sampled_at, source, bpm, tz_quarter_hours, session_id, observed_at)
-		VALUES ($1, $2, $3, CASE WHEN $2 = '0x02' THEN 0 ELSE NULL END,
-			'recovery-session', $1)`, at, source, bpm); err != nil {
+		(sampled_at, source, bpm, session_id, observed_at)
+		VALUES ($1, $2, $3, 'recovery-session', $1)`, at, source, bpm); err != nil {
 		t.Fatalf("seed all-day heart rate: %v", err)
 	}
 }
@@ -116,14 +115,6 @@ func TestRecoveryTimeRoutePopulated(t *testing.T) {
 	)
 	sixtyOne := 61
 	seedRecoveryEffect(t, s, endB, &sixtyOne, false)
-	// 0x46 recovery blocks are never used.
-	if _, err := s.sql.Exec(t.Context(), `INSERT INTO workout_recovery_hr
-		(track_id, count, bpm, session_id, observed_at)
-		VALUES ($1, 4, $2, 'recovery-session', $1)`,
-		endB, []byte{80, 81, 82, 83}); err != nil {
-		t.Fatalf("seed recovery HR block: %v", err)
-	}
-
 	body := decodeRecoveryTime(t, s, "date=2026-12-06")
 	if body.DayKey != "2026-12-06" || body.WorkoutID == nil || *body.WorkoutID != idB {
 		t.Fatalf("populated body = %+v, want workout %s (not %s)", body, idB, idA)
@@ -135,10 +126,7 @@ func TestRecoveryTimeRoutePopulated(t *testing.T) {
 		t.Fatalf("populated body = %+v", body)
 	}
 
-	figures, err := s.db.WorkoutRecovery(t.Context(), startB)
-	if err != nil {
-		t.Fatalf("WorkoutRecovery: %v", err)
-	}
+	figures := recoveryOf(t, s, startB)
 	if figures.RecoveryHours == nil || *figures.RecoveryHours != 2 ||
 		figures.HRDropBpm == nil || *figures.HRDropBpm != 24 {
 		t.Fatalf("workout recovery figures = %+v, want hours 2 and drop 24", figures)
@@ -199,9 +187,8 @@ func TestRecoveryTimeAmbiguousWorkoutIsNull(t *testing.T) {
 		body.WindowHours != nil || body.HoursLeft != nil || body.Recovered != nil {
 		t.Fatalf("ambiguous body = %+v, want only dayKey", body)
 	}
-	if figures, err := s.db.WorkoutRecovery(t.Context(), end.Add(-30*time.Minute)); err != nil ||
-		figures.RecoveryHours != nil || figures.HRDropBpm != nil {
-		t.Fatalf("ambiguous WorkoutRecovery = %+v, %v", figures, err)
+	if figures := recoveryOf(t, s, end.Add(-30*time.Minute)); figures.RecoveryHours != nil || figures.HRDropBpm != nil {
+		t.Fatalf("ambiguous WorkoutRecovery = %+v", figures)
 	}
 }
 
@@ -305,10 +292,7 @@ func TestRecoveryTimeHRDropNullWhenAfterSampleMissing(t *testing.T) {
 	)
 	sixty := 60
 	seedRecoveryEffect(t, s, end, &sixty, false)
-	figures, err := s.db.WorkoutRecovery(t.Context(), start)
-	if err != nil {
-		t.Fatalf("WorkoutRecovery: %v", err)
-	}
+	figures := recoveryOf(t, s, start)
 	if figures.RecoveryHours == nil || *figures.RecoveryHours != 1 || figures.HRDropBpm != nil {
 		t.Fatalf("figures = %+v, want recoveryHours 1 and hrDropBpm null", figures)
 	}

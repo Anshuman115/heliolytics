@@ -277,10 +277,10 @@ func TestWeekSummaryActiveMinutesIntensity(t *testing.T) {
 	execute(t, s, `INSERT INTO profile (singleton, max_hr) VALUES (true, 160)
 		ON CONFLICT (singleton) DO UPDATE SET max_hr = 160`)
 	execute(t, s, `INSERT INTO daily_resting_hr
-		(sampled_at, tz_quarter_hours, bpm, session_id, observed_at) VALUES
-		('2026-05-29T00:30:00Z', 22, 50, 'week-active', '2026-05-29T00:30:00Z'),
-		('2026-05-30T00:30:00Z', 22, 60, 'week-active', '2026-05-30T00:30:00Z'),
-		('2026-05-31T00:30:00Z', 22, 70, 'week-active', '2026-05-31T00:30:00Z')`)
+		(sampled_at, bpm, session_id, observed_at) VALUES
+		('2026-05-29T00:30:00Z', 50, 'week-active', '2026-05-29T00:30:00Z'),
+		('2026-05-30T00:30:00Z', 60, 'week-active', '2026-05-30T00:30:00Z'),
+		('2026-05-31T00:30:00Z', 70, 'week-active', '2026-05-31T00:30:00Z')`)
 	sleepStart := start.Add(9 * time.Minute)
 	execute(t, s, fmt.Sprintf(`INSERT INTO sleep_sessions
 		(started_at, ended_at, day_key, is_nap, total_mins, deep_mins, rem_mins, light_mins, wake_mins,

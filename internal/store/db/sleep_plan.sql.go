@@ -12,17 +12,16 @@ import (
 )
 
 const selectSleepPlan = `-- name: SelectSleepPlan :one
-SELECT wake_weekday, wake_weekend, days_mask, wind_down_lead_min, updated_at
+SELECT wake_weekday, wake_weekend, days_mask, wind_down_lead_min
 FROM sleep_plan
 WHERE singleton
 `
 
 type SelectSleepPlanRow struct {
-	WakeWeekday     string             `json:"wake_weekday"`
-	WakeWeekend     string             `json:"wake_weekend"`
-	DaysMask        string             `json:"days_mask"`
-	WindDownLeadMin pgtype.Int4        `json:"wind_down_lead_min"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	WakeWeekday     string      `json:"wake_weekday"`
+	WakeWeekend     string      `json:"wake_weekend"`
+	DaysMask        string      `json:"days_mask"`
+	WindDownLeadMin pgtype.Int4 `json:"wind_down_lead_min"`
 }
 
 func (q *Queries) SelectSleepPlan(ctx context.Context) (SelectSleepPlanRow, error) {
@@ -33,34 +32,30 @@ func (q *Queries) SelectSleepPlan(ctx context.Context) (SelectSleepPlanRow, erro
 		&i.WakeWeekend,
 		&i.DaysMask,
 		&i.WindDownLeadMin,
-		&i.UpdatedAt,
 	)
 	return i, err
 }
 
 const upsertSleepPlan = `-- name: UpsertSleepPlan :exec
-INSERT INTO sleep_plan (wake_weekday, wake_weekend, days_mask, wind_down_lead_min, updated_at)
+INSERT INTO sleep_plan (wake_weekday, wake_weekend, days_mask, wind_down_lead_min)
 VALUES (
   $1::text,
   $2::text,
   $3::text,
-  $4::int,
-  $5::timestamptz
+  $4::int
 )
 ON CONFLICT (singleton) DO UPDATE
 SET wake_weekday = EXCLUDED.wake_weekday,
     wake_weekend = EXCLUDED.wake_weekend,
     days_mask = EXCLUDED.days_mask,
-    wind_down_lead_min = COALESCE($4::int, sleep_plan.wind_down_lead_min),
-    updated_at = EXCLUDED.updated_at
+    wind_down_lead_min = COALESCE($4::int, sleep_plan.wind_down_lead_min)
 `
 
 type UpsertSleepPlanParams struct {
-	WakeWeekday     string             `json:"wake_weekday"`
-	WakeWeekend     string             `json:"wake_weekend"`
-	DaysMask        string             `json:"days_mask"`
-	WindDownLeadMin pgtype.Int4        `json:"wind_down_lead_min"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	WakeWeekday     string      `json:"wake_weekday"`
+	WakeWeekend     string      `json:"wake_weekend"`
+	DaysMask        string      `json:"days_mask"`
+	WindDownLeadMin pgtype.Int4 `json:"wind_down_lead_min"`
 }
 
 func (q *Queries) UpsertSleepPlan(ctx context.Context, arg UpsertSleepPlanParams) error {
@@ -69,7 +64,6 @@ func (q *Queries) UpsertSleepPlan(ctx context.Context, arg UpsertSleepPlanParams
 		arg.WakeWeekend,
 		arg.DaysMask,
 		arg.WindDownLeadMin,
-		arg.UpdatedAt,
 	)
 	return err
 }

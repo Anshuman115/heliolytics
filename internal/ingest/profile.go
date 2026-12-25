@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/rollup"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
@@ -18,10 +19,24 @@ func UpdateProfile(ctx context.Context, st *store.Store, patch store.ProfilePatc
 			return err
 		}
 		after := before.Apply(patch)
+		now := time.Now()
+		if patch.HeightCm.Set || patch.WeightKg.Set {
+			after.BodyConfirmedAt = &now
+		}
+		if patch.ActivityLevel.Set {
+			after.ActivityAnsweredAt = nil
+			if after.ActivityLevel != nil {
+				after.ActivityAnsweredAt = &now
+			}
+		}
 		if err := tx.PutProfile(ctx, after); err != nil {
 			return err
 		}
 		if !formulaChanged(before, after) {
+			if before.VO2NotApplicable() != after.VO2NotApplicable() {
+				today := health.DayOf(now)
+				return tx.SaveHabitWeeks(ctx, today, today)
+			}
 			return nil
 		}
 		first, _, err := tx.CanonicalDayBounds(ctx)

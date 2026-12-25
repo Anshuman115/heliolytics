@@ -13,36 +13,24 @@ import (
 
 const clearActivityDeleted = `-- name: ClearActivityDeleted :exec
 UPDATE activity_edits
-SET deleted_at = NULL,
-    updated_at = $1::timestamptz
-WHERE activity_id = $2::text
+SET deleted_at = NULL
+WHERE activity_id = $1::text
 `
 
-type ClearActivityDeletedParams struct {
-	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
-	ActivityID string             `json:"activity_id"`
-}
-
-func (q *Queries) ClearActivityDeleted(ctx context.Context, arg ClearActivityDeletedParams) error {
-	_, err := q.db.Exec(ctx, clearActivityDeleted, arg.UpdatedAt, arg.ActivityID)
+func (q *Queries) ClearActivityDeleted(ctx context.Context, activityID string) error {
+	_, err := q.db.Exec(ctx, clearActivityDeleted, activityID)
 	return err
 }
 
 const clearActivityEditBounds = `-- name: ClearActivityEditBounds :exec
 UPDATE activity_edits
 SET edited_start = NULL,
-    edited_end = NULL,
-    updated_at = $1::timestamptz
-WHERE activity_id = $2::text
+    edited_end = NULL
+WHERE activity_id = $1::text
 `
 
-type ClearActivityEditBoundsParams struct {
-	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
-	ActivityID string             `json:"activity_id"`
-}
-
-func (q *Queries) ClearActivityEditBounds(ctx context.Context, arg ClearActivityEditBoundsParams) error {
-	_, err := q.db.Exec(ctx, clearActivityEditBounds, arg.UpdatedAt, arg.ActivityID)
+func (q *Queries) ClearActivityEditBounds(ctx context.Context, activityID string) error {
+	_, err := q.db.Exec(ctx, clearActivityEditBounds, activityID)
 	return err
 }
 
@@ -57,7 +45,7 @@ func (q *Queries) DeleteActivityEdit(ctx context.Context, activityID string) err
 }
 
 const getActivityEdit = `-- name: GetActivityEdit :one
-SELECT activity_edits.activity_id, activity_edits.edited_start, activity_edits.edited_end, activity_edits.deleted_at, activity_edits.kept, activity_edits.dismissed_at, activity_edits.updated_at
+SELECT activity_edits.activity_id, activity_edits.edited_start, activity_edits.edited_end, activity_edits.deleted_at, activity_edits.kept, activity_edits.dismissed_at
 FROM activity_edits
 WHERE activity_id = $1::text
 `
@@ -76,13 +64,12 @@ func (q *Queries) GetActivityEdit(ctx context.Context, activityID string) (GetAc
 		&i.ActivityEdit.DeletedAt,
 		&i.ActivityEdit.Kept,
 		&i.ActivityEdit.DismissedAt,
-		&i.ActivityEdit.UpdatedAt,
 	)
 	return i, err
 }
 
 const listActivityEdits = `-- name: ListActivityEdits :many
-SELECT activity_edits.activity_id, activity_edits.edited_start, activity_edits.edited_end, activity_edits.deleted_at, activity_edits.kept, activity_edits.dismissed_at, activity_edits.updated_at
+SELECT activity_edits.activity_id, activity_edits.edited_start, activity_edits.edited_end, activity_edits.deleted_at, activity_edits.kept, activity_edits.dismissed_at
 FROM activity_edits
 ORDER BY activity_id ASC
 `
@@ -107,7 +94,6 @@ func (q *Queries) ListActivityEdits(ctx context.Context) ([]ListActivityEditsRow
 			&i.ActivityEdit.DeletedAt,
 			&i.ActivityEdit.Kept,
 			&i.ActivityEdit.DismissedAt,
-			&i.ActivityEdit.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -120,7 +106,7 @@ func (q *Queries) ListActivityEdits(ctx context.Context) ([]ListActivityEditsRow
 }
 
 const listActivityEditsByIDs = `-- name: ListActivityEditsByIDs :many
-SELECT activity_edits.activity_id, activity_edits.edited_start, activity_edits.edited_end, activity_edits.deleted_at, activity_edits.kept, activity_edits.dismissed_at, activity_edits.updated_at
+SELECT activity_edits.activity_id, activity_edits.edited_start, activity_edits.edited_end, activity_edits.deleted_at, activity_edits.kept, activity_edits.dismissed_at
 FROM activity_edits
 WHERE activity_id = ANY($1::text[])
 `
@@ -145,7 +131,6 @@ func (q *Queries) ListActivityEditsByIDs(ctx context.Context, ids []string) ([]L
 			&i.ActivityEdit.DeletedAt,
 			&i.ActivityEdit.Kept,
 			&i.ActivityEdit.DismissedAt,
-			&i.ActivityEdit.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -158,75 +143,62 @@ func (q *Queries) ListActivityEditsByIDs(ctx context.Context, ids []string) ([]L
 }
 
 const markActivityDeleted = `-- name: MarkActivityDeleted :exec
-INSERT INTO activity_edits (activity_id, edited_start, edited_end, deleted_at, kept, dismissed_at, updated_at)
+INSERT INTO activity_edits (activity_id, edited_start, edited_end, deleted_at, kept, dismissed_at)
 VALUES ($1::text, NULL, NULL, $2::timestamptz,
-        false, NULL, $3::timestamptz)
+        false, NULL)
 ON CONFLICT (activity_id) DO UPDATE SET
-  deleted_at = EXCLUDED.deleted_at,
-  updated_at = EXCLUDED.updated_at
+  deleted_at = EXCLUDED.deleted_at
 `
 
 type MarkActivityDeletedParams struct {
 	ActivityID string             `json:"activity_id"`
 	DeletedAt  pgtype.Timestamptz `json:"deleted_at"`
-	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) MarkActivityDeleted(ctx context.Context, arg MarkActivityDeletedParams) error {
-	_, err := q.db.Exec(ctx, markActivityDeleted, arg.ActivityID, arg.DeletedAt, arg.UpdatedAt)
+	_, err := q.db.Exec(ctx, markActivityDeleted, arg.ActivityID, arg.DeletedAt)
 	return err
 }
 
 const markActivityDismissed = `-- name: MarkActivityDismissed :exec
-INSERT INTO activity_edits (activity_id, edited_start, edited_end, deleted_at, kept, dismissed_at, updated_at)
-VALUES ($1::text, NULL, NULL, NULL, false, $2::timestamptz,
-        $3::timestamptz)
+INSERT INTO activity_edits (activity_id, edited_start, edited_end, deleted_at, kept, dismissed_at)
+VALUES ($1::text, NULL, NULL, NULL, false, $2::timestamptz)
 ON CONFLICT (activity_id) DO UPDATE SET
-  dismissed_at = COALESCE(activity_edits.dismissed_at, EXCLUDED.dismissed_at),
-  updated_at = EXCLUDED.updated_at
+  dismissed_at = COALESCE(activity_edits.dismissed_at, EXCLUDED.dismissed_at)
 `
 
 type MarkActivityDismissedParams struct {
 	ActivityID  string             `json:"activity_id"`
 	DismissedAt pgtype.Timestamptz `json:"dismissed_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) MarkActivityDismissed(ctx context.Context, arg MarkActivityDismissedParams) error {
-	_, err := q.db.Exec(ctx, markActivityDismissed, arg.ActivityID, arg.DismissedAt, arg.UpdatedAt)
+	_, err := q.db.Exec(ctx, markActivityDismissed, arg.ActivityID, arg.DismissedAt)
 	return err
 }
 
 const markActivityKept = `-- name: MarkActivityKept :exec
-INSERT INTO activity_edits (activity_id, edited_start, edited_end, deleted_at, kept, dismissed_at, updated_at)
-VALUES ($1::text, NULL, NULL, NULL, true, NULL, $2::timestamptz)
+INSERT INTO activity_edits (activity_id, edited_start, edited_end, deleted_at, kept, dismissed_at)
+VALUES ($1::text, NULL, NULL, NULL, true, NULL)
 ON CONFLICT (activity_id) DO UPDATE SET
-  kept = true,
-  updated_at = EXCLUDED.updated_at
+  kept = true
 `
 
-type MarkActivityKeptParams struct {
-	ActivityID string             `json:"activity_id"`
-	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
-}
-
-func (q *Queries) MarkActivityKept(ctx context.Context, arg MarkActivityKeptParams) error {
-	_, err := q.db.Exec(ctx, markActivityKept, arg.ActivityID, arg.UpdatedAt)
+func (q *Queries) MarkActivityKept(ctx context.Context, activityID string) error {
+	_, err := q.db.Exec(ctx, markActivityKept, activityID)
 	return err
 }
 
 const putActivityEditRow = `-- name: PutActivityEditRow :exec
-INSERT INTO activity_edits (activity_id, edited_start, edited_end, deleted_at, kept, dismissed_at, updated_at)
+INSERT INTO activity_edits (activity_id, edited_start, edited_end, deleted_at, kept, dismissed_at)
 VALUES ($1::text, $2::timestamptz, $3::timestamptz,
-        $4::timestamptz, $5::boolean, $6::timestamptz,
-        $7::timestamptz)
+        $4::timestamptz, $5::boolean, $6::timestamptz)
 ON CONFLICT (activity_id) DO UPDATE SET
   edited_start = EXCLUDED.edited_start,
   edited_end = EXCLUDED.edited_end,
   deleted_at = EXCLUDED.deleted_at,
   kept = EXCLUDED.kept,
-  dismissed_at = EXCLUDED.dismissed_at,
-  updated_at = EXCLUDED.updated_at
+  dismissed_at = EXCLUDED.dismissed_at
 `
 
 type PutActivityEditRowParams struct {
@@ -236,7 +208,6 @@ type PutActivityEditRowParams struct {
 	DeletedAt   pgtype.Timestamptz `json:"deleted_at"`
 	Kept        bool               `json:"kept"`
 	DismissedAt pgtype.Timestamptz `json:"dismissed_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) PutActivityEditRow(ctx context.Context, arg PutActivityEditRowParams) error {
@@ -247,34 +218,26 @@ func (q *Queries) PutActivityEditRow(ctx context.Context, arg PutActivityEditRow
 		arg.DeletedAt,
 		arg.Kept,
 		arg.DismissedAt,
-		arg.UpdatedAt,
 	)
 	return err
 }
 
 const setActivityEditBounds = `-- name: SetActivityEditBounds :exec
-INSERT INTO activity_edits (activity_id, edited_start, edited_end, deleted_at, kept, dismissed_at, updated_at)
+INSERT INTO activity_edits (activity_id, edited_start, edited_end, deleted_at, kept, dismissed_at)
 VALUES ($1::text, $2::timestamptz, $3::timestamptz,
-        NULL, false, NULL, $4::timestamptz)
+        NULL, false, NULL)
 ON CONFLICT (activity_id) DO UPDATE SET
   edited_start = EXCLUDED.edited_start,
-  edited_end = EXCLUDED.edited_end,
-  updated_at = EXCLUDED.updated_at
+  edited_end = EXCLUDED.edited_end
 `
 
 type SetActivityEditBoundsParams struct {
 	ActivityID  string             `json:"activity_id"`
 	EditedStart pgtype.Timestamptz `json:"edited_start"`
 	EditedEnd   pgtype.Timestamptz `json:"edited_end"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) SetActivityEditBounds(ctx context.Context, arg SetActivityEditBoundsParams) error {
-	_, err := q.db.Exec(ctx, setActivityEditBounds,
-		arg.ActivityID,
-		arg.EditedStart,
-		arg.EditedEnd,
-		arg.UpdatedAt,
-	)
+	_, err := q.db.Exec(ctx, setActivityEditBounds, arg.ActivityID, arg.EditedStart, arg.EditedEnd)
 	return err
 }

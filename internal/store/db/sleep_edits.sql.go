@@ -13,18 +13,12 @@ import (
 
 const clearSleepDeleted = `-- name: ClearSleepDeleted :exec
 UPDATE sleep_edits
-SET deleted_at = NULL,
-    updated_at = $1::timestamptz
-WHERE id = $2::text
+SET deleted_at = NULL
+WHERE id = $1::text
 `
 
-type ClearSleepDeletedParams struct {
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
-	ID        string             `json:"id"`
-}
-
-func (q *Queries) ClearSleepDeleted(ctx context.Context, arg ClearSleepDeletedParams) error {
-	_, err := q.db.Exec(ctx, clearSleepDeleted, arg.UpdatedAt, arg.ID)
+func (q *Queries) ClearSleepDeleted(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, clearSleepDeleted, id)
 	return err
 }
 
@@ -39,7 +33,7 @@ func (q *Queries) DeleteSleepEdit(ctx context.Context, id string) error {
 }
 
 const getSleepEdit = `-- name: GetSleepEdit :one
-SELECT sleep_edits.id, sleep_edits.edited_start, sleep_edits.edited_end, sleep_edits.deleted_at, sleep_edits.updated_at
+SELECT sleep_edits.id, sleep_edits.edited_start, sleep_edits.edited_end, sleep_edits.deleted_at
 FROM sleep_edits
 WHERE id = $1::text
 `
@@ -56,7 +50,6 @@ func (q *Queries) GetSleepEdit(ctx context.Context, id string) (GetSleepEditRow,
 		&i.SleepEdit.EditedStart,
 		&i.SleepEdit.EditedEnd,
 		&i.SleepEdit.DeletedAt,
-		&i.SleepEdit.UpdatedAt,
 	)
 	return i, err
 }
@@ -94,7 +87,7 @@ func (q *Queries) GetSleepSessionByStart(ctx context.Context, startedAt pgtype.T
 }
 
 const listActiveDeletedSleepEdits = `-- name: ListActiveDeletedSleepEdits :many
-SELECT sleep_edits.id, sleep_edits.edited_start, sleep_edits.edited_end, sleep_edits.deleted_at, sleep_edits.updated_at
+SELECT sleep_edits.id, sleep_edits.edited_start, sleep_edits.edited_end, sleep_edits.deleted_at
 FROM sleep_edits
 WHERE deleted_at IS NOT NULL AND deleted_at > $1::timestamptz
 `
@@ -117,7 +110,6 @@ func (q *Queries) ListActiveDeletedSleepEdits(ctx context.Context, cutoff pgtype
 			&i.SleepEdit.EditedStart,
 			&i.SleepEdit.EditedEnd,
 			&i.SleepEdit.DeletedAt,
-			&i.SleepEdit.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -130,7 +122,7 @@ func (q *Queries) ListActiveDeletedSleepEdits(ctx context.Context, cutoff pgtype
 }
 
 const listSleepEdits = `-- name: ListSleepEdits :many
-SELECT sleep_edits.id, sleep_edits.edited_start, sleep_edits.edited_end, sleep_edits.deleted_at, sleep_edits.updated_at
+SELECT sleep_edits.id, sleep_edits.edited_start, sleep_edits.edited_end, sleep_edits.deleted_at
 FROM sleep_edits
 ORDER BY id
 `
@@ -153,7 +145,6 @@ func (q *Queries) ListSleepEdits(ctx context.Context) ([]ListSleepEditsRow, erro
 			&i.SleepEdit.EditedStart,
 			&i.SleepEdit.EditedEnd,
 			&i.SleepEdit.DeletedAt,
-			&i.SleepEdit.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -166,7 +157,7 @@ func (q *Queries) ListSleepEdits(ctx context.Context) ([]ListSleepEditsRow, erro
 }
 
 const listSleepEditsByIDs = `-- name: ListSleepEditsByIDs :many
-SELECT sleep_edits.id, sleep_edits.edited_start, sleep_edits.edited_end, sleep_edits.deleted_at, sleep_edits.updated_at
+SELECT sleep_edits.id, sleep_edits.edited_start, sleep_edits.edited_end, sleep_edits.deleted_at
 FROM sleep_edits
 WHERE id = ANY($1::text[])
 `
@@ -189,7 +180,6 @@ func (q *Queries) ListSleepEditsByIDs(ctx context.Context, ids []string) ([]List
 			&i.SleepEdit.EditedStart,
 			&i.SleepEdit.EditedEnd,
 			&i.SleepEdit.DeletedAt,
-			&i.SleepEdit.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -202,34 +192,30 @@ func (q *Queries) ListSleepEditsByIDs(ctx context.Context, ids []string) ([]List
 }
 
 const markSleepDeleted = `-- name: MarkSleepDeleted :exec
-INSERT INTO sleep_edits (id, edited_start, edited_end, deleted_at, updated_at)
-VALUES ($1::text, NULL, NULL, $2::timestamptz,
-        $3::timestamptz)
+INSERT INTO sleep_edits (id, edited_start, edited_end, deleted_at)
+VALUES ($1::text, NULL, NULL, $2::timestamptz)
 ON CONFLICT (id) DO UPDATE SET
-  deleted_at = EXCLUDED.deleted_at,
-  updated_at = EXCLUDED.updated_at
+  deleted_at = EXCLUDED.deleted_at
 `
 
 type MarkSleepDeletedParams struct {
 	ID        string             `json:"id"`
 	DeletedAt pgtype.Timestamptz `json:"deleted_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) MarkSleepDeleted(ctx context.Context, arg MarkSleepDeletedParams) error {
-	_, err := q.db.Exec(ctx, markSleepDeleted, arg.ID, arg.DeletedAt, arg.UpdatedAt)
+	_, err := q.db.Exec(ctx, markSleepDeleted, arg.ID, arg.DeletedAt)
 	return err
 }
 
 const putSleepEditRow = `-- name: PutSleepEditRow :exec
-INSERT INTO sleep_edits (id, edited_start, edited_end, deleted_at, updated_at)
+INSERT INTO sleep_edits (id, edited_start, edited_end, deleted_at)
 VALUES ($1::text, $2::timestamptz, $3::timestamptz,
-        $4::timestamptz, $5::timestamptz)
+        $4::timestamptz)
 ON CONFLICT (id) DO UPDATE SET
   edited_start = EXCLUDED.edited_start,
   edited_end = EXCLUDED.edited_end,
-  deleted_at = EXCLUDED.deleted_at,
-  updated_at = EXCLUDED.updated_at
+  deleted_at = EXCLUDED.deleted_at
 `
 
 type PutSleepEditRowParams struct {
@@ -237,7 +223,6 @@ type PutSleepEditRowParams struct {
 	EditedStart pgtype.Timestamptz `json:"edited_start"`
 	EditedEnd   pgtype.Timestamptz `json:"edited_end"`
 	DeletedAt   pgtype.Timestamptz `json:"deleted_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) PutSleepEditRow(ctx context.Context, arg PutSleepEditRowParams) error {
@@ -246,34 +231,26 @@ func (q *Queries) PutSleepEditRow(ctx context.Context, arg PutSleepEditRowParams
 		arg.EditedStart,
 		arg.EditedEnd,
 		arg.DeletedAt,
-		arg.UpdatedAt,
 	)
 	return err
 }
 
 const setSleepEditBounds = `-- name: SetSleepEditBounds :exec
-INSERT INTO sleep_edits (id, edited_start, edited_end, deleted_at, updated_at)
+INSERT INTO sleep_edits (id, edited_start, edited_end, deleted_at)
 VALUES ($1::text, $2::timestamptz, $3::timestamptz,
-        NULL, $4::timestamptz)
+        NULL)
 ON CONFLICT (id) DO UPDATE SET
   edited_start = EXCLUDED.edited_start,
-  edited_end = EXCLUDED.edited_end,
-  updated_at = EXCLUDED.updated_at
+  edited_end = EXCLUDED.edited_end
 `
 
 type SetSleepEditBoundsParams struct {
 	ID          string             `json:"id"`
 	EditedStart pgtype.Timestamptz `json:"edited_start"`
 	EditedEnd   pgtype.Timestamptz `json:"edited_end"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) SetSleepEditBounds(ctx context.Context, arg SetSleepEditBoundsParams) error {
-	_, err := q.db.Exec(ctx, setSleepEditBounds,
-		arg.ID,
-		arg.EditedStart,
-		arg.EditedEnd,
-		arg.UpdatedAt,
-	)
+	_, err := q.db.Exec(ctx, setSleepEditBounds, arg.ID, arg.EditedStart, arg.EditedEnd)
 	return err
 }

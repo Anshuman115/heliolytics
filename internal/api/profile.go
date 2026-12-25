@@ -64,12 +64,11 @@ type profileResponse struct {
 }
 
 type hrZonesResponse struct {
-	MaxHrBpm        int       `json:"maxHrBpm"`
-	Source          string    `json:"source"`
-	ZoneStartsPct   [5]int    `json:"zoneStartsPct"`
-	ProfileRevision int64     `json:"profileRevision"`
-	ModelVersion    string    `json:"modelVersion"`
-	ResolvedAt      time.Time `json:"resolvedAt"`
+	MaxHrBpm        int    `json:"maxHrBpm"`
+	Source          string `json:"source"`
+	ZoneStartsPct   [5]int `json:"zoneStartsPct"`
+	ProfileRevision int64  `json:"profileRevision"`
+	ModelVersion    string `json:"modelVersion"`
 }
 
 func (h *profileHandler) get(w http.ResponseWriter, r *http.Request) {
@@ -105,7 +104,6 @@ func (h *profileHandler) resolveHRZones(ctx context.Context, now time.Time) (hrZ
 		ZoneStartsPct:   zoneStarts(p),
 		ProfileRevision: p.Revision,
 		ModelVersion:    maxhr.ModelVersion,
-		ResolvedAt:      now.UTC().Truncate(time.Second),
 	}, nil
 }
 

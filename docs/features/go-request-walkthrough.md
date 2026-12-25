@@ -66,7 +66,7 @@ sort.Slice(out, func(i, j int) bool { return out[i].DayKey < out[j].DayKey })
 writeJSON(w, http.StatusOK, daysResponse{Days: out})
 ```
 
-`rangeBounds` reads `from` and `to`, applies the 30-day default and enforces the cap of 366 days. The context comes from the request, so a client that disconnects cancels the query. This handler does not parse blobs, run the detector or compute readiness. It reads stored rows.
+`rangeBounds` reads `from` and `to`, applies the 30-day default and enforces the cap of 366 days. The context comes from the request, so a client that disconnects cancels the query. This handler does not parse blobs, run the detector or compute anything. It reads stored rows.
 
 `writeStoreFailure` takes a fourth argument, `invalidCode`. When it is set, the function answers a store `InvalidRowError` with 422 and that code. The days route passes `""`, so an invalid row is a 500 here. A cancelled or expired context gets 503 `request_timeout`.
 
@@ -83,8 +83,8 @@ SELECT day_key, steps, avg_hr, resting_hr, hrv_rmssd_ms, resp_rate, spo2_avg,
        skin_temp_night_c, skin_temp_dev_c, sleep_score, sleep_mins,
        sleep_deep_mins, sleep_rem_mins, sleep_light_mins, sleep_wake_mins,
        time_in_bed_mins, sleep_efficiency_pct, nap_count, workout_count,
-       auto_activity_count, workout_calories, trimp, pai_score, readiness,
-       readiness_components, updated_at
+       auto_activity_count, workout_calories, trimp, pai_score,
+       readiness_components
 FROM daily_metrics
 WHERE day_key >= sqlc.arg(from_day) AND day_key <= sqlc.arg(to_day)
 ORDER BY day_key ASC;
@@ -92,11 +92,11 @@ ORDER BY day_key ASC;
 
 sqlc turns each `sqlc.arg` name into a Go parameter. The query sends both ends of the range as parameters, never as pasted text, and both ends are inclusive. sqlc writes the Go code under `internal/store/db`. Edit the SQL, not the generated files.
 
-The row mapping decides nullability. A nullable column becomes a Go pointer, and nil means that the metric is missing. The store copies the stored readiness score and its `readiness_components` as they are. It derives `readinessStatus` from the components and `readinessBand` from the score. It does not compute the score again.
+The row mapping decides nullability. A nullable column becomes a Go pointer, and nil means that the metric is missing. The store decodes `readiness_components`, then sets the readiness score, status and band from the strap score of the same day in `strap_readiness`. A strap score on a day without a row adds a day with null readings.
 
 ## 5. JSON returns to the client
 
-The response has a `days` list. Each day has `dayKey`, `steps`, the other metric keys and `updatedAt`. Every key is present. A missing metric is `null` and a measured zero is `0`. The client must keep these two states apart.
+The response has a `days` list. Each day has `dayKey`, `steps` and the other metric keys. Every key is present. A missing metric is `null` and a measured zero is `0`. The client must keep these two states apart.
 
 A `daily_metrics` row exists only while a canonical row supports that day. An empty list means that no supported day is in the range. An empty list is not a request error, and the client must not treat it as one.
 

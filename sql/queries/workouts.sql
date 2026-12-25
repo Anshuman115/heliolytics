@@ -1,23 +1,19 @@
 -- name: GetPhoneWorkout :one
 SELECT client_id, id, sport_id, sport_family, state, started_at, ended_at,
-       distance_m, pace_sec_per_km, elapsed_sec, steps, effort, plan, events,
-       peak_hr_by_round, laps, pauses, request_hash, updated_at, day_key
+       distance_m, pace_sec_per_km, elapsed_sec, steps, pauses, request_hash, day_key
 FROM phone_workouts
 WHERE client_id = sqlc.arg(client_id)::text;
 
 -- name: UpsertPhoneWorkout :exec
 INSERT INTO phone_workouts (client_id, id, sport_id, sport_family, state,
-  started_at, ended_at, distance_m, pace_sec_per_km, elapsed_sec, steps, effort,
-  plan, events, peak_hr_by_round, laps, pauses, request_hash, updated_at)
+  started_at, ended_at, distance_m, pace_sec_per_km, elapsed_sec, steps, pauses, request_hash)
 VALUES (
   sqlc.arg(client_id)::text, sqlc.arg(id)::text, sqlc.arg(sport_id)::text,
   sqlc.narg(sport_family)::text, sqlc.arg(state)::text,
   sqlc.arg(started_at)::timestamptz, sqlc.narg(ended_at)::timestamptz,
   sqlc.narg(distance_m)::int, sqlc.narg(pace_sec_per_km)::int,
-  sqlc.narg(elapsed_sec)::int, sqlc.narg(steps)::int, sqlc.narg(effort)::int,
-  sqlc.narg(plan)::text::jsonb, sqlc.arg(events)::jsonb, sqlc.arg(peak_hr_by_round)::jsonb,
-  sqlc.arg(laps)::jsonb, sqlc.arg(pauses)::jsonb, sqlc.arg(request_hash)::bytea,
-  sqlc.arg(updated_at)::timestamptz
+  sqlc.narg(elapsed_sec)::int, sqlc.narg(steps)::int,
+  sqlc.arg(pauses)::jsonb, sqlc.arg(request_hash)::bytea
 )
 ON CONFLICT (client_id) DO UPDATE SET
   id = EXCLUDED.id,
@@ -30,14 +26,8 @@ ON CONFLICT (client_id) DO UPDATE SET
   pace_sec_per_km = EXCLUDED.pace_sec_per_km,
   elapsed_sec = EXCLUDED.elapsed_sec,
   steps = EXCLUDED.steps,
-  effort = EXCLUDED.effort,
-  plan = EXCLUDED.plan,
-  events = EXCLUDED.events,
-  peak_hr_by_round = EXCLUDED.peak_hr_by_round,
-  laps = EXCLUDED.laps,
   pauses = EXCLUDED.pauses,
-  request_hash = EXCLUDED.request_hash,
-  updated_at = EXCLUDED.updated_at;
+  request_hash = EXCLUDED.request_hash;
 
 -- name: GetPhoneWorkoutByID :one
 SELECT sqlc.embed(phone_workouts)
@@ -46,8 +36,7 @@ WHERE id = sqlc.arg(id)::text;
 
 -- name: ListPhoneWorkouts :many
 SELECT client_id, id, sport_id, sport_family, state, started_at, ended_at,
-       distance_m, pace_sec_per_km, elapsed_sec, steps, effort, plan, events,
-       peak_hr_by_round, laps, pauses, request_hash, updated_at, day_key
+       distance_m, pace_sec_per_km, elapsed_sec, steps, pauses, request_hash, day_key
 FROM phone_workouts
 ORDER BY client_id ASC;
 
@@ -75,7 +64,7 @@ FROM jsonb_to_recordset(sqlc.arg(samples)::jsonb) AS v(
 );
 
 -- name: ListFinishedPhoneWorkoutsOverlapping :many
-SELECT id, client_id, sport_id, started_at, ended_at, distance_m, steps, events, pauses
+SELECT id, client_id, sport_id, started_at, ended_at, distance_m, steps, pauses
 FROM phone_workouts
 WHERE state = 'finished'
   AND started_at < sqlc.arg(to_at)::timestamptz
@@ -95,21 +84,6 @@ JOIN phone_workout_samples s
   ON s.client_id = w.client_id
   AND s.ts >= w.started_at AND s.ts <= w.ended_at
 GROUP BY w.client_id;
-
--- name: ListPhoneWorkoutsByDayRange :many
-SELECT id, sport_id, started_at, ended_at, distance_m, steps, events
-FROM phone_workouts
-WHERE state = 'finished'
-  AND day_key >= sqlc.arg(from_day)::date AND day_key <= sqlc.arg(to_day)::date
-ORDER BY started_at ASC, id ASC;
-
--- name: ListFinishedPhoneWorkoutsEnergyRange :many
-SELECT client_id, id, started_at, ended_at
-FROM phone_workouts
-WHERE state = 'finished'
-  AND started_at < sqlc.arg(to_at)::timestamptz
-  AND ended_at > sqlc.arg(from_at)::timestamptz
-ORDER BY started_at ASC, client_id ASC;
 
 -- name: ListFinishedPhoneHRSamplesRange :many
 SELECT w.client_id, s.ts, s.hr

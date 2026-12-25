@@ -74,15 +74,15 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 		if err != nil {
 			return err
 		}
-		notes, err := src.ListNotes(ctx)
-		if err != nil {
-			return err
-		}
 		sleepEdits, err := src.ListSleepEdits(ctx)
 		if err != nil {
 			return err
 		}
 		sleepPlan, err := src.GetSleepPlan(ctx)
+		if err != nil {
+			return err
+		}
+		habitWeeks, err := src.ListHabitWeekDays(ctx)
 		if err != nil {
 			return err
 		}
@@ -102,10 +102,6 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 		for i := range phoneWorkouts {
 			phoneWorkouts[i].Samples = samplesByClient[phoneWorkouts[i].ClientID]
 			phoneDays = append(phoneDays, store.PhoneWorkoutDays(phoneWorkouts[i])...)
-		}
-		workoutPlans, err := src.ListWorkoutPlans(ctx)
-		if err != nil {
-			return err
 		}
 		manualWorkouts, err := src.ListManualWorkouts(ctx)
 		if err != nil {
@@ -151,11 +147,6 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 					return err
 				}
 			}
-			for _, note := range notes {
-				if err := dst.PutNote(ctx, note.Day, note.Slot, note.Text); err != nil {
-					return err
-				}
-			}
 			for _, edit := range sleepEdits {
 				if err := dst.PutSleepEditRow(ctx, edit); err != nil {
 					return err
@@ -174,11 +165,6 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 					return err
 				}
 			}
-			for _, plan := range workoutPlans {
-				if err := dst.PutWorkoutPlanRow(ctx, plan); err != nil {
-					return err
-				}
-			}
 			for _, manual := range manualWorkouts {
 				if err := dst.PutManualWorkoutRow(ctx, manual); err != nil {
 					return err
@@ -189,7 +175,15 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 					return err
 				}
 			}
-			return replay(ctx, src, dst, log, append(phoneDays, activityDays...))
+			if err := replay(ctx, src, dst, log, append(phoneDays, activityDays...)); err != nil {
+				return err
+			}
+			for _, asOf := range habitWeeks {
+				if err := dst.SaveHabitWeek(ctx, asOf); err != nil {
+					return err
+				}
+			}
+			return nil
 		})
 	})
 }

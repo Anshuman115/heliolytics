@@ -47,3 +47,8 @@ func ParseSleepSessionID(id string) (day time.Time, isNap bool, start time.Time,
 	}
 	return Day(parsed.Year(), parsed.Month(), parsed.Day()), isNap, time.Unix(unix, 0).UTC(), true
 }
+
+// LongerSleep reports whether a is the main sleep of its day over b.
+func LongerSleep(a, b SleepRow) bool {
+	return a.TotalMins > b.TotalMins || (a.TotalMins == b.TotalMins && a.StartedAt.Before(b.StartedAt))
+}

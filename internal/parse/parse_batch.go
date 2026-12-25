@@ -84,21 +84,16 @@ type TypeResult struct {
 	// Rows counts eligible observations only. Flagged counts retained
 	// observations that are ineligible (out of range or implausible time).
 	// Dropped counts discarded records that were not retained.
-	Dropped          int
-	Flagged          int
-	ProcessedThrough *time.Time
-	Warnings         []Warning
+	Dropped  int
+	Flagged  int
+	Warnings []Warning
 }
 
 type ParsedBatch struct {
-	Observations        health.Observations
-	WorkoutDetailPages  []WorkoutDetailPage
-	BatteryReadings     []health.BatteryReading
-	BatteryModules      []health.BatteryModuleInfo
-	LiveActivity        []health.LiveActivitySnapshot
-	StrapAuthInfo       []health.StrapAuthInfo
-	StrapConnectionSize []health.StrapConnectionSize
-	Types               map[string]TypeResult
+	Observations       health.Observations
+	WorkoutDetailPages []WorkoutDetailPage
+	BatteryReadings    []health.BatteryReading
+	Types              map[string]TypeResult
 }
 
 func (w Window) validate() error {
@@ -232,9 +227,14 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 		adapt(&out, health.TypeRespiration, func(raw []byte) ([]health.RespSample, TypeResult, error) {
 			return parseScalarRecords(respirationSpec, raw, window)
 		}, assign(&obs.Resp)),
-		adapt(&out, health.TypeRecoveryHR, func(raw []byte) ([]health.RecoveryHRBlock, TypeResult, error) {
-			return parseRecoveryHR(raw, window)
-		}, assign(&obs.RecoveryHR)),
+		{health.TypeRecoveryHR, func(raw []byte) error {
+			result, err := parseRecoveryHR(raw, window)
+			if err != nil {
+				return err
+			}
+			out.Types[health.TypeRecoveryHR] = result
+			return nil
+		}},
 		adapt(&out, health.TypeSleep, func(raw []byte) ([]health.SleepRow, TypeResult, error) {
 			return parseSleep(raw, window)
 		}, assign(&obs.Sleep)),
@@ -248,16 +248,12 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 		adapt(&out, health.TypeWorkoutEffect, func(raw []byte) ([]health.WorkoutEffect, TypeResult, error) {
 			return parseWorkoutEffects(raw, catalog, window)
 		}, assign(&obs.WorkoutEffects)),
-		{health.TypeBreathing, func(raw []byte) error {
-			nights, events, result, err := parseBreathing(raw, catalog, window)
-			if err != nil {
-				return err
-			}
-			obs.SleepOxygenNights = nights
-			obs.SleepOxygenEvents = events
-			out.Types[health.TypeBreathing] = result
-			return nil
-		}},
+		adapt(&out, health.TypeStrapReadiness, func(raw []byte) ([]health.StrapReadiness, TypeResult, error) {
+			return parseStrapReadiness(raw, catalog, window)
+		}, assign(&obs.StrapReadiness)),
+		adapt(&out, health.TypeBreathing, func(raw []byte) ([]health.SleepOxygenNight, TypeResult, error) {
+			return parseBreathing(raw, catalog, window)
+		}, assign(&obs.SleepOxygenNights)),
 		adapt(&out, health.TypeHRBlocks, func(raw []byte) ([]health.HeartRateSample, TypeResult, error) {
 			return parseHRBlocks(raw, catalog, window)
 		}, appendTo(&obs.HeartRate)),
@@ -306,42 +302,23 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 	return out, nil
 }
 
-// decodeProbe parses the probe part and every decoder that reads its entries.
-// Any entry failure rejects the whole probe type.
+// decodeProbe parses the probe part and its battery entries. Any entry failure
+// rejects the whole probe type.
 func decodeProbe(out *ParsedBatch, raw []byte) error {
 	entries, result, err := parseProbe(raw)
 	if err != nil {
 		return err
 	}
-	readings, modules, err := parseBattery(entries)
+	readings, err := parseBattery(entries)
 	if err != nil {
 		return err
 	}
-	authInfo, connectionSizes, deviceWarnings, err := parseDeviceInfo(entries)
-	if err != nil {
-		return err
-	}
-	result.Warnings = append(result.Warnings, deviceWarnings...)
-	out.StrapAuthInfo, out.StrapConnectionSize = authInfo, connectionSizes
 	for _, row := range readings {
 		if row.OutOfRange {
 			result.Flagged++
 		}
 	}
-	snapshots, err := parseLiveActivity(entries)
-	if err != nil {
-		return err
-	}
-	for _, row := range snapshots {
-		if row.PartialPair {
-			result.Warnings = append(result.Warnings, Warning{
-				Code: warningLiveActivityPartialPair, ByteOffset: entries[row.EntryIndex].offset,
-				entryIndex: new(row.EntryIndex),
-			})
-		}
-	}
-	out.BatteryReadings, out.BatteryModules = readings, modules
-	out.LiveActivity = snapshots
+	out.BatteryReadings = readings
 	out.Types[health.TypeProbe] = result
 	return nil
 }
@@ -355,7 +332,7 @@ func typeFailure(code string, err error) (TypeResult, error) {
 		return TypeResult{}, err
 	}
 	switch parseErr.Code {
-	case ErrCodeInvalidFraming, ErrCodeCountOverflow, ErrCodeMalformedProtobuf, ErrCodeMissingAnchor, ErrCodeMalformedProbe, errCodeBatteryEntryMalformed, errCodeLiveActivityMalformed, errCodeDeviceInfoMalformed:
+	case ErrCodeInvalidFraming, ErrCodeCountOverflow, ErrCodeMalformedProtobuf, ErrCodeMissingAnchor, ErrCodeMalformedProbe, errCodeBatteryEntryMalformed:
 		return TypeResult{
 			Status: StatusRejected,
 			Warnings: []Warning{{

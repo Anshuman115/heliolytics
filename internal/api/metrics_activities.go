@@ -27,7 +27,6 @@ type activity struct {
 	MinHr        *int     `json:"minHr"`
 	Steps        *int     `json:"steps"`
 	DistanceM    *float64 `json:"distanceM,omitempty"`
-	Sets         *int     `json:"sets,omitempty"`
 	HasDetail    bool     `json:"hasDetail"`
 	Auto         bool     `json:"auto"`
 	TrainingLoad *float64 `json:"trainingLoad"`
@@ -125,12 +124,17 @@ func matchesActivityFilters(metric store.ActivityMetric, sport *string, sportTyp
 	if sportType == nil || metric.SportID != nil {
 		return false
 	}
-	if metric.Row.SportType == 0 {
-		if detected, ok := autodetect.LabelSportType(metric.Row.SportName); ok {
-			return detected == *sportType
+	return rowSportType(metric.Row) == *sportType
+}
+
+// rowSportType is the strap sport id, or the one of a detected label.
+func rowSportType(row health.ActivityRow) int {
+	if row.SportType == 0 {
+		if detected, ok := autodetect.LabelSportType(row.SportName); ok {
+			return detected
 		}
 	}
-	return metric.Row.SportType == *sportType
+	return row.SportType
 }
 
 func activityOf(metric store.ActivityMetric) activity {
@@ -154,7 +158,6 @@ func activityOf(metric store.ActivityMetric) activity {
 		MinHr:       metric.Row.MinHR,
 		Steps:       metric.Row.Steps,
 		DistanceM:   metric.DistanceM,
-		Sets:        metric.Sets,
 		HasDetail:   metric.Row.HasDetail,
 		Auto:        metric.Row.Kind == health.KindAuto,
 	}

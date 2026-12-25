@@ -21,10 +21,9 @@ func parseSDNN(raw []byte, catalog Catalog, window Window) ([]health.SDNNSample,
 			centi := int64(binary.LittleEndian.Uint32(record[5:]))
 			flagged := !window.contains(at) || centi < health.MinSDNNCentiMS || centi > health.MaxSDNNCentiMS
 			set.put(at, flagged, health.SDNNSample{
-				At:             at,
-				TZQuarterHours: int8(record[4]),
-				SDNNCentiMS:    centi,
-				OutOfRange:     flagged,
+				At:          at,
+				SDNNCentiMS: centi,
+				OutOfRange:  flagged,
 			})
 		}
 		offset += len(page)

@@ -13,15 +13,16 @@ func (s *Store) ListStepMinutes(ctx context.Context, from, to time.Time) ([]heal
 	return listSteps(ctx, s.q, from, to)
 }
 
-// WorkoutSteps sums the stored step minutes inside each strap workout that has
-// no total of its own, keyed by activity id. The strap sends a total only for
-// some sports, such as walks and runs. A workout without a stored minute is
-// absent, so it stays unknown and not zero.
+// WorkoutSteps sums the stored step minutes inside each workout with a strap
+// record that has no total of its own, keyed by activity id. The strap sends a
+// total only for some sports, such as walks and runs. A workout without a
+// stored minute is absent, so it stays unknown and not zero.
 func (s *Store) WorkoutSteps(ctx context.Context, activities ...ServedActivity) (map[string]int, error) {
 	var params db.SumStepsInWindowsParams
 	for _, activity := range activities {
 		row := activity.Row
-		if activity.Origin != ActivityOriginStrap || row.Kind != health.KindWorkout || row.Steps != nil {
+		_, hasStrap := activity.StrapRow()
+		if !hasStrap || row.Kind != health.KindWorkout || row.Steps != nil {
 			continue
 		}
 		params.Ids = append(params.Ids, activity.ID)

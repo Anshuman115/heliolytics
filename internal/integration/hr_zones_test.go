@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/auth"
 )
@@ -22,12 +21,7 @@ func putProfileOK(t *testing.T, s *stack, body string, want int) {
 func TestHRZonesRevisionAndMaxHrBounds(t *testing.T) {
 	s := newStack(t)
 
-	before := time.Now().UTC().Truncate(time.Second)
 	zones := getJSONMap(t, s, dashboardClient, "/api/hr-zones")
-	resolved, err := time.Parse(time.RFC3339, zones["resolvedAt"].(string))
-	if err != nil || resolved.Before(before) || resolved.After(time.Now().UTC()) {
-		t.Fatalf("resolvedAt = %v (%v), want server time", zones["resolvedAt"], err)
-	}
 	if zones["zoneStartsPct"] == nil || len(zones["zoneStartsPct"].([]any)) != 5 || zones["zoneStartsPct"].([]any)[4] != 90.0 {
 		t.Fatalf("zoneStartsPct = %v", zones["zoneStartsPct"])
 	}
@@ -89,9 +83,8 @@ func TestHRZonesLearnedRaiseFromStoredReadings(t *testing.T) {
 
 	assertZones("fallback raised", 195, "learned")
 
-	exec(`INSERT INTO pai_records (sampled_at, version, timezone, activity_scores, zone_pai, zone_minutes,
-	        daily_pai, total_pai, resting_hr, max_hr, record_index, record_type, sources, session_id, observed_at)
-	      VALUES (now(), 1, 0, '{0,0,0,0,0,0,0}', '{0,0,0}', '{0,0,0}', 0, 0, 60, 192, 0, 0, '{0x0D}', 'hrz', now())`)
+	exec(`INSERT INTO pai_records (sampled_at, max_hr, session_id, observed_at)
+	      VALUES (now(), 192, 'hrz', now())`)
 	assertZones("strap raised", 195, "learned")
 
 	exec(`UPDATE pai_records SET max_hr = 200`)

@@ -14,42 +14,16 @@ import (
 type paiSpec struct {
 	version byte
 	epoch   int64
-	tz      uint32
-	daily   float32
 	total   float32
-	resting uint16
 	maxHR   uint16
 }
 
 func (s paiSpec) bytes() []byte {
 	b := make([]byte, paiSizes[s.version])
 	b[0] = s.version
-	put32 := func(at int, v float32) { binary.LittleEndian.PutUint32(b[at:], math.Float32bits(v)) }
 	binary.LittleEndian.PutUint32(b[paiEpochAt:], uint32(s.epoch))
-	binary.LittleEndian.PutUint32(b[paiTimezoneAt:], s.tz)
-	for i := range 7 {
-		put32(paiActivityAt+4*i, float32(i+1))
-	}
-	for i := range 3 {
-		put32(paiZonePAIAt+4*i, float32(10*(i+1)))
-		binary.LittleEndian.PutUint16(b[paiZoneMinAt+2*i:], uint16(i+1))
-	}
-	put32(paiDailyAt, s.daily)
-	put32(paiTotalAt, s.total)
-	binary.LittleEndian.PutUint16(b[paiRestingAt:], s.resting)
+	binary.LittleEndian.PutUint32(b[paiTotalAt:], math.Float32bits(s.total))
 	binary.LittleEndian.PutUint16(b[paiMaxHRAt:], s.maxHR)
-	b[paiIndexAt], b[paiKindAt] = 7, 8
-	if s.version >= 2 {
-		for i := range 7 {
-			put32(paiNextDayAt+4*i, float32(100+i))
-		}
-	}
-	if s.version >= 4 {
-		b[paiGenderAt], b[paiAgeAt] = 1, 40
-	}
-	if s.version >= 5 {
-		copy(b[paiLimitsAt:], []byte{5, 6, 7})
-	}
 	return b
 }
 
@@ -58,7 +32,7 @@ var paiBase = time.Date(2026, 7, 25, 18, 30, 0, 0, time.UTC) // 2026-07-26 00:00
 func paiAt(offset time.Duration) int64 { return paiBase.Add(offset).Unix() }
 
 func paiV5(epoch int64, total float32) paiSpec {
-	return paiSpec{version: 5, epoch: epoch, daily: 12.5, total: total, resting: 48, maxHR: 172}
+	return paiSpec{version: 5, epoch: epoch, total: total, maxHR: 172}
 }
 
 func paiWindow() Window { return Window{Now: paiBase.Add(24 * time.Hour)} }
@@ -106,47 +80,15 @@ func TestPAIRealFixtureRoundsFloatTotals(t *testing.T) {
 }
 
 func TestPAIDecodesEveryVersion(t *testing.T) {
-	cases := []struct {
-		version             byte
-		size                int
-		nextDay, demo, lims bool
-	}{
-		{1, 69, false, false, false},
-		{2, 97, true, false, false},
-		{3, 97, true, false, false},
-		{4, 99, true, true, false},
-		{5, 102, true, true, true},
-	}
-	for _, c := range cases {
-		raw := paiSpec{version: c.version, epoch: paiAt(time.Hour), tz: 22, daily: 12.5, total: 48.25, resting: 48, maxHR: 172}.bytes()
-		if len(raw) != c.size {
-			t.Fatalf("v%d builder length = %d, want %d", c.version, len(raw), c.size)
+	for version, size := range map[byte]int{1: 69, 2: 97, 3: 97, 4: 99, 5: 102} {
+		raw := paiSpec{version: version, epoch: paiAt(time.Hour), total: 48.25, maxHR: 172}.bytes()
+		if len(raw) != size {
+			t.Fatalf("v%d length = %d, want %d", version, len(raw), size)
 		}
 		records, result := mustParsePAI(t, raw)
-		if len(records) != 1 || result.Status != statusAccepted || result.Rows != 1 {
-			t.Fatalf("v%d records=%v result=%+v", c.version, records, result)
-		}
-		r := records[0]
-		if r.Version != int(c.version) || r.Timezone != 22 || r.DailyPAI != 12.5 || r.TotalPAI != 48.25 ||
-			r.RestingHR != 48 || r.MaxHR != 172 || r.Index != 7 || r.Kind != 8 {
-			t.Errorf("v%d common fields = %+v", c.version, r)
-		}
-		if !slices.Equal(r.Activity, []float32{1, 2, 3, 4, 5, 6, 7}) ||
-			!slices.Equal(r.ZonePAI, []float32{10, 20, 30}) || !slices.Equal(r.ZoneMinutes, []uint16{1, 2, 3}) {
-			t.Errorf("v%d zone fields = %+v", c.version, r)
-		}
-		if (r.NextDay != nil) != c.nextDay || (r.Gender != nil) != c.demo || (r.Age != nil) != c.demo ||
-			(r.ZoneLimits != nil) != c.lims {
-			t.Errorf("v%d null pattern wrong: %+v", c.version, r)
-		}
-		if c.nextDay && !slices.Equal(r.NextDay, []float32{100, 101, 102, 103, 104, 105, 106}) {
-			t.Errorf("v%d next day = %v", c.version, r.NextDay)
-		}
-		if c.demo && (*r.Gender != 1 || *r.Age != 40) {
-			t.Errorf("v%d gender/age = %d/%d", c.version, *r.Gender, *r.Age)
-		}
-		if c.lims && !slices.Equal(r.ZoneLimits, []uint8{5, 6, 7}) {
-			t.Errorf("v%d limits = %v", c.version, r.ZoneLimits)
+		if len(records) != 1 || result.Status != statusAccepted || result.Rows != 1 ||
+			records[0].TotalPAI != 48.25 || records[0].MaxHR != 172 {
+			t.Fatalf("v%d records=%v result=%+v", version, records, result)
 		}
 	}
 }
@@ -158,32 +100,20 @@ func TestPAIWalksMixedVersions(t *testing.T) {
 		paiSpec{version: 4, epoch: paiAt(3 * time.Hour), total: 30}.bytes(),
 	)
 	records, _ := mustParsePAI(t, raw)
-	if len(records) != 3 || records[0].Version != 1 || records[1].Version != 5 || records[2].Version != 4 {
+	if len(records) != 3 || records[0].TotalPAI != 10 || records[1].TotalPAI != 20 || records[2].TotalPAI != 30 {
 		t.Fatalf("records = %+v", records)
 	}
 }
 
-func TestPAIServesRoundedTotalAndKeepsRawFields(t *testing.T) {
+func TestPAIServesRoundedTotal(t *testing.T) {
 	raw := paiV5(paiAt(time.Hour), 48.25).bytes()
 	records, _ := mustParsePAI(t, raw)
 	scores := paiScores(records)
 	if len(scores) != 1 || scores[0].Score != 48 || !scores[0].DayKey.Equal(health.Day(2026, time.July, 26)) {
 		t.Fatalf("scores = %+v", scores)
 	}
-	if records[0].DailyPAI != 12.5 || records[0].RestingHR != 48 || records[0].MaxHR != 172 {
+	if records[0].MaxHR != 172 {
 		t.Fatalf("record = %+v", records[0])
-	}
-}
-
-func TestPAITimezoneIsStoredAsSent(t *testing.T) {
-	for _, tz := range []uint32{0, 22, 0xFFFFFFEC, math.MaxUint32} {
-		spec := paiV5(paiAt(time.Hour), 50)
-		spec.tz = tz
-		records, result := mustParsePAI(t, spec.bytes())
-		if len(records) != 1 || records[0].Timezone != tz || result.Rows != 1 ||
-			!records[0].SampledAt.Equal(paiBase.Add(time.Hour)) {
-			t.Fatalf("tz %d records=%+v result=%+v", tz, records, result)
-		}
 	}
 }
 
@@ -204,7 +134,7 @@ func TestPAITotalEligibility(t *testing.T) {
 		if c.flagged {
 			wantRows, wantFlagged = 0, 1
 		}
-		if result.Rows != wantRows || result.Flagged != wantFlagged || (c.flagged && result.ProcessedThrough != nil) {
+		if result.Rows != wantRows || result.Flagged != wantFlagged {
 			t.Fatalf("total %v result=%+v", c.total, result)
 		}
 		if scores := paiScores(records); len(scores) == wantFlagged {
@@ -225,16 +155,16 @@ func TestPAIOutOfWindowTimeIsFlagged(t *testing.T) {
 	}
 }
 
-func TestPAIImplausibleHeartRatesDoNotHideTheTotal(t *testing.T) {
+func TestPAIImplausibleMaxHRDoesNotHideTheTotal(t *testing.T) {
 	spec := paiV5(paiAt(time.Hour), 60)
-	spec.resting, spec.maxHR = 0, math.MaxUint16
+	spec.maxHR = math.MaxUint16
 	records, result := mustParsePAI(t, spec.bytes())
 	scores := paiScores(records)
 	if records[0].OutOfRange || result.Rows != 1 || len(scores) != 1 || scores[0].Score != 60 {
 		t.Fatalf("records=%+v scores=%+v result=%+v", records, scores, result)
 	}
-	if records[0].RestingHR != 0 || records[0].MaxHR != math.MaxUint16 {
-		t.Fatalf("heart rates not stored as sent: %+v", records[0])
+	if records[0].MaxHR != math.MaxUint16 {
+		t.Fatalf("max heart rate not stored as sent: %+v", records[0])
 	}
 }
 
@@ -288,7 +218,7 @@ func TestPAIUnknownVersionSuffixKeepsThePrefix(t *testing.T) {
 				if len(records) != 1 || records[0].TotalPAI != 48.25 {
 					t.Fatalf("%s records = %+v, want the prefix only", c.code, records)
 				}
-				if result.Status != StatusPartial || result.ProcessedThrough != nil || result.Rows != 1 ||
+				if result.Status != StatusPartial || result.Rows != 1 ||
 					len(result.Warnings) != 1 || result.Warnings[0].Code != "unknown_pai_version" ||
 					result.Warnings[0].ByteOffset != c.offset {
 					t.Fatalf("%s result = %+v, want partial warning at %d", c.code, result, c.offset)
@@ -473,7 +403,7 @@ func TestPAIBatchUnknownSuffixIsPartialAndKeepsPrefixRows(t *testing.T) {
 	first := paiV5(paiAt(time.Hour), 48.25).bytes()
 	batch := paiBatch(t, map[string][]byte{health.TypePAI: slices.Concat(first, []byte{9})})
 	r := batch.Types[health.TypePAI]
-	if r.Status != StatusPartial || r.ProcessedThrough != nil || len(r.Warnings) != 1 || r.Warnings[0].ByteOffset != paiSizes[5] {
+	if r.Status != StatusPartial || len(r.Warnings) != 1 || r.Warnings[0].ByteOffset != paiSizes[5] {
 		t.Fatalf("result = %+v", r)
 	}
 	if len(batch.Observations.PAI) != 1 || batch.Observations.PAI[0].Score != 48 {

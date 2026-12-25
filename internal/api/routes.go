@@ -216,12 +216,11 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	profile := &profileHandler{st: st, update: profileFn, now: now}
 	goals := &goalsHandler{st: st, now: now}
 	checkIns := &checkInsHandler{st: st, now: now}
-	workouts := &workoutsHandler{st: st, now: now}
-	workoutPlans := &workoutPlansHandler{st: st, now: now}
-	notes := &notesHandler{st: st, now: now}
+	workouts := &workoutsHandler{st: st}
 	sleepPlan := &sleepPlanHandler{st: st, now: now}
 	stepsDay := &stepsHandler{st: st, now: now}
 	yourNormal := &yourNormalHandler{st: st, now: now}
+	notes := &notesHandler{st: st, now: now, metrics: metrics, normal: yourNormal, steps: stepsDay, sleepPlan: sleepPlan}
 	version := versionResponse{Product: "heliolytics", Version: optionalString(cfg.Version), APIVersion: apiVersion,
 		Commit: optionalString(cfg.Commit), BuiltAt: optionalString(cfg.BuiltAt)}
 	policy := middleware.IPPolicy{TrustProxy: cfg.TrustProxy, Trusted: cfg.TrustedProxyCIDRs}
@@ -264,6 +263,12 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 			http.MethodGet:    {protected: true, handler: http.HandlerFunc(metrics.activityDetail)},
 			http.MethodPatch:  {protected: true, maxBody: maxActivityEditBody, prepare: prepareActivityEdit, handler: http.HandlerFunc(metrics.patchActivity)},
 			http.MethodDelete: {protected: true, handler: http.HandlerFunc(metrics.deleteActivity)},
+		},
+		"/api/activities/{id}/route": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.activityRoute)},
+		},
+		"/api/activities/{id}/route.gpx": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.activityRouteGPX)},
 		},
 		"/api/activities/{id}/restore": {
 			http.MethodPost: {protected: true, handler: http.HandlerFunc(metrics.restoreActivity)},
@@ -314,6 +319,9 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/api/distance": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.distance)},
 		},
+		"/api/bests": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.bests)},
+		},
 		"/api/your-normal": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(yourNormal.get)},
 		},
@@ -332,10 +340,6 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/api/notes": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(notes.get)},
 		},
-		"/api/workout-plans": {
-			http.MethodGet:  {protected: true, handler: http.HandlerFunc(workoutPlans.get)},
-			http.MethodPost: {protected: true, maxBody: maxWorkoutPlanBody, prepare: prepareWorkoutPlan, handler: http.HandlerFunc(workoutPlans.post)},
-		},
 		"/api/sleep-plan": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(sleepPlan.get)},
 			http.MethodPut: {protected: true, maxBody: maxSleepPlanBody, prepare: prepareSleepPlan, handler: http.HandlerFunc(sleepPlan.put)},
@@ -348,6 +352,12 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		},
 		"/api/regularity": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.regularity)},
+		},
+		"/api/vo2max": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.vo2max)},
+		},
+		"/api/habit-age": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.habitAge)},
 		},
 		"/api/ingest": {
 			http.MethodPost: {protected: true, maxBody: maxIngestLargeBody, prepare: upload.prepare, handler: http.HandlerFunc(upload.serve)},

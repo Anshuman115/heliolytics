@@ -16,12 +16,6 @@ type CheckIn struct {
 	AnsweredAt time.Time
 }
 
-type Note struct {
-	Day  time.Time
-	Slot string
-	Text string
-}
-
 func (s *Store) GetCheckIn(ctx context.Context, day time.Time) (*CheckIn, error) {
 	return getCheckIn(ctx, s.q, day)
 }
@@ -86,60 +80,4 @@ func listCheckIns(ctx context.Context, q *db.Queries) ([]CheckIn, error) {
 		})
 	}
 	return out, nil
-}
-
-func (s *Store) GetNotes(ctx context.Context, day time.Time) (map[string]string, error) {
-	return getNotes(ctx, s.q, day)
-}
-
-func (t *Tx) GetNotes(ctx context.Context, day time.Time) (map[string]string, error) {
-	return getNotes(ctx, t.q, day)
-}
-
-func getNotes(ctx context.Context, q *db.Queries, day time.Time) (map[string]string, error) {
-	rows, err := q.ListNotes(ctx, pgDate(day))
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]string, len(rows))
-	for _, row := range rows {
-		out[row.Slot] = row.Text
-	}
-	return out, nil
-}
-
-func (s *Store) ListNotes(ctx context.Context) ([]Note, error) {
-	return listNotes(ctx, s.q)
-}
-
-func (t *Tx) ListNotes(ctx context.Context) ([]Note, error) {
-	return listNotes(ctx, t.q)
-}
-
-func listNotes(ctx context.Context, q *db.Queries) ([]Note, error) {
-	rows, err := q.ListAllNotes(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Note, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, Note{Day: dateOf(row.DayKey), Slot: row.Slot, Text: row.Text})
-	}
-	return out, nil
-}
-
-func (s *Store) PutNote(ctx context.Context, day time.Time, slot, text string) error {
-	return putNote(ctx, s.q, day, slot, text)
-}
-
-func (t *Tx) PutNote(ctx context.Context, day time.Time, slot, text string) error {
-	return putNote(ctx, t.q, day, slot, text)
-}
-
-func putNote(ctx context.Context, q *db.Queries, day time.Time, slot, text string) error {
-	return q.UpsertNote(ctx, db.UpsertNoteParams{
-		Day:  pgDate(day),
-		Slot: slot,
-		Text: text,
-	})
 }

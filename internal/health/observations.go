@@ -32,6 +32,7 @@ const (
 	TypeHRFlatOlder    = "0x4C"
 	TypeHRFlat         = "0x55"
 	TypeWorkoutEffect  = "0x3B"
+	TypeStrapReadiness = "ch0049_08"
 	TypeProbe          = "probe"
 )
 
@@ -40,7 +41,8 @@ var PartKeyPattern = regexp.MustCompile(`^(0x[0-9A-F]{2}|ch[0-9a-f]{4}_[0-9a-f]{
 
 // ParsedTypes are the upload types that have a parser. Every key that matches
 // PartKeyPattern is accepted; a key outside this list is stored raw only.
-// MeasuredTypes have canonical rows and coverage; 0x26 is retained raw only.
+// MeasuredTypes have canonical rows and coverage, except 0x46: like 0x26 it is
+// retained raw only, and its coverage stays null.
 var (
 	ParsedTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
@@ -48,6 +50,7 @@ var (
 		TypeHRBlocks, TypeProbe, TypePAIChannel, TypeStressSpot,
 		TypeHRManual, TypeHRFlatOlder, TypeHRFlat,
 		TypeDailyRestingHR, TypeDailyMaxHR, TypeSDNN, TypeBreathing, TypeActivityDetail, TypeWorkoutEffect,
+		TypeStrapReadiness,
 	}
 	MeasuredTypes = []string{
 		TypeActivity, TypeWorkout, TypeWorkoutDetail, TypePAI, TypeStress, TypeSpO2,
@@ -59,14 +62,11 @@ var (
 		"0x07", "0x08", "0x0B", "0x11", "0x1E", "0x2C", "0x30",
 		"0x39", "0x3F", "0x40", "0x42",
 		"0x27",
-		"ch0049_08", "ch0049_0c", "ch0049_06",
+		"ch0049_0c", "ch0049_06",
 	}
 )
 
 const (
-	SpO2ModeAuto   = "auto"
-	SpO2ModeManual = "manual"
-
 	KindWorkout = "workout"
 	KindAuto    = "auto"
 )
@@ -103,11 +103,10 @@ const (
 )
 
 type HeartRateSample struct {
-	At             time.Time
-	Source         string
-	BPM            int
-	TZQuarterHours int8 // Only set for TypeHRManual.
-	OutOfRange     bool
+	At         time.Time
+	Source     string
+	BPM        int
+	OutOfRange bool
 }
 
 type ActivityMinute struct {
@@ -119,20 +118,16 @@ type ActivityMinute struct {
 }
 
 type ActivityDetailMinute struct {
-	At           time.Time
-	Version      int
-	DistanceType int
-	Floors       int
-	Run          int
-	FatBurn      int
-	Stand        int
-	Walk         int
-	Sit          int
-	Steps        int
-	Calories     int
-	DistanceCm   int
-	Blank        bool
-	OutOfRange   bool
+	At         time.Time
+	Version    int
+	Floors     int
+	Run        int
+	Stand      int
+	Walk       int
+	Sit        int
+	DistanceCm int
+	Blank      bool
+	OutOfRange bool
 }
 
 // WearMinute is one usable activity minute: not blank and not flagged.
@@ -162,32 +157,15 @@ type HRVSample struct {
 }
 
 type SDNNSample struct {
-	At             time.Time
-	TZQuarterHours int8
-	SDNNCentiMS    int64
-	OutOfRange     bool
-}
-
-// SleepOxygenNight is one 0x4A header. Units for the oxygen fields are not
-// established, so values stay as sent.
-type SleepOxygenNight struct {
-	BelongTime  time.Time
-	ValidTime   uint32
-	ODIRefined  uint32
-	ODIScore    uint8
-	ODIDispCode uint8
-	Version     uint8
-	EventCount  uint8
+	At          time.Time
+	SDNNCentiMS int64
 	OutOfRange  bool
 }
 
-// SleepOxygenEvent is one of the 240 fixed 0x4A event slots.
-type SleepOxygenEvent struct {
+// SleepOxygenNight is the event count of one 0x4A record.
+type SleepOxygenNight struct {
 	BelongTime time.Time
-	Slot       uint8
-	ODTime     uint32
-	ODValue    int32
-	ODDuration int32
+	EventCount uint8
 	OutOfRange bool
 }
 
@@ -207,7 +185,6 @@ type RespSample struct {
 type SpO2Sample struct {
 	At         time.Time
 	Source     string
-	Mode       string
 	Pct        int
 	OutOfRange bool
 }
@@ -245,12 +222,8 @@ type ActivityRow struct {
 	MinHR             *int
 	Steps             *int
 	TrackID           *int64
-	SportSubtype      *int
 	ExerciseDurationS *int
-	TotalDurationS    *int
 	AerobicTE         *float64
-	AnaerobicTE       *float64
-	TrainingLoad      *int64
 	VO2MaxRaw         *int64
 	HasDetail         bool
 }
@@ -263,15 +236,6 @@ type WorkoutHRSample struct {
 	OutOfRange bool
 }
 
-// RecoveryHRBlock is one 0x46 block of bpm bytes after a workout, keyed by the
-// workout track id. It has no per-sample time.
-type RecoveryHRBlock struct {
-	TrackID    time.Time
-	Count      int
-	BPM        []byte
-	OutOfRange bool
-}
-
 // PAIScore is the served score of one IST day. Sources are the part keys that
 // supplied the winning record, sorted.
 type PAIScore struct {
@@ -281,55 +245,46 @@ type PAIScore struct {
 	Sources   []string
 }
 
-// PAIRecord is one decoded PAI record. A field a version does not carry is
-// nil. Index, Kind, Timezone, Gender, Age and ZoneLimits are stored as sent.
-// OutOfRange marks a non-finite or out-of-range TotalPAI or an implausible time.
+// PAIRecord is one decoded PAI record. OutOfRange marks a non-finite or
+// out-of-range TotalPAI or an implausible time.
 type PAIRecord struct {
-	SampledAt   time.Time
-	Version     int
-	Timezone    uint32
-	Activity    []float32
-	ZonePAI     []float32
-	ZoneMinutes []uint16
-	DailyPAI    float32
-	TotalPAI    float32
-	RestingHR   uint16
-	MaxHR       uint16
-	Index       uint8
-	Kind        uint8
-	NextDay     []float32
-	Gender      *uint8
-	Age         *uint8
-	ZoneLimits  []uint8
-	Sources     []string
-	OutOfRange  bool
+	SampledAt  time.Time
+	TotalPAI   float32
+	MaxHR      uint16
+	Sources    []string
+	OutOfRange bool
 }
 
 type DailyHRSample struct {
-	At             time.Time
-	TZQuarterHours int16
-	BPM            int16
-	OutOfRange     bool
+	At         time.Time
+	BPM        int16
+	OutOfRange bool
 }
 
-// WorkoutEffect is one 0x3B protobuf page. Named columns keep the first
-// occurrence of the expected wire type; Fields keeps every field as JSON.
+// WorkoutEffect is one 0x3B protobuf page. Each field keeps the first
+// occurrence of the expected wire type.
 type WorkoutEffect struct {
 	EffectTime      time.Time
-	MaxHR           *int64
 	RecoveryMin     *int64
-	OptimalLoadMin  *int64
-	OptimalLoadMax  *int64
 	LastValidVO2Max *int64
 	EndTime         *int64
-	EPOC            *float64
 	VO2Max          *float64
-	AerobicTE       *float64
-	AnaerobicTE     *float64
-	WeeklyLoad      *float64
-	MonthlyLoad     *float64
-	Fields          []byte
 	OutOfRange      bool
+}
+
+// StrapReadiness is one 0x0049 readiness record. The strap may revise a day's
+// score, so the greater StrapUpdatedAt wins. A nil sub-score was unset.
+type StrapReadiness struct {
+	ScoredAt       time.Time
+	StrapUpdatedAt uint32
+	SleepHRVMs     uint8
+	SleepRHRBpm    uint8
+	Score          uint8
+	HRVScore       *uint8
+	SkinTempScore  *uint8
+	RestingHRScore *uint8
+	BreathingScore *uint8
+	OutOfRange     bool
 }
 
 // Observations are the canonical candidates decoded from one upload.
@@ -342,7 +297,6 @@ type Observations struct {
 	HRV               []HRVSample
 	SDNN              []SDNNSample
 	SleepOxygenNights []SleepOxygenNight
-	SleepOxygenEvents []SleepOxygenEvent
 	Stress            []StressSample
 	Resp              []RespSample
 	SpO2              []SpO2Sample
@@ -350,10 +304,10 @@ type Observations struct {
 	Workouts          []ActivityRow
 	WorkoutHRSamples  []WorkoutHRSample
 	PAI               []PAIScore
-	RecoveryHR        []RecoveryHRBlock
 	DailyRestingHR    []DailyHRSample
 	DailyMaxHR        []DailyHRSample
 	WorkoutEffects    []WorkoutEffect
+	StrapReadiness    []StrapReadiness
 
 	PAIRecords []PAIRecord
 }
