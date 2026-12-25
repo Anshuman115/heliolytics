@@ -91,9 +91,6 @@ func TestBatteryHistoryFromProbe(t *testing.T) {
 		if n := db.count(t, "battery_readings"); n != 6 {
 			t.Fatalf("battery_readings = %d, want 6", n)
 		}
-		if n := db.count(t, "battery_module_info"); n != 1 {
-			t.Fatalf("battery_module_info = %d, want 1", n)
-		}
 		if n := db.countWhere(t, "battery_readings", "out_of_range"); n != 1 {
 			t.Fatalf("flagged battery readings = %d, want 1", n)
 		}
@@ -166,7 +163,7 @@ func TestBatteryProbeTruncatedReplyIsPartial(t *testing.T) {
 		t.Fatalf("sibling type: %+v", sibling)
 	}
 	for _, db := range []*stack{s, replayIntoFreshDB(t, s)} {
-		if n := db.count(t, "battery_readings") + db.count(t, "battery_module_info"); n != 0 {
+		if n := db.count(t, "battery_readings"); n != 0 {
 			t.Fatalf("decoded battery rows = %d, want 0", n)
 		}
 		if raw := db.rawHex(t, "battery-truncated"); raw["probe"] != hex.EncodeToString(probe) || raw["0x01"] == "" {

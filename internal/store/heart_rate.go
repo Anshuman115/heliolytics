@@ -44,7 +44,6 @@ func (s *Store) ListHighResolutionHeartRate(ctx context.Context, from, to time.T
 	for _, r := range rows {
 		out = append(out, health.HeartRateSample{
 			At: r.SampledAt.Time.UTC(), Source: r.Source, BPM: int(r.Bpm),
-			TZQuarterHours: int8(r.TzQuarterHours.Int16),
 		})
 	}
 	return out, nil

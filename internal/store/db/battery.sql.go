@@ -11,44 +11,11 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const insertBatteryModuleInfo = `-- name: InsertBatteryModuleInfo :exec
-INSERT INTO battery_module_info (
-    session_id, entry_index, received_at, version, trickle_charge, solar_charge, raw, observed_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-ON CONFLICT (session_id, entry_index) DO NOTHING
-`
-
-type InsertBatteryModuleInfoParams struct {
-	SessionID     string             `json:"session_id"`
-	EntryIndex    int32              `json:"entry_index"`
-	ReceivedAt    pgtype.Timestamptz `json:"received_at"`
-	Version       int16              `json:"version"`
-	TrickleCharge pgtype.Bool        `json:"trickle_charge"`
-	SolarCharge   pgtype.Bool        `json:"solar_charge"`
-	Raw           []byte             `json:"raw"`
-	ObservedAt    pgtype.Timestamptz `json:"observed_at"`
-}
-
-func (q *Queries) InsertBatteryModuleInfo(ctx context.Context, arg InsertBatteryModuleInfoParams) error {
-	_, err := q.db.Exec(ctx, insertBatteryModuleInfo,
-		arg.SessionID,
-		arg.EntryIndex,
-		arg.ReceivedAt,
-		arg.Version,
-		arg.TrickleCharge,
-		arg.SolarCharge,
-		arg.Raw,
-		arg.ObservedAt,
-	)
-	return err
-}
-
 const insertBatteryReading = `-- name: InsertBatteryReading :exec
 INSERT INTO battery_readings (
-    session_id, entry_index, received_at, source, flags, level, charge_state,
-    last_full_charge_at, last_charge_at, last_charge_level, battery_life_min,
-    charge_time_min, raw, observed_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+    session_id, entry_index, received_at, level, charge_state,
+    last_full_charge_at, battery_life_min, charge_time_min
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (session_id, entry_index) DO NOTHING
 `
 
@@ -56,17 +23,11 @@ type InsertBatteryReadingParams struct {
 	SessionID        string             `json:"session_id"`
 	EntryIndex       int32              `json:"entry_index"`
 	ReceivedAt       pgtype.Timestamptz `json:"received_at"`
-	Source           string             `json:"source"`
-	Flags            int16              `json:"flags"`
 	Level            int16              `json:"level"`
 	ChargeState      pgtype.Int2        `json:"charge_state"`
 	LastFullChargeAt pgtype.Timestamptz `json:"last_full_charge_at"`
-	LastChargeAt     pgtype.Timestamptz `json:"last_charge_at"`
-	LastChargeLevel  pgtype.Int2        `json:"last_charge_level"`
 	BatteryLifeMin   pgtype.Int8        `json:"battery_life_min"`
 	ChargeTimeMin    pgtype.Int4        `json:"charge_time_min"`
-	Raw              []byte             `json:"raw"`
-	ObservedAt       pgtype.Timestamptz `json:"observed_at"`
 }
 
 func (q *Queries) InsertBatteryReading(ctx context.Context, arg InsertBatteryReadingParams) error {
@@ -74,17 +35,11 @@ func (q *Queries) InsertBatteryReading(ctx context.Context, arg InsertBatteryRea
 		arg.SessionID,
 		arg.EntryIndex,
 		arg.ReceivedAt,
-		arg.Source,
-		arg.Flags,
 		arg.Level,
 		arg.ChargeState,
 		arg.LastFullChargeAt,
-		arg.LastChargeAt,
-		arg.LastChargeLevel,
 		arg.BatteryLifeMin,
 		arg.ChargeTimeMin,
-		arg.Raw,
-		arg.ObservedAt,
 	)
 	return err
 }

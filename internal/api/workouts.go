@@ -23,8 +23,7 @@ var workoutFamilies = map[string]bool{
 var workoutEventTypes = map[string]bool{"set": true, "rep": true, "round": true, "period": true}
 
 type workoutsHandler struct {
-	st  *store.Store
-	now func() time.Time
+	st *store.Store
 }
 
 type workoutTrackPointResponse struct {
@@ -55,8 +54,6 @@ type workoutResponse struct {
 	Plan          json.RawMessage             `json:"plan,omitempty"`
 	Events        json.RawMessage             `json:"events"`
 	PeakHRByRound json.RawMessage             `json:"peakHrByRound"`
-	Effort        *int                        `json:"effort,omitempty"`
-	Laps          json.RawMessage             `json:"laps"`
 	Pauses        json.RawMessage             `json:"pauses"`
 	GPS           []workoutTrackPointResponse `json:"gps"`
 	HRSamples     []workoutHRSampleResponse   `json:"hrSamples"`
@@ -65,8 +62,8 @@ type workoutResponse struct {
 var workoutFields = map[string]bool{
 	"clientId": true, "sportId": true, "sportFamily": true, "state": true,
 	"startedAt": true, "endedAt": true, "distanceM": true, "paceSecPerKm": true,
-	"elapsedSec": true, "steps": true, "effort": true, "plan": true,
-	"events": true, "peakHrByRound": true, "laps": true, "pauses": true, "samples": true,
+	"elapsedSec": true, "steps": true, "plan": true,
+	"events": true, "peakHrByRound": true, "pauses": true, "samples": true,
 }
 
 func prepareWorkout(r *http.Request, body []byte) (any, error) {
@@ -149,7 +146,6 @@ func prepareWorkout(r *http.Request, body []byte) (any, error) {
 		{"paceSecPerKm", &write.PaceSecPerKm},
 		{"elapsedSec", &write.ElapsedSec},
 		{"steps", &write.Steps},
-		{"effort", &write.Effort},
 	}
 	for _, field := range intFields {
 		raw, present := fields[field.name]
@@ -179,11 +175,6 @@ func prepareWorkout(r *http.Request, body []byte) (any, error) {
 		return nil, invalid
 	}
 	write.PeakHRByRound = peaks
-	laps, ok := optionalWorkoutArray(fields, "laps", validateWorkoutLap)
-	if !ok {
-		return nil, invalid
-	}
-	write.Laps = laps
 	pauses, ok := optionalWorkoutArray(fields, "pauses", validateWorkoutPause)
 	if !ok {
 		return nil, invalid
@@ -324,29 +315,6 @@ func validateWorkoutPeak(raw json.RawMessage) bool {
 	}
 	_, ok = requiredWorkoutInt(fields, "bpm")
 	return ok
-}
-
-func validateWorkoutLap(raw json.RawMessage) bool {
-	fields, ok := workoutObject(raw)
-	if !ok || !allowedWorkoutKeys(fields, "n", "at", "distanceM") {
-		return false
-	}
-	if _, ok := requiredWorkoutInt(fields, "n"); !ok {
-		return false
-	}
-	at, present := fields["at"]
-	if !present {
-		return false
-	}
-	if _, ok := decodeWorkoutInstant(at); !ok {
-		return false
-	}
-	if value, present := fields["distanceM"]; present {
-		if _, ok := decodeWorkoutOptionalInt(value); !ok {
-			return false
-		}
-	}
-	return true
 }
 
 func validateWorkoutPause(raw json.RawMessage) bool {
@@ -505,7 +473,7 @@ func (h *workoutsHandler) put(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteCode(w, http.StatusInternalServerError, middleware.CodeInternal)
 		return
 	}
-	saved, err := ingest.SavePhoneWorkout(r.Context(), h.st, *payload, h.now().UTC())
+	saved, err := ingest.SavePhoneWorkout(r.Context(), h.st, *payload)
 	if err != nil {
 		writeStoreFailure(w, "/api/workouts", err, "")
 		return
@@ -528,8 +496,6 @@ func workoutResponseOf(workout store.PhoneWorkout) workoutResponse {
 		Plan:          responseJSON(workout.Plan),
 		Events:        json.RawMessage(responseJSON(workout.Events)),
 		PeakHRByRound: json.RawMessage(responseJSON(workout.PeakHRByRound)),
-		Effort:        workout.Effort,
-		Laps:          json.RawMessage(responseJSON(workout.Laps)),
 		Pauses:        json.RawMessage(responseJSON(workout.Pauses)),
 		GPS:           []workoutTrackPointResponse{},
 		HRSamples:     []workoutHRSampleResponse{},

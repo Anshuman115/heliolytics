@@ -216,7 +216,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	profile := &profileHandler{st: st, update: profileFn, now: now}
 	goals := &goalsHandler{st: st, now: now}
 	checkIns := &checkInsHandler{st: st, now: now}
-	workouts := &workoutsHandler{st: st, now: now}
+	workouts := &workoutsHandler{st: st}
 	sleepPlan := &sleepPlanHandler{st: st, now: now}
 	stepsDay := &stepsHandler{st: st, now: now}
 	yourNormal := &yourNormalHandler{st: st, now: now}

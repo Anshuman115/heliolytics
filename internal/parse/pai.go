@@ -5,7 +5,6 @@ import (
 	"math"
 	"slices"
 	"sort"
-	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
 )
@@ -17,21 +16,9 @@ const warningUnknownPAIVersion = "unknown_pai_version"
 var paiSizes = [...]int{1: 69, 2: 97, 3: 97, 4: 99, 5: 102}
 
 const (
-	paiEpochAt    = 1
-	paiTimezoneAt = 5
-	paiActivityAt = 9
-	paiZonePAIAt  = 37
-	paiZoneMinAt  = 49
-	paiDailyAt    = 55
-	paiTotalAt    = 59
-	paiRestingAt  = 63
-	paiMaxHRAt    = 65
-	paiIndexAt    = 67
-	paiKindAt     = 68
-	paiNextDayAt  = 69
-	paiGenderAt   = 97
-	paiAgeAt      = 98
-	paiLimitsAt   = 99
+	paiEpochAt = 1
+	paiTotalAt = 59
+	paiMaxHRAt = 65
 )
 
 // parsePAI decodes the 0x0D part, which is a walk of versioned records.
@@ -65,46 +52,13 @@ func decodePAIRecords(code string, raw []byte, start int, window Window) ([]heal
 }
 
 func decodePAIRecord(code string, b []byte, window Window) health.PAIRecord {
-	f32 := func(at int) float32 { return math.Float32frombits(binary.LittleEndian.Uint32(b[at:])) }
-	f32s := func(at, n int) []float32 {
-		out := make([]float32, n)
-		for i := range out {
-			out[i] = f32(at + 4*i)
-		}
-		return out
-	}
-	u16 := func(at int) uint16 { return binary.LittleEndian.Uint16(b[at:]) }
-
-	version := int(b[0])
-	at := epochUTC(int64(binary.LittleEndian.Uint32(b[paiEpochAt:])))
 	r := health.PAIRecord{
-		SampledAt: at,
-		Version:   version,
-		Timezone:  binary.LittleEndian.Uint32(b[paiTimezoneAt:]),
-		Activity:  f32s(paiActivityAt, 7),
-		ZonePAI:   f32s(paiZonePAIAt, 3),
-		ZoneMinutes: []uint16{
-			u16(paiZoneMinAt), u16(paiZoneMinAt + 2), u16(paiZoneMinAt + 4),
-		},
-		DailyPAI:  f32(paiDailyAt),
-		TotalPAI:  f32(paiTotalAt),
-		RestingHR: u16(paiRestingAt),
-		MaxHR:     u16(paiMaxHRAt),
-		Index:     b[paiIndexAt],
-		Kind:      b[paiKindAt],
+		SampledAt: epochUTC(int64(binary.LittleEndian.Uint32(b[paiEpochAt:]))),
+		TotalPAI:  math.Float32frombits(binary.LittleEndian.Uint32(b[paiTotalAt:])),
+		MaxHR:     binary.LittleEndian.Uint16(b[paiMaxHRAt:]),
 		Sources:   []string{code},
 	}
-	if version >= 2 {
-		r.NextDay = f32s(paiNextDayAt, 7)
-	}
-	if version >= 4 {
-		gender, age := b[paiGenderAt], b[paiAgeAt]
-		r.Gender, r.Age = &gender, &age
-	}
-	if version >= 5 {
-		r.ZoneLimits = slices.Clone(b[paiLimitsAt : paiLimitsAt+3])
-	}
-	r.OutOfRange = !window.contains(at) || !paiTotalEligible(r.TotalPAI)
+	r.OutOfRange = !window.contains(r.SampledAt) || !paiTotalEligible(r.TotalPAI)
 	return r
 }
 
@@ -114,13 +68,10 @@ func paiTotalEligible(total float32) bool {
 }
 
 func paiResult(records []health.PAIRecord, unknownAt int) TypeResult {
-	result := summarize(records, 0,
-		func(r health.PAIRecord) time.Time { return r.SampledAt },
-		func(r health.PAIRecord) bool { return r.OutOfRange })
+	result := summarize(records, 0, func(r health.PAIRecord) bool { return r.OutOfRange })
 	if unknownAt < 0 {
 		return result
 	}
-	result.ProcessedThrough = nil
 	result.Status = StatusPartial
 	if len(records) == 0 {
 		result.Status = StatusRawOnly

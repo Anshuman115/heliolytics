@@ -75,7 +75,7 @@ func TestListHealthSamplesCompactShape(t *testing.T) {
 		if _, err := tx.writeResp(ctx, []health.RespSample{{At: day.Add(time.Hour), BRMin: 15.5}}, "series-compact", observedAt); err != nil {
 			return err
 		}
-		_, err := tx.writeSpO2(ctx, []health.SpO2Sample{{At: day.Add(time.Hour), Source: "0x25", Mode: "auto", Pct: 97}},
+		_, err := tx.writeSpO2(ctx, []health.SpO2Sample{{At: day.Add(time.Hour), Source: "0x25", Pct: 97}},
 			"series-compact", observedAt)
 		return err
 	})

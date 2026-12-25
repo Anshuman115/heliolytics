@@ -13,7 +13,7 @@ const WarningWorkoutMarkMismatch = "workout_mark_mismatch"
 
 // markMismatch reports whether the two workout cursors disagree. One cursor
 // alone counts as a mismatch; two equal instants never do, whatever withheld
-// them, and neither does a pair of old clients that carries no cursor at all.
+// them, and neither does a pair without cursors.
 func markMismatch(catalog parse.Catalog) bool {
 	var summary, detail string
 	for _, entry := range catalog.Chunked {

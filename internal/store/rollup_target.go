@@ -350,7 +350,7 @@ func (t *Tx) ReadReadinessHistory(ctx context.Context, fromDay, toDay time.Time)
 	return out, nil
 }
 
-func dailyAggregateFromRow(r db.ListDailyMetricsRow) DailyAggregate {
+func dailyAggregateFromRow(r db.DailyMetric) DailyAggregate {
 	return DailyAggregate{
 		DayKey:             dateOf(r.DayKey),
 		Steps:              int4Val(r.Steps),

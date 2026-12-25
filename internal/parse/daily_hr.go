@@ -19,7 +19,7 @@ func parseDailyHR(code string, raw []byte, catalog Catalog, window Window, maxBP
 			at := epochUTC(int64(binary.LittleEndian.Uint32(record)))
 			bpm := int16(record[5])
 			flagged := !window.contains(at) || bpm < health.MinDailyBPM || bpm > maxBPM
-			set.put(at, flagged, health.DailyHRSample{At: at, TZQuarterHours: int16(int8(record[4])), BPM: bpm, OutOfRange: flagged})
+			set.put(at, flagged, health.DailyHRSample{At: at, BPM: bpm, OutOfRange: flagged})
 		}
 		offset += len(page)
 	}

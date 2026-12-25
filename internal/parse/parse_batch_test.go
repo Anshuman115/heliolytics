@@ -99,7 +99,7 @@ func TestParseBlobsAcceptsRawOnlySleepBreathing(t *testing.T) {
 	if !ok {
 		t.Fatal("0x26 has no type result")
 	}
-	if result.Status != StatusRawOnly || result.Rows != 0 || result.ProcessedThrough != nil {
+	if result.Status != StatusRawOnly || result.Rows != 0 {
 		t.Fatalf("0x26 result = %+v, want raw_only with no watermark", result)
 	}
 	if len(batch.Observations.SpO2) != 0 {
@@ -171,7 +171,7 @@ func TestActivityMinutesUseThePerMinuteRule(t *testing.T) {
 			}
 		}
 		result := batch.Types[health.TypeActivity]
-		if result.Rows != 0 || result.Flagged != 4 || result.Dropped != 0 || result.ProcessedThrough != nil {
+		if result.Rows != 0 || result.Flagged != 4 || result.Dropped != 0 {
 			t.Fatalf("result = %+v, want 4 flagged, no eligible rows and no progress", result)
 		}
 	})

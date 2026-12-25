@@ -47,17 +47,13 @@ func TestActivityDetailMinuteValues(t *testing.T) {
 	if result.Status != statusAccepted || result.Rows != 2 || result.Flagged != 0 {
 		t.Fatalf("result = %+v, want two accepted minutes", result)
 	}
-	if result.ProcessedThrough == nil || !result.ProcessedThrough.Equal(time.Date(2026, 7, 26, 0, 1, 0, 0, time.UTC)) {
-		t.Fatalf("processed through = %v, want 00:01Z", result.ProcessedThrough)
-	}
 	rows := batch.Observations.ActivityDetail
 	if len(rows) != 2 {
 		t.Fatalf("rows = %d, want 2", len(rows))
 	}
 	wantFirst := health.ActivityDetailMinute{
-		At: time.Date(2026, 7, 26, 0, 0, 0, 0, time.UTC), Version: 1, DistanceType: 2,
-		Floors: 3, Run: 4, FatBurn: 5, Stand: 6, Walk: 7, Sit: 8, Steps: 9,
-		Calories: 10, DistanceCm: 0x1234,
+		At: time.Date(2026, 7, 26, 0, 0, 0, 0, time.UTC), Version: 1,
+		Floors: 3, Run: 4, Stand: 6, Walk: 7, Sit: 8, DistanceCm: 0x1234,
 	}
 	if rows[0] != wantFirst {
 		t.Fatalf("first minute = %+v, want %+v", rows[0], wantFirst)
@@ -111,9 +107,6 @@ func TestActivityDetailMinuteBoundariesAndBlank(t *testing.T) {
 	result := batch.Types[health.TypeActivityDetail]
 	if result.Status != statusAccepted || result.Rows != 1 || result.Flagged != 3 || result.Dropped != 0 {
 		t.Fatalf("result = %+v, want 1 eligible and 3 flagged", result)
-	}
-	if result.ProcessedThrough == nil || !result.ProcessedThrough.Equal(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)) {
-		t.Fatalf("processed through = %v, want the 2024 boundary minute", result.ProcessedThrough)
 	}
 }
 

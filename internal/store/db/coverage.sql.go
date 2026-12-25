@@ -24,20 +24,15 @@ const listCoverage = `-- name: ListCoverage :many
 SELECT type_code, data_through FROM coverage ORDER BY type_code COLLATE "C"
 `
 
-type ListCoverageRow struct {
-	TypeCode    string             `json:"type_code"`
-	DataThrough pgtype.Timestamptz `json:"data_through"`
-}
-
-func (q *Queries) ListCoverage(ctx context.Context) ([]ListCoverageRow, error) {
+func (q *Queries) ListCoverage(ctx context.Context) ([]Coverage, error) {
 	rows, err := q.db.Query(ctx, listCoverage)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListCoverageRow{}
+	items := []Coverage{}
 	for rows.Next() {
-		var i ListCoverageRow
+		var i Coverage
 		if err := rows.Scan(&i.TypeCode, &i.DataThrough); err != nil {
 			return nil, err
 		}
@@ -50,11 +45,10 @@ func (q *Queries) ListCoverage(ctx context.Context) ([]ListCoverageRow, error) {
 }
 
 const upsertCoverage = `-- name: UpsertCoverage :exec
-INSERT INTO coverage (type_code, data_through, updated_at)
-VALUES ($1, $2, clock_timestamp())
+INSERT INTO coverage (type_code, data_through)
+VALUES ($1, $2)
 ON CONFLICT (type_code) DO UPDATE SET
-  data_through = EXCLUDED.data_through,
-  updated_at = clock_timestamp()
+  data_through = EXCLUDED.data_through
 WHERE coverage.data_through IS DISTINCT FROM EXCLUDED.data_through
 `
 

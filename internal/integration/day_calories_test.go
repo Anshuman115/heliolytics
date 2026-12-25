@@ -131,7 +131,7 @@ func TestWeightChangeRecomputesEveryDayAndMatchesRebuild(t *testing.T) {
 	if !reflect.DeepEqual(rebuiltCalories, after) {
 		t.Fatalf("rebuilt dayCaloriesKcal = %v, want %v", rebuiltCalories, after)
 	}
-	query := `SELECT day_key::text || ':' || total_kcal || ':' || minutes_with_data
+	query := `SELECT day_key::text || ':' || total_kcal
 		FROM daily_energy ORDER BY day_key`
 	if got, want := rebuilt.queryStrings(t, query), s.queryStrings(t, query); !reflect.DeepEqual(got, want) {
 		t.Fatalf("rebuilt daily_energy = %v, want %v", got, want)

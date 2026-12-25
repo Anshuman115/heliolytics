@@ -11,61 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const listSleepOxygenEventsByKeys = `-- name: ListSleepOxygenEventsByKeys :many
-SELECT belong_time, slot, od_time, od_value, od_duration, session_id, observed_at, out_of_range
-FROM sleep_oxygen_events
-WHERE belong_time = ANY($1::timestamptz[])
-  AND (NOT out_of_range OR session_id = $2::text)
-ORDER BY belong_time ASC, slot ASC
-`
-
-type ListSleepOxygenEventsByKeysParams struct {
-	Keys      []pgtype.Timestamptz `json:"keys"`
-	SessionID string               `json:"session_id"`
-}
-
-type ListSleepOxygenEventsByKeysRow struct {
-	BelongTime pgtype.Timestamptz `json:"belong_time"`
-	Slot       int16              `json:"slot"`
-	OdTime     int64              `json:"od_time"`
-	OdValue    int64              `json:"od_value"`
-	OdDuration int64              `json:"od_duration"`
-	SessionID  string             `json:"session_id"`
-	ObservedAt pgtype.Timestamptz `json:"observed_at"`
-	OutOfRange bool               `json:"out_of_range"`
-}
-
-func (q *Queries) ListSleepOxygenEventsByKeys(ctx context.Context, arg ListSleepOxygenEventsByKeysParams) ([]ListSleepOxygenEventsByKeysRow, error) {
-	rows, err := q.db.Query(ctx, listSleepOxygenEventsByKeys, arg.Keys, arg.SessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListSleepOxygenEventsByKeysRow{}
-	for rows.Next() {
-		var i ListSleepOxygenEventsByKeysRow
-		if err := rows.Scan(
-			&i.BelongTime,
-			&i.Slot,
-			&i.OdTime,
-			&i.OdValue,
-			&i.OdDuration,
-			&i.SessionID,
-			&i.ObservedAt,
-			&i.OutOfRange,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listSleepOxygenNightsByDay = `-- name: ListSleepOxygenNightsByDay :many
-SELECT day_key, belong_time, event_count
+SELECT day_key, event_count
 FROM sleep_oxygen_nights
 WHERE day_key BETWEEN $1::date AND $2::date
   AND NOT out_of_range
@@ -78,9 +25,8 @@ type ListSleepOxygenNightsByDayParams struct {
 }
 
 type ListSleepOxygenNightsByDayRow struct {
-	DayKey     pgtype.Date        `json:"day_key"`
-	BelongTime pgtype.Timestamptz `json:"belong_time"`
-	EventCount int16              `json:"event_count"`
+	DayKey     pgtype.Date `json:"day_key"`
+	EventCount int16       `json:"event_count"`
 }
 
 func (q *Queries) ListSleepOxygenNightsByDay(ctx context.Context, arg ListSleepOxygenNightsByDayParams) ([]ListSleepOxygenNightsByDayRow, error) {
@@ -92,7 +38,7 @@ func (q *Queries) ListSleepOxygenNightsByDay(ctx context.Context, arg ListSleepO
 	items := []ListSleepOxygenNightsByDayRow{}
 	for rows.Next() {
 		var i ListSleepOxygenNightsByDayRow
-		if err := rows.Scan(&i.DayKey, &i.BelongTime, &i.EventCount); err != nil {
+		if err := rows.Scan(&i.DayKey, &i.EventCount); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -104,8 +50,7 @@ func (q *Queries) ListSleepOxygenNightsByDay(ctx context.Context, arg ListSleepO
 }
 
 const listSleepOxygenNightsByKeys = `-- name: ListSleepOxygenNightsByKeys :many
-SELECT belong_time, valid_time, odi_refined, odi_score, odi_disp_code, version,
-       event_count, session_id, observed_at, out_of_range
+SELECT belong_time, event_count, session_id, observed_at, out_of_range
 FROM sleep_oxygen_nights
 WHERE belong_time = ANY($1::timestamptz[])
   AND (NOT out_of_range OR session_id = $2::text)
@@ -118,16 +63,11 @@ type ListSleepOxygenNightsByKeysParams struct {
 }
 
 type ListSleepOxygenNightsByKeysRow struct {
-	BelongTime  pgtype.Timestamptz `json:"belong_time"`
-	ValidTime   int64              `json:"valid_time"`
-	OdiRefined  int64              `json:"odi_refined"`
-	OdiScore    int16              `json:"odi_score"`
-	OdiDispCode int16              `json:"odi_disp_code"`
-	Version     int16              `json:"version"`
-	EventCount  int16              `json:"event_count"`
-	SessionID   string             `json:"session_id"`
-	ObservedAt  pgtype.Timestamptz `json:"observed_at"`
-	OutOfRange  bool               `json:"out_of_range"`
+	BelongTime pgtype.Timestamptz `json:"belong_time"`
+	EventCount int16              `json:"event_count"`
+	SessionID  string             `json:"session_id"`
+	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
 }
 
 func (q *Queries) ListSleepOxygenNightsByKeys(ctx context.Context, arg ListSleepOxygenNightsByKeysParams) ([]ListSleepOxygenNightsByKeysRow, error) {
@@ -141,11 +81,6 @@ func (q *Queries) ListSleepOxygenNightsByKeys(ctx context.Context, arg ListSleep
 		var i ListSleepOxygenNightsByKeysRow
 		if err := rows.Scan(
 			&i.BelongTime,
-			&i.ValidTime,
-			&i.OdiRefined,
-			&i.OdiScore,
-			&i.OdiDispCode,
-			&i.Version,
 			&i.EventCount,
 			&i.SessionID,
 			&i.ObservedAt,
@@ -161,78 +96,16 @@ func (q *Queries) ListSleepOxygenNightsByKeys(ctx context.Context, arg ListSleep
 	return items, nil
 }
 
-const upsertSleepOxygenEvents = `-- name: UpsertSleepOxygenEvents :exec
-INSERT INTO sleep_oxygen_events (belong_time, slot, od_time, od_value, od_duration,
-  session_id, observed_at, out_of_range)
-SELECT v.belong_time, v.slot, v.od_time, v.od_value, v.od_duration,
+const upsertSleepOxygenNights = `-- name: UpsertSleepOxygenNights :exec
+INSERT INTO sleep_oxygen_nights (belong_time, event_count, session_id, observed_at, out_of_range)
+SELECT v.belong_time, v.event_count,
        $1::text, $2::timestamptz, v.out_of_range
 FROM ROWS FROM (
   unnest($3::timestamptz[]),
   unnest($4::smallint[]),
-  unnest($5::bigint[]),
-  unnest($6::bigint[]),
-  unnest($7::bigint[]),
-  unnest($8::boolean[])
-) AS v(belong_time, slot, od_time, od_value, od_duration, out_of_range)
-ON CONFLICT (belong_time, slot, flag_key) DO UPDATE SET
-  od_time = EXCLUDED.od_time,
-  od_value = EXCLUDED.od_value,
-  od_duration = EXCLUDED.od_duration,
-  session_id = EXCLUDED.session_id,
-  observed_at = EXCLUDED.observed_at
-WHERE NOT sleep_oxygen_events.out_of_range
-  AND (EXCLUDED.observed_at, EXCLUDED.session_id COLLATE "C")
-      >= (sleep_oxygen_events.observed_at, sleep_oxygen_events.session_id COLLATE "C")
-`
-
-type UpsertSleepOxygenEventsParams struct {
-	SessionID  string               `json:"session_id"`
-	ObservedAt pgtype.Timestamptz   `json:"observed_at"`
-	BelongTime []pgtype.Timestamptz `json:"belong_time"`
-	Slot       []int16              `json:"slot"`
-	OdTime     []int64              `json:"od_time"`
-	OdValue    []int64              `json:"od_value"`
-	OdDuration []int64              `json:"od_duration"`
-	OutOfRange []bool               `json:"out_of_range"`
-}
-
-func (q *Queries) UpsertSleepOxygenEvents(ctx context.Context, arg UpsertSleepOxygenEventsParams) error {
-	_, err := q.db.Exec(ctx, upsertSleepOxygenEvents,
-		arg.SessionID,
-		arg.ObservedAt,
-		arg.BelongTime,
-		arg.Slot,
-		arg.OdTime,
-		arg.OdValue,
-		arg.OdDuration,
-		arg.OutOfRange,
-	)
-	return err
-}
-
-const upsertSleepOxygenNights = `-- name: UpsertSleepOxygenNights :exec
-INSERT INTO sleep_oxygen_nights (belong_time, valid_time, odi_refined, odi_score,
-  odi_disp_code, version, event_count, session_id, observed_at, out_of_range)
-SELECT v.belong_time, v.valid_time, v.odi_refined, v.odi_score, v.odi_disp_code,
-       v.version, v.event_count,
-       $1::text, $2::timestamptz, v.out_of_range
-FROM ROWS FROM (
-  unnest($3::timestamptz[]),
-  unnest($4::bigint[]),
-  unnest($5::bigint[]),
-  unnest($6::smallint[]),
-  unnest($7::smallint[]),
-  unnest($8::smallint[]),
-  unnest($9::smallint[]),
-  unnest($10::boolean[])
-) AS v(belong_time, valid_time, odi_refined, odi_score, odi_disp_code,
-       version, event_count, out_of_range)
+  unnest($5::boolean[])
+) AS v(belong_time, event_count, out_of_range)
 ON CONFLICT (belong_time, flag_key) DO UPDATE SET
-  valid_time = EXCLUDED.valid_time,
-  odi_refined = EXCLUDED.odi_refined,
-  odi_score = EXCLUDED.odi_score,
-  odi_disp_code = EXCLUDED.odi_disp_code,
-  version = EXCLUDED.version,
   event_count = EXCLUDED.event_count,
   session_id = EXCLUDED.session_id,
   observed_at = EXCLUDED.observed_at
@@ -242,16 +115,11 @@ WHERE NOT sleep_oxygen_nights.out_of_range
 `
 
 type UpsertSleepOxygenNightsParams struct {
-	SessionID   string               `json:"session_id"`
-	ObservedAt  pgtype.Timestamptz   `json:"observed_at"`
-	BelongTime  []pgtype.Timestamptz `json:"belong_time"`
-	ValidTime   []int64              `json:"valid_time"`
-	OdiRefined  []int64              `json:"odi_refined"`
-	OdiScore    []int16              `json:"odi_score"`
-	OdiDispCode []int16              `json:"odi_disp_code"`
-	Version     []int16              `json:"version"`
-	EventCount  []int16              `json:"event_count"`
-	OutOfRange  []bool               `json:"out_of_range"`
+	SessionID  string               `json:"session_id"`
+	ObservedAt pgtype.Timestamptz   `json:"observed_at"`
+	BelongTime []pgtype.Timestamptz `json:"belong_time"`
+	EventCount []int16              `json:"event_count"`
+	OutOfRange []bool               `json:"out_of_range"`
 }
 
 func (q *Queries) UpsertSleepOxygenNights(ctx context.Context, arg UpsertSleepOxygenNightsParams) error {
@@ -259,11 +127,6 @@ func (q *Queries) UpsertSleepOxygenNights(ctx context.Context, arg UpsertSleepOx
 		arg.SessionID,
 		arg.ObservedAt,
 		arg.BelongTime,
-		arg.ValidTime,
-		arg.OdiRefined,
-		arg.OdiScore,
-		arg.OdiDispCode,
-		arg.Version,
 		arg.EventCount,
 		arg.OutOfRange,
 	)

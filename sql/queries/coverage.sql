@@ -2,11 +2,10 @@
 SELECT type_code, data_through FROM coverage ORDER BY type_code COLLATE "C";
 
 -- name: UpsertCoverage :exec
-INSERT INTO coverage (type_code, data_through, updated_at)
-VALUES (sqlc.arg(type_code), sqlc.arg(data_through), clock_timestamp())
+INSERT INTO coverage (type_code, data_through)
+VALUES (sqlc.arg(type_code), sqlc.arg(data_through))
 ON CONFLICT (type_code) DO UPDATE SET
-  data_through = EXCLUDED.data_through,
-  updated_at = clock_timestamp()
+  data_through = EXCLUDED.data_through
 WHERE coverage.data_through IS DISTINCT FROM EXCLUDED.data_through;
 
 -- name: DeleteCoverage :exec

@@ -169,12 +169,6 @@ func TestRealFixtureUploadPersistsApprovedBytesAndMetrics(t *testing.T) {
 	if hr := s.countWhere(t, "heart_rate_samples", "source <> '0x01'"); hr != 0 {
 		t.Fatalf("heart_rate_samples with another source = %d, want 0", hr)
 	}
-	if recovery := s.count(t, "workout_recovery_hr"); recovery != 1 {
-		t.Fatalf("workout_recovery_hr = %d, want 1", recovery)
-	}
-	if bpm := s.queryText(t, "SELECT count || ':' || octet_length(bpm) FROM workout_recovery_hr"); bpm != "180:180" {
-		t.Fatalf("recovery block = %s, want 180:180", bpm)
-	}
 	if sleep := s.count(t, "sleep_sessions"); sleep != 2 {
 		t.Fatalf("sleep_sessions = %d, want 2", sleep)
 	}
@@ -209,6 +203,7 @@ func TestIdenticalRetryAndNewerSessionKeepsLineage(t *testing.T) {
 
 	first := s.uploadOK(t, session, catalog, blobs)
 	before := s.daily(t, "2026-06-21")
+	beforeVersion := s.dayVersion(t, "2026-06-21")
 
 	retry := s.uploadOK(t, session, catalog, blobs)
 	if retry.SessionID != first.SessionID {
@@ -242,9 +237,8 @@ func TestIdenticalRetryAndNewerSessionKeepsLineage(t *testing.T) {
 	if before.Steps == nil || after.Steps == nil || *before.Steps != *after.Steps {
 		t.Fatalf("steps changed across a replay: %v then %v", before.Steps, after.Steps)
 	}
-	if !before.UpdatedAt.Equal(after.UpdatedAt) {
-		t.Fatalf("replayed equal values recomputed the day: %s then %s",
-			before.UpdatedAt, after.UpdatedAt)
+	if version := s.dayVersion(t, "2026-06-21"); version != beforeVersion {
+		t.Fatalf("replayed equal values recomputed the day: %s then %s", beforeVersion, version)
 	}
 }
 
@@ -286,17 +280,15 @@ func TestNewerEqualValueAdvancesObservationWithoutRegressing(t *testing.T) {
 		"SELECT session_id FROM temperature_samples WHERE sampled_at = $1", minute); got != "temp-old" {
 		t.Fatalf("first sample session = %q, want temp-old", got)
 	}
-	before := s.daily(t, "2026-09-22")
+	before := s.dayVersion(t, "2026-09-22")
 
 	s.uploadOK(t, newer, catalog, map[string][]byte{"0x2E": temperatureMinute(3212)})
 	if got := s.queryText(t,
 		"SELECT session_id FROM temperature_samples WHERE sampled_at = $1", minute); got != "temp-new" {
 		t.Fatalf("equal newer sample session = %q, want temp-new", got)
 	}
-	after := s.daily(t, "2026-09-22")
-	if !before.UpdatedAt.Equal(after.UpdatedAt) {
-		t.Fatalf("an equal newer sample recomputed the day: %s then %s",
-			before.UpdatedAt, after.UpdatedAt)
+	if after := s.dayVersion(t, "2026-09-22"); after != before {
+		t.Fatalf("an equal newer sample recomputed the day: %s then %s", before, after)
 	}
 
 	s.uploadOK(t, oldest, catalog, map[string][]byte{"0x2E": temperatureMinute(3100)})
@@ -323,7 +315,7 @@ func TestSessionConflictKeepsOriginalState(t *testing.T) {
 	for _, table := range tables {
 		before[table] = s.count(t, table)
 	}
-	beforeDay := s.daily(t, "2026-06-21")
+	beforeDay := s.dayVersion(t, "2026-06-21")
 
 	changed := make(map[string][]byte, len(blobs))
 	for code, payload := range blobs {
@@ -351,8 +343,8 @@ func TestSessionConflictKeepsOriginalState(t *testing.T) {
 			t.Fatalf("%s = %d after a conflict, want %d", table, got, before[table])
 		}
 	}
-	if afterDay := s.daily(t, "2026-06-21"); !beforeDay.UpdatedAt.Equal(afterDay.UpdatedAt) {
-		t.Fatalf("a conflict recomputed the day: %s then %s", beforeDay.UpdatedAt, afterDay.UpdatedAt)
+	if afterDay := s.dayVersion(t, "2026-06-21"); beforeDay != afterDay {
+		t.Fatalf("a conflict recomputed the day: %s then %s", beforeDay, afterDay)
 	}
 	hexPayloads := s.rawHex(t, "fixture-dumpp-2026-06-22")
 	if hexPayloads["0x46"] == fmt.Sprintf("%x", mutated) {

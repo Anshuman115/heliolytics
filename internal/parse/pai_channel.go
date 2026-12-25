@@ -17,7 +17,7 @@ func parsePAIChannel(raw []byte, window Window) ([]health.PAIRecord, TypeResult,
 			"PAI channel reply does not start with a 0D status count header")
 	}
 	if raw[1] != paiChannelOK {
-		return nil, newResult(0, 0, nil), nil
+		return nil, newResult(0, 0), nil
 	}
 	records, unknownAt, err := decodePAIRecords(health.TypePAIChannel, raw, paiChannelHeader, window)
 	if err != nil {

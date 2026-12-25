@@ -111,7 +111,7 @@ func TestActivityDetailManualWorkout(t *testing.T) {
 		"clientId": "w_manual_prior", "sportId": "run", "sportFamily": "distance",
 		"state": "finished", "startedAt": "2026-12-05T04:00:00Z", "endedAt": "2026-12-05T04:30:00Z",
 		"distanceM": 4000, "events": []any{}, "peakHrByRound": []any{},
-		"laps": []any{}, "pauses": []any{},
+		"pauses": []any{},
 	}), "w_manual_prior")
 	priorID, _ := prior["id"].(string)
 	if priorID == "" {

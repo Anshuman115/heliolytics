@@ -32,9 +32,9 @@ func outOfRangeDay(flagged bool) health.Observations {
 	steps := []health.StepSample{{At: at(9, 0), Steps: 100}}
 	stress := []health.StressSample{{At: at(10, 0), Source: health.TypeStress, Stress: 20}}
 	spo2 := []health.SpO2Sample{
-		{At: at(11, 0), Source: health.TypeSpO2, Mode: health.SpO2ModeAuto, Pct: 97},
-		{At: at(11, 1), Source: health.TypeSpO2, Mode: health.SpO2ModeAuto, Pct: 97},
-		{At: at(11, 2), Source: health.TypeSpO2, Mode: health.SpO2ModeAuto, Pct: 97},
+		{At: at(11, 0), Source: health.TypeSpO2, Pct: 97},
+		{At: at(11, 1), Source: health.TypeSpO2, Pct: 97},
+		{At: at(11, 2), Source: health.TypeSpO2, Pct: 97},
 	}
 	if flagged {
 		hr[178].BPM, hr[178].OutOfRange = 255, true
@@ -44,7 +44,7 @@ func outOfRangeDay(flagged bool) health.Observations {
 		steps = append(steps, health.StepSample{At: at(11, 30), Steps: 401, OutOfRange: true})
 		stress = append(stress, health.StressSample{At: at(10, 30), Source: health.TypeStress, Stress: 150, OutOfRange: true})
 		spo2 = append(spo2, health.SpO2Sample{
-			At: at(11, 3), Source: health.TypeSpO2, Mode: health.SpO2ModeAuto, Pct: 60, OutOfRange: true,
+			At: at(11, 3), Source: health.TypeSpO2, Pct: 60, OutOfRange: true,
 		})
 		steps = append(steps, health.StepSample{
 			At: testDay.AddDate(0, 0, 3).Add(9 * time.Hour), Steps: 401, OutOfRange: true,

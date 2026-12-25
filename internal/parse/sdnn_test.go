@@ -25,21 +25,20 @@ func TestSDNNRecordValues(t *testing.T) {
 		ts      int64
 		tz      byte
 		centi   uint32
-		wantTZ  int8
 		flagged bool
 	}{
-		{"capture 39.73 ms", base, 22, 3973, 22, false},
-		{"negative timezone", base, 0xec, 3973, -20, false},
-		{"low boundary", base, 22, 100, 22, false},
-		{"below range", base, 22, 99, 22, true},
-		{"high boundary", base, 22, 40000, 22, false},
-		{"above range", base, 22, 40001, 22, true},
-		{"raw zero", base, 22, 0, 22, true},
-		{"raw u32 max", base, 22, 4294967295, 22, true},
-		{"before floor", 1704067199, 22, 3973, 22, true},
-		{"at floor", 1704067200, 22, 3973, 22, false},
-		{"future boundary", now.Unix() + 120, 22, 3973, 22, false},
-		{"beyond future grace", now.Unix() + 121, 22, 3973, 22, true},
+		{"capture 39.73 ms", base, 22, 3973, false},
+		{"negative timezone", base, 0xec, 3973, false},
+		{"low boundary", base, 22, 100, false},
+		{"below range", base, 22, 99, true},
+		{"high boundary", base, 22, 40000, false},
+		{"above range", base, 22, 40001, true},
+		{"raw zero", base, 22, 0, true},
+		{"raw u32 max", base, 22, 4294967295, true},
+		{"before floor", 1704067199, 22, 3973, true},
+		{"at floor", 1704067200, 22, 3973, false},
+		{"future boundary", now.Unix() + 120, 22, 3973, false},
+		{"beyond future grace", now.Unix() + 121, 22, 3973, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -48,10 +47,10 @@ func TestSDNNRecordValues(t *testing.T) {
 				t.Fatalf("parse = %+v, %v; want one row", rows, err)
 			}
 			r := rows[0]
-			if r.At.Unix() != tc.ts || r.TZQuarterHours != tc.wantTZ ||
+			if r.At.Unix() != tc.ts ||
 				r.SDNNCentiMS != int64(tc.centi) || r.OutOfRange != tc.flagged {
-				t.Fatalf("row = %+v; want epoch %d, tz %d, centi %d, flagged %v",
-					r, tc.ts, tc.wantTZ, tc.centi, tc.flagged)
+				t.Fatalf("row = %+v; want epoch %d, centi %d, flagged %v",
+					r, tc.ts, tc.centi, tc.flagged)
 			}
 			wantRows, wantFlagged := 1, 0
 			if tc.flagged {

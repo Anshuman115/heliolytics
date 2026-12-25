@@ -1,38 +1,30 @@
 -- name: UpsertActivityDetailMinutes :exec
 INSERT INTO activity_detail_minutes (
-  sampled_at, version, distance_type, floors, run, fat_burn, stand, walk, sit,
-  steps, calories, distance_cm, out_of_range, session_id, observed_at
+  sampled_at, version, floors, run, stand, walk, sit, distance_cm,
+  out_of_range, session_id, observed_at
 )
-SELECT v.sampled_at, v.version, v.distance_type, v.floors, v.run, v.fat_burn,
-       v.stand, v.walk, v.sit, v.steps, v.calories, v.distance_cm, v.out_of_range,
+SELECT v.sampled_at, v.version, v.floors, v.run, v.stand, v.walk, v.sit,
+       v.distance_cm, v.out_of_range,
        sqlc.arg(session_id)::text, sqlc.arg(observed_at)::timestamptz
 FROM ROWS FROM (
   unnest(sqlc.arg(sampled_at)::timestamptz[]),
   unnest(sqlc.arg(version)::smallint[]),
-  unnest(sqlc.arg(distance_type)::smallint[]),
   unnest(sqlc.arg(floors)::smallint[]),
   unnest(sqlc.arg(run)::smallint[]),
-  unnest(sqlc.arg(fat_burn)::smallint[]),
   unnest(sqlc.arg(stand)::smallint[]),
   unnest(sqlc.arg(walk)::smallint[]),
   unnest(sqlc.arg(sit)::smallint[]),
-  unnest(sqlc.arg(steps)::smallint[]),
-  unnest(sqlc.arg(calories)::smallint[]),
   unnest(sqlc.arg(distance_cm)::int[]),
   unnest(sqlc.arg(out_of_range)::boolean[])
-) AS v(sampled_at, version, distance_type, floors, run, fat_burn, stand, walk,
-       sit, steps, calories, distance_cm, out_of_range)
+) AS v(sampled_at, version, floors, run, stand, walk, sit,
+       distance_cm, out_of_range)
 ON CONFLICT (sampled_at, flag_key, blank) DO UPDATE SET
   version = EXCLUDED.version,
-  distance_type = EXCLUDED.distance_type,
   floors = EXCLUDED.floors,
   run = EXCLUDED.run,
-  fat_burn = EXCLUDED.fat_burn,
   stand = EXCLUDED.stand,
   walk = EXCLUDED.walk,
   sit = EXCLUDED.sit,
-  steps = EXCLUDED.steps,
-  calories = EXCLUDED.calories,
   distance_cm = EXCLUDED.distance_cm,
   out_of_range = EXCLUDED.out_of_range,
   session_id = EXCLUDED.session_id,

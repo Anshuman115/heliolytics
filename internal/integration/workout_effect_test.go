@@ -34,7 +34,7 @@ func workoutEffectCatalogJSON(cursor, header string) []byte {
 	return fmt.Appendf(nil, `{"chunked":[{"code":"0x3B","status":"ok"%s%s}]}`, cursorField, segment)
 }
 
-func TestWorkoutEffectIngestColumnsFieldsAndCursorOnlyCoverage(t *testing.T) {
+func TestWorkoutEffectIngestColumnsAndCursorOnlyCoverage(t *testing.T) {
 	s := newStack(t)
 	at := time.Date(2026, 9, 30, 20, 0, 0, 0, time.UTC)
 	epoch := at.Unix()
@@ -67,15 +67,9 @@ func TestWorkoutEffectIngestColumnsFieldsAndCursorOnlyCoverage(t *testing.T) {
 	}
 
 	for _, target := range []*stack{s, replayIntoFreshDB(t, s)} {
-		want := fmt.Sprintf("%d:61:%d:true:true:61:9a995940:%d:0801:false", epoch, epoch, epoch)
+		want := fmt.Sprintf("%d:61:%d:false", epoch, epoch)
 		got := target.queryText(t, `SELECT extract(epoch FROM effect_time)::bigint::text || ':' ||
 			recovery_min::text || ':' || end_time::text || ':' ||
-			(aerobic_te = 3.4::real)::text || ':' ||
-			(max_hr IS NULL AND epoc IS NULL AND vo2max IS NULL AND optimal_load_min IS NULL
-			 AND optimal_load_max IS NULL AND last_valid_vo2max IS NULL
-			 AND anaerobic_te IS NULL AND weekly_load IS NULL AND monthly_load IS NULL)::text || ':' ||
-			(fields->'11'->0->>'varint') || ':' || (fields->'8'->0->>'hex') || ':' ||
-			(fields->'26'->0->>'varint') || ':' || (fields->'27'->0->>'hex') || ':' ||
 			out_of_range::text
 		FROM workout_effects`)
 		if got != want {
@@ -104,9 +98,9 @@ func TestWorkoutEffectHeaderTimeFallback(t *testing.T) {
 	for _, target := range []*stack{s, replayIntoFreshDB(t, s)} {
 		got := target.queryText(t, `SELECT extract(epoch FROM effect_time)::bigint::text || ':' ||
 			recovery_min::text || ':' || coalesce(end_time::text, 'null') || ':' ||
-			(fields ? '26')::text || ':' || out_of_range::text
+			out_of_range::text
 		FROM workout_effects`)
-		want := fmt.Sprintf("%d:61:null:false:false", header.Unix())
+		want := fmt.Sprintf("%d:61:null:false", header.Unix())
 		if got != want {
 			t.Fatalf("stored row = %q, want %q", got, want)
 		}

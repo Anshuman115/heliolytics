@@ -3,19 +3,17 @@ package parse
 import (
 	"cmp"
 	"slices"
-	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
 )
 
 const WarningUnmatchedWorkoutDetail = "unmatched_workout_detail"
 
-// WorkoutDetailPage records each catalog page's offset, link id and decoded
-// sample count so ingest can warn when no canonical workout carries that id.
+// WorkoutDetailPage records each catalog page's offset and link id so ingest
+// can warn when no canonical workout carries that id.
 type WorkoutDetailPage struct {
 	Offset  int
 	TrackID *int64
-	Samples int
 }
 
 type workoutHRSampleKey struct {
@@ -38,9 +36,7 @@ func parseWorkoutDetail(raw []byte, catalog Catalog, window Window) ([]health.Wo
 			return nil, nil, TypeResult{}, err
 		}
 		dropped += ignored
-		pageRows = append(pageRows, WorkoutDetailPage{
-			Offset: page.off, TrackID: page.trackID, Samples: len(records),
-		})
+		pageRows = append(pageRows, WorkoutDetailPage{Offset: page.off, TrackID: page.trackID})
 		if page.trackID == nil {
 			dropped += len(records)
 			unmatched++
@@ -85,11 +81,8 @@ func parseWorkoutDetail(raw []byte, catalog Catalog, window Window) ([]health.Wo
 		}
 		return 1
 	})
-	at := func(row health.WorkoutHRSample) time.Time { return row.At }
 	flaggedOf := func(row health.WorkoutHRSample) bool { return row.OutOfRange }
-	eligibleCount, flaggedCount, through := tally(rows, at, flaggedOf)
-	result := newResult(eligibleCount, dropped, through)
-	result.Flagged = flaggedCount
+	result := summarize(rows, dropped, flaggedOf)
 	if unmatched > 0 {
 		result.Warnings = append(result.Warnings, Warning{
 			Code: WarningUnmatchedWorkoutDetail, ByteOffset: firstUnmatched, Count: unmatched,

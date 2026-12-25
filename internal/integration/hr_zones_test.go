@@ -89,9 +89,8 @@ func TestHRZonesLearnedRaiseFromStoredReadings(t *testing.T) {
 
 	assertZones("fallback raised", 195, "learned")
 
-	exec(`INSERT INTO pai_records (sampled_at, version, timezone, activity_scores, zone_pai, zone_minutes,
-	        daily_pai, total_pai, resting_hr, max_hr, record_index, record_type, sources, session_id, observed_at)
-	      VALUES (now(), 1, 0, '{0,0,0,0,0,0,0}', '{0,0,0}', '{0,0,0}', 0, 0, 60, 192, 0, 0, '{0x0D}', 'hrz', now())`)
+	exec(`INSERT INTO pai_records (sampled_at, max_hr, session_id, observed_at)
+	      VALUES (now(), 192, 'hrz', now())`)
 	assertZones("strap raised", 195, "learned")
 
 	exec(`UPDATE pai_records SET max_hr = 200`)

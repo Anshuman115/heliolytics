@@ -9,24 +9,13 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-func (t *Tx) writeBattery(ctx context.Context, meta SessionMeta, readings []health.BatteryReading, modules []health.BatteryModuleInfo) error {
-	observedAt := tsAt(meta.EndedAt)
+func (t *Tx) writeBattery(ctx context.Context, sessionID string, readings []health.BatteryReading) error {
 	for _, row := range readings {
 		if err := t.q.InsertBatteryReading(ctx, db.InsertBatteryReadingParams{
-			SessionID: meta.ID, EntryIndex: int32(row.EntryIndex), ReceivedAt: tsAt(row.ReceivedAt),
-			Source: row.Source, Flags: int16(row.Flags), Level: int16(row.Level), ChargeState: int2Ptr(row.ChargeState),
-			LastFullChargeAt: batteryTimestamp(row.LastFullChargeAt), LastChargeAt: batteryTimestamp(row.LastChargeAt),
-			LastChargeLevel: int2Ptr(row.LastChargeLevel), BatteryLifeMin: int8Ptr(row.BatteryLifeMin), ChargeTimeMin: int4Ptr(row.ChargeTimeMin),
-			Raw: row.Raw, ObservedAt: observedAt,
-		}); err != nil {
-			return err
-		}
-	}
-	for _, row := range modules {
-		if err := t.q.InsertBatteryModuleInfo(ctx, db.InsertBatteryModuleInfoParams{
-			SessionID: meta.ID, EntryIndex: int32(row.EntryIndex), ReceivedAt: tsAt(row.ReceivedAt),
-			Version: int16(row.Version), TrickleCharge: boolPtr(row.TrickleCharge), SolarCharge: boolPtr(row.SolarCharge),
-			Raw: row.Raw, ObservedAt: observedAt,
+			SessionID: sessionID, EntryIndex: int32(row.EntryIndex), ReceivedAt: tsAt(row.ReceivedAt),
+			Level: int16(row.Level), ChargeState: int2Ptr(row.ChargeState),
+			LastFullChargeAt: batteryTimestamp(row.LastFullChargeAt),
+			BatteryLifeMin:   int8Ptr(row.BatteryLifeMin), ChargeTimeMin: int4Ptr(row.ChargeTimeMin),
 		}); err != nil {
 			return err
 		}

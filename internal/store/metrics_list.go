@@ -53,7 +53,6 @@ type DayMetric struct {
 	Readings           readiness.Result
 	Strap              *StrapReadiness
 	StrapOnly          bool
-	UpdatedAt          time.Time
 }
 
 type SleepMetric struct {
@@ -120,7 +119,6 @@ func (s *Store) ListDays(ctx context.Context, from, to string) ([]DayMetric, err
 			DayKey:    key,
 			Readings:  readiness.Result{Components: []readiness.Component{}, Flags: []string{}},
 			StrapOnly: true,
-			UpdatedAt: score.observedAt,
 		}
 		day.setStrap(score)
 		out = append(out, day)
@@ -136,14 +134,12 @@ func (d *DayMetric) setStrap(strap StrapReadiness) {
 	d.ReadinessBand = new(readiness.Band(strap.Score))
 }
 
-func dayMetricFromRow(r db.ListDailyMetricsRow) (DayMetric, error) {
+func dayMetricFromRow(r db.DailyMetric) (DayMetric, error) {
 	readings := readiness.Result{Components: []readiness.Component{}, Flags: []string{}}
 	if len(r.ReadinessComponents) > 0 {
 		if err := json.Unmarshal(r.ReadinessComponents, &readings); err != nil {
 			return DayMetric{}, fmt.Errorf("readings of %s: %w", dayKeyOf(r.DayKey), err)
 		}
-		// Older rows still carry a flag of the removed score weights.
-		readings.Flags = slices.DeleteFunc(readings.Flags, func(flag string) bool { return flag == "low_coverage" })
 	}
 	return DayMetric{
 		DayKey:             dayKeyOf(r.DayKey),
@@ -176,7 +172,6 @@ func dayMetricFromRow(r db.ListDailyMetricsRow) (DayMetric, error) {
 		PaiScore:           int2Val(r.PaiScore),
 		ReadinessStatus:    readiness.StatusNoData,
 		Readings:           readings,
-		UpdatedAt:          r.UpdatedAt.Time,
 	}, nil
 }
 

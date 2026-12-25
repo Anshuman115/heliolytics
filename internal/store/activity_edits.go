@@ -24,10 +24,6 @@ type ActivityEdit struct {
 	DeletedAt   *time.Time
 	Kept        bool
 	DismissedAt *time.Time
-	UpdatedAt   time.Time
-	// StrapCopyKept marks a phone workout deleted while its strap copy was
-	// still an entry of its own. The strap copy stays listed.
-	StrapCopyKept bool
 }
 
 type ManualWorkout struct {
@@ -59,9 +55,6 @@ func activityEditOf(row db.ActivityEdit) ActivityEdit {
 		DeletedAt:   tsTime(row.DeletedAt),
 		Kept:        row.Kept,
 		DismissedAt: tsTime(row.DismissedAt),
-		UpdatedAt:   row.UpdatedAt.Time,
-
-		StrapCopyKept: row.StrapCopyKept,
 	}
 }
 
@@ -204,7 +197,7 @@ func activityServedDays(origin *activityOrigin, edit *ActivityEdit) []time.Time 
 
 // PutActivityEdit trims served bounds inside the original bounds and returns
 // every IST day the old and new bounds touch.
-func (t *Tx) PutActivityEdit(ctx context.Context, id string, start, end, now time.Time) ([]time.Time, error) {
+func (t *Tx) PutActivityEdit(ctx context.Context, id string, start, end time.Time) ([]time.Time, error) {
 	origin, edit, err := activityOriginAndEdit(ctx, t.q, id)
 	if err != nil {
 		return nil, err
@@ -217,12 +210,9 @@ func (t *Tx) PutActivityEdit(ctx context.Context, id string, start, end, now tim
 		return nil, ErrActivityInvalidRange
 	}
 	days := uniqueDays(append(activityServedDays(origin, edit), activityDays(start, end)...))
-	at := normInstant(now)
 	if start.Equal(origin.Start) && end.Equal(origin.End) {
 		if edit != nil {
-			if err := t.q.ClearActivityEditBounds(ctx, db.ClearActivityEditBoundsParams{
-				ActivityID: id, UpdatedAt: tsAt(at),
-			}); err != nil {
+			if err := t.q.ClearActivityEditBounds(ctx, id); err != nil {
 				return nil, err
 			}
 			if edit.DeletedAt == nil && !edit.Kept && edit.DismissedAt == nil {
@@ -237,7 +227,6 @@ func (t *Tx) PutActivityEdit(ctx context.Context, id string, start, end, now tim
 		ActivityID:  id,
 		EditedStart: tsAt(start),
 		EditedEnd:   tsAt(end),
-		UpdatedAt:   tsAt(at),
 	}); err != nil {
 		return nil, err
 	}
@@ -253,7 +242,7 @@ func (t *Tx) DeleteActivity(ctx context.Context, id string, now time.Time) ([]ti
 	if edit == nil || edit.DeletedAt == nil {
 		at := normInstant(now)
 		if err := t.q.MarkActivityDeleted(ctx, db.MarkActivityDeletedParams{
-			ActivityID: id, DeletedAt: tsAt(at), UpdatedAt: tsAt(at),
+			ActivityID: id, DeletedAt: tsAt(at),
 		}); err != nil {
 			return nil, err
 		}
@@ -262,7 +251,7 @@ func (t *Tx) DeleteActivity(ctx context.Context, id string, now time.Time) ([]ti
 }
 
 // RestoreActivity clears a soft delete and its edit row when nothing else is stored.
-func (t *Tx) RestoreActivity(ctx context.Context, id string, now time.Time) ([]time.Time, error) {
+func (t *Tx) RestoreActivity(ctx context.Context, id string) ([]time.Time, error) {
 	origin, edit, err := activityOriginAndEdit(ctx, t.q, id)
 	if err != nil {
 		return nil, err
@@ -270,10 +259,7 @@ func (t *Tx) RestoreActivity(ctx context.Context, id string, now time.Time) ([]t
 	if edit == nil || edit.DeletedAt == nil {
 		return activityServedDays(origin, edit), nil
 	}
-	at := normInstant(now)
-	if err := t.q.ClearActivityDeleted(ctx, db.ClearActivityDeletedParams{
-		ActivityID: id, UpdatedAt: tsAt(at),
-	}); err != nil {
+	if err := t.q.ClearActivityDeleted(ctx, id); err != nil {
 		return nil, err
 	}
 	if edit.EditedStart == nil && !edit.Kept && edit.DismissedAt == nil {
@@ -285,7 +271,7 @@ func (t *Tx) RestoreActivity(ctx context.Context, id string, now time.Time) ([]t
 }
 
 // KeepActivity marks an auto activity as a kept workout.
-func (t *Tx) KeepActivity(ctx context.Context, id string, now time.Time) ([]time.Time, error) {
+func (t *Tx) KeepActivity(ctx context.Context, id string) ([]time.Time, error) {
 	origin, edit, err := activityOriginAndEdit(ctx, t.q, id)
 	if err != nil {
 		return nil, err
@@ -297,10 +283,7 @@ func (t *Tx) KeepActivity(ctx context.Context, id string, now time.Time) ([]time
 		return nil, ErrActivityNotAuto
 	}
 	if edit == nil || !edit.Kept {
-		at := normInstant(now)
-		if err := t.q.MarkActivityKept(ctx, db.MarkActivityKeptParams{
-			ActivityID: id, UpdatedAt: tsAt(at),
-		}); err != nil {
+		if err := t.q.MarkActivityKept(ctx, id); err != nil {
 			return nil, err
 		}
 	}
@@ -313,9 +296,8 @@ func (t *Tx) DismissWorkoutSuggestion(ctx context.Context, id string, now time.T
 	} else if edit != nil && edit.DismissedAt != nil {
 		return nil
 	}
-	at := normInstant(now)
 	return t.q.MarkActivityDismissed(ctx, db.MarkActivityDismissedParams{
-		ActivityID: id, DismissedAt: tsAt(at), UpdatedAt: tsAt(at),
+		ActivityID: id, DismissedAt: tsAt(normInstant(now)),
 	})
 }
 
@@ -415,8 +397,5 @@ func (t *Tx) PutActivityEditRow(ctx context.Context, edit ActivityEdit) error {
 		DeletedAt:   tsPtr(edit.DeletedAt),
 		Kept:        edit.Kept,
 		DismissedAt: tsPtr(edit.DismissedAt),
-		UpdatedAt:   tsAt(edit.UpdatedAt),
-
-		StrapCopyKept: edit.StrapCopyKept,
 	})
 }

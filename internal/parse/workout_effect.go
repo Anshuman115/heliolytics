@@ -2,10 +2,7 @@ package parse
 
 import (
 	"encoding/binary"
-	"encoding/hex"
-	"encoding/json"
 	"math"
-	"strconv"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
@@ -18,22 +15,14 @@ const (
 
 // workoutEffectNamedWires maps each named 0x3B field to its expected wire type.
 var workoutEffectNamedWires = map[int]int{
-	4:  protoWireVarint,
-	6:  protoWireFixed32,
 	7:  protoWireFixed32,
-	8:  protoWireFixed32,
-	9:  protoWireFixed32,
 	11: protoWireVarint,
-	12: protoWireVarint,
-	13: protoWireVarint,
-	15: protoWireFixed32,
-	16: protoWireFixed32,
 	21: protoWireVarint,
 	26: protoWireVarint,
 }
 
-// parseWorkoutEffects decodes one bare protobuf per catalog page. Every field
-// stays in Fields as JSON; named columns take the first expected-wire value.
+// parseWorkoutEffects decodes one bare protobuf per catalog page. A named field
+// takes its first expected-wire value.
 func parseWorkoutEffects(raw []byte, catalog Catalog, window Window) ([]health.WorkoutEffect, TypeResult, error) {
 	entry := findEntry(catalog, health.TypeWorkoutEffect)
 	parts := pages(raw, entry)
@@ -49,20 +38,7 @@ func parseWorkoutEffects(raw []byte, catalog Catalog, window Window) ([]health.W
 		row := health.WorkoutEffect{}
 		seen := make(map[int]bool)
 		unexpected, duplicate := 0, 0
-		byField := make(map[string][]any)
 		for _, field := range fields {
-			key := strconv.Itoa(field.number)
-			item := map[string]any{"wire": field.wire}
-			switch field.wire {
-			case protoWireVarint:
-				item["varint"] = strconv.FormatUint(field.varint, 10)
-			case protoWireBytes:
-				item["hex"] = hex.EncodeToString(field.bytes)
-			default:
-				item["hex"] = hex.EncodeToString(field.fixed)
-			}
-			byField[key] = append(byField[key], item)
-
 			expected, named := workoutEffectNamedWires[field.number]
 			if !named {
 				continue
@@ -78,11 +54,6 @@ func parseWorkoutEffects(raw []byte, catalog Catalog, window Window) ([]health.W
 			seen[field.number] = true
 			setWorkoutEffectField(&row, field)
 		}
-		encoded, err := json.Marshal(byField)
-		if err != nil {
-			return nil, TypeResult{}, newError(ErrCodeMalformedProtobuf, health.TypeWorkoutEffect, pageOffset, "%v", err)
-		}
-		row.Fields = encoded
 		at, ok, err := workoutEffectTime(row.EndTime, entry, i)
 		if err != nil {
 			return nil, TypeResult{}, err
@@ -120,14 +91,8 @@ func setWorkoutEffectField(row *health.WorkoutEffect, field protoField) {
 			return
 		}
 		switch field.number {
-		case 4:
-			row.MaxHR = value
 		case 11:
 			row.RecoveryMin = value
-		case 12:
-			row.OptimalLoadMin = value
-		case 13:
-			row.OptimalLoadMax = value
 		case 21:
 			row.LastValidVO2Max = value
 		case 26:
@@ -136,20 +101,7 @@ func setWorkoutEffectField(row *health.WorkoutEffect, field protoField) {
 		return
 	}
 	value := float64(math.Float32frombits(binary.LittleEndian.Uint32(field.fixed)))
-	switch field.number {
-	case 6:
-		row.EPOC = &value
-	case 7:
-		row.VO2Max = &value
-	case 8:
-		row.AerobicTE = &value
-	case 9:
-		row.AnaerobicTE = &value
-	case 15:
-		row.WeeklyLoad = &value
-	case 16:
-		row.MonthlyLoad = &value
-	}
+	row.VO2Max = &value
 }
 
 func workoutEffectInt(value uint64) (*int64, bool) {

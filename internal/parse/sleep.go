@@ -59,8 +59,7 @@ func parseSleep(raw []byte, window Window) ([]health.SleepRow, TypeResult, error
 		}
 		return a.EndedAt.Compare(b.EndedAt)
 	})
-	through := latest(out, func(r health.SleepRow) time.Time { return r.EndedAt })
-	return out, newResult(len(out), dropped, through), nil
+	return out, newResult(len(out), dropped), nil
 }
 
 func parseSleepRecord(record []byte, window Window) ([]health.SleepRow, int) {

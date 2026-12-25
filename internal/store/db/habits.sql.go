@@ -49,7 +49,7 @@ func (q *Queries) DeleteHabitDays(ctx context.Context, days []pgtype.Date) error
 }
 
 const getHabitAgeWeek = `-- name: GetHabitAgeWeek :one
-SELECT as_of, evidence, reply
+SELECT evidence, reply
 FROM habit_age_weeks
 WHERE as_of = $1 AND model_version = $2
 `
@@ -60,15 +60,14 @@ type GetHabitAgeWeekParams struct {
 }
 
 type GetHabitAgeWeekRow struct {
-	AsOf     pgtype.Date `json:"as_of"`
-	Evidence int32       `json:"evidence"`
-	Reply    []byte      `json:"reply"`
+	Evidence int32  `json:"evidence"`
+	Reply    []byte `json:"reply"`
 }
 
 func (q *Queries) GetHabitAgeWeek(ctx context.Context, arg GetHabitAgeWeekParams) (GetHabitAgeWeekRow, error) {
 	row := q.db.QueryRow(ctx, getHabitAgeWeek, arg.AsOf, arg.ModelVersion)
 	var i GetHabitAgeWeekRow
-	err := row.Scan(&i.AsOf, &i.Evidence, &i.Reply)
+	err := row.Scan(&i.Evidence, &i.Reply)
 	return i, err
 }
 
@@ -215,8 +214,7 @@ VALUES ($1, $2, $3, $4)
 ON CONFLICT (as_of) DO UPDATE SET
   model_version = EXCLUDED.model_version,
   evidence = EXCLUDED.evidence,
-  reply = EXCLUDED.reply,
-  updated_at = clock_timestamp()
+  reply = EXCLUDED.reply
 `
 
 type UpsertHabitAgeWeekParams struct {

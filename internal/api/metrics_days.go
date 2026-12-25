@@ -72,7 +72,6 @@ type dayMetric struct {
 	SleepDebtMin        *int                  `json:"sleepDebtMin"`
 	HrvSdnn             *hrvSdnnSummary       `json:"hrvSdnn"`
 	StrapReadiness      *store.StrapReadiness `json:"strapReadiness"`
-	UpdatedAt           string                `json:"updatedAt"`
 }
 
 // nightReadings compares the night's readings with the prior nights. Its status
@@ -202,7 +201,6 @@ func dayMetricOf(row store.DayMetric, sdnnByDay map[string]store.SdnnDay, ctx da
 		SleepDebtMin:        ctx.sleepDebt(row.DayKey),
 		HrvSdnn:             sdnnSummary(row.DayKey, sdnnByDay),
 		StrapReadiness:      row.Strap,
-		UpdatedAt:           formatInstant(row.UpdatedAt),
 	}
 }
 

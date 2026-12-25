@@ -34,8 +34,8 @@ func TestRecoveryTimeHandlerUsesInjectedNow(t *testing.T) {
 			start.Unix(), start, sample.at, sample.bpm)
 	}
 	seed(t, st, `INSERT INTO workout_effects
-		(effect_time, recovery_min, end_time, fields, session_id, observed_at)
-		VALUES ($1, 61, $2, '{}'::jsonb, 'recovery-unit', $1)`, end, end.Unix())
+		(effect_time, recovery_min, end_time, session_id, observed_at)
+		VALUES ($1, 61, $2, 'recovery-unit', $1)`, end, end.Unix())
 
 	now := end.Add(60 * time.Minute)
 	handler := &metricsHandler{st: st, now: func() time.Time { return now }}

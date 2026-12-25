@@ -72,21 +72,13 @@ func decodeStrapReadiness(record []byte, window Window) health.StrapReadiness {
 	row := health.StrapReadiness{
 		ScoredAt:       epochUTC(int64(binary.LittleEndian.Uint32(record))),
 		StrapUpdatedAt: binary.LittleEndian.Uint32(record[4:]),
-		TZQuarterHours: int8(record[8]),
-		Status:         record[9],
 		SleepHRVMs:     record[10],
 		SleepRHRBpm:    record[11],
-		InsightID:      record[12],
-		AlgorithmMajor: record[13],
-		AlgorithmMinor: record[14],
 		Score:          record[15],
-		Physical:       strapSubScore(record[16]),
-		Mental:         strapSubScore(record[17]),
 		HRVScore:       strapSubScore(record[18]),
 		SkinTempScore:  strapSubScore(record[19]),
 		RestingHRScore: strapSubScore(record[20]),
 		BreathingScore: strapSubScore(record[21]),
-		Tail:           [22]byte(record[22:]),
 	}
 	row.OutOfRange = !window.contains(row.ScoredAt) ||
 		row.SleepHRVMs < minStrapSleepHRVMs || row.SleepHRVMs > maxStrapSleepHRVMs ||

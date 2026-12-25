@@ -54,7 +54,7 @@ func (q *Queries) ListSdnnDays(ctx context.Context, arg ListSdnnDaysParams) ([]L
 }
 
 const listSdnnSamplesByKeys = `-- name: ListSdnnSamplesByKeys :many
-SELECT sampled_at, tz_quarter_hours, sdnn_centi_ms, session_id, observed_at, out_of_range
+SELECT sampled_at, sdnn_centi_ms, session_id, observed_at, out_of_range
 FROM sdnn_samples
 WHERE sampled_at = ANY($1::timestamptz[])
   AND (NOT out_of_range OR session_id = $2::text)
@@ -67,12 +67,11 @@ type ListSdnnSamplesByKeysParams struct {
 }
 
 type ListSdnnSamplesByKeysRow struct {
-	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
-	TzQuarterHours int16              `json:"tz_quarter_hours"`
-	SdnnCentiMs    int64              `json:"sdnn_centi_ms"`
-	SessionID      string             `json:"session_id"`
-	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
-	OutOfRange     bool               `json:"out_of_range"`
+	SampledAt   pgtype.Timestamptz `json:"sampled_at"`
+	SdnnCentiMs int64              `json:"sdnn_centi_ms"`
+	SessionID   string             `json:"session_id"`
+	ObservedAt  pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange  bool               `json:"out_of_range"`
 }
 
 func (q *Queries) ListSdnnSamplesByKeys(ctx context.Context, arg ListSdnnSamplesByKeysParams) ([]ListSdnnSamplesByKeysRow, error) {
@@ -86,7 +85,6 @@ func (q *Queries) ListSdnnSamplesByKeys(ctx context.Context, arg ListSdnnSamples
 		var i ListSdnnSamplesByKeysRow
 		if err := rows.Scan(
 			&i.SampledAt,
-			&i.TzQuarterHours,
 			&i.SdnnCentiMs,
 			&i.SessionID,
 			&i.ObservedAt,
@@ -103,17 +101,15 @@ func (q *Queries) ListSdnnSamplesByKeys(ctx context.Context, arg ListSdnnSamples
 }
 
 const upsertSdnnSamples = `-- name: UpsertSdnnSamples :exec
-INSERT INTO sdnn_samples (sampled_at, tz_quarter_hours, sdnn_centi_ms, session_id, observed_at, out_of_range)
-SELECT v.sampled_at, v.tz_quarter_hours, v.sdnn_centi_ms,
+INSERT INTO sdnn_samples (sampled_at, sdnn_centi_ms, session_id, observed_at, out_of_range)
+SELECT v.sampled_at, v.sdnn_centi_ms,
        $1::text, $2::timestamptz, v.out_of_range
 FROM ROWS FROM (
   unnest($3::timestamptz[]),
-  unnest($4::smallint[]),
-  unnest($5::bigint[]),
-  unnest($6::boolean[])
-) AS v(sampled_at, tz_quarter_hours, sdnn_centi_ms, out_of_range)
+  unnest($4::bigint[]),
+  unnest($5::boolean[])
+) AS v(sampled_at, sdnn_centi_ms, out_of_range)
 ON CONFLICT (sampled_at, flag_key) DO UPDATE SET
-  tz_quarter_hours = EXCLUDED.tz_quarter_hours,
   sdnn_centi_ms = EXCLUDED.sdnn_centi_ms,
   session_id = EXCLUDED.session_id,
   observed_at = EXCLUDED.observed_at
@@ -123,12 +119,11 @@ WHERE NOT sdnn_samples.out_of_range
 `
 
 type UpsertSdnnSamplesParams struct {
-	SessionID      string               `json:"session_id"`
-	ObservedAt     pgtype.Timestamptz   `json:"observed_at"`
-	SampledAt      []pgtype.Timestamptz `json:"sampled_at"`
-	TzQuarterHours []int16              `json:"tz_quarter_hours"`
-	SdnnCentiMs    []int64              `json:"sdnn_centi_ms"`
-	OutOfRange     []bool               `json:"out_of_range"`
+	SessionID   string               `json:"session_id"`
+	ObservedAt  pgtype.Timestamptz   `json:"observed_at"`
+	SampledAt   []pgtype.Timestamptz `json:"sampled_at"`
+	SdnnCentiMs []int64              `json:"sdnn_centi_ms"`
+	OutOfRange  []bool               `json:"out_of_range"`
 }
 
 func (q *Queries) UpsertSdnnSamples(ctx context.Context, arg UpsertSdnnSamplesParams) error {
@@ -136,7 +131,6 @@ func (q *Queries) UpsertSdnnSamples(ctx context.Context, arg UpsertSdnnSamplesPa
 		arg.SessionID,
 		arg.ObservedAt,
 		arg.SampledAt,
-		arg.TzQuarterHours,
 		arg.SdnnCentiMs,
 		arg.OutOfRange,
 	)

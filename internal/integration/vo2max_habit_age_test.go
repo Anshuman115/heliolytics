@@ -42,7 +42,7 @@ func seedHabitDays(t *testing.T, s *stack, first, last time.Time) {
 // habit tables has, without habit rows.
 func storeDaily(t *testing.T, s *stack) {
 	t.Helper()
-	execute(t, s, `INSERT INTO daily_metrics (day_key) SELECT day_key FROM canonical_day_keys ON CONFLICT DO NOTHING`)
+	execute(t, s, `INSERT INTO daily_metrics (day_key) SELECT DISTINCT day_key FROM sleep_sessions ON CONFLICT DO NOTHING`)
 }
 
 func fillHabits(t *testing.T, s *stack, want int) {
@@ -162,8 +162,8 @@ func TestVO2MaxRoute(t *testing.T) {
 	end := start.Add(time.Hour)
 	seedDetailWorkout(t, s, start, end, 1, nil, nil, nil, false)
 	execute(t, s, fmt.Sprintf(`INSERT INTO workout_effects
-		(effect_time, end_time, last_valid_vo2max, vo2max, fields, session_id, observed_at)
-		VALUES ('%[1]s', extract(epoch FROM '%[1]s'::timestamptz)::bigint, 53, 0, '{}'::jsonb, 'detail-session', '%[1]s')`,
+		(effect_time, end_time, last_valid_vo2max, vo2max, session_id, observed_at)
+		VALUES ('%[1]s', extract(epoch FROM '%[1]s'::timestamptz)::bigint, 53, 0, 'detail-session', '%[1]s')`,
 		end.UTC().Format(time.RFC3339)))
 	body = getJSONMap(t, s, dashboardClient, "/api/vo2max")
 	wantAt(t, body, "strap_last_valid", "source")

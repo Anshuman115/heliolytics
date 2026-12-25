@@ -10,10 +10,10 @@ import (
 
 // UpdateSleep trims a session and reruns the rollup from the first day it
 // touches in the same transaction.
-func UpdateSleep(ctx context.Context, st *store.Store, id string, start, end, now time.Time) (store.SleepView, error) {
+func UpdateSleep(ctx context.Context, st *store.Store, id string, start, end time.Time) (store.SleepView, error) {
 	var view store.SleepView
 	err := st.WithTx(ctx, func(tx *store.Tx) error {
-		day, err := tx.PutSleepEdit(ctx, id, start, end, now)
+		day, err := tx.PutSleepEdit(ctx, id, start, end)
 		if err != nil {
 			return err
 		}

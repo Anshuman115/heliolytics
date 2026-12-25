@@ -105,9 +105,6 @@ func TestScalarSeriesFlagsValuesOutsideTheirDomain(t *testing.T) {
 		!hrv[0].OutOfRange || hrv[0].RMSSDMS != 0 || hrv[1].OutOfRange || hrv[1].RMSSDMS != 255 {
 		t.Fatalf("HRV rows=%v result=%+v, want 0 flagged and 255 eligible", hrv, hrvResult)
 	}
-	if want := base.Add(time.Minute); hrvResult.ProcessedThrough == nil || !hrvResult.ProcessedThrough.Equal(want) {
-		t.Fatalf("HRV through = %v, want %s", hrvResult.ProcessedThrough, want)
-	}
 
 	respirationRaw := append(scalarRecord(base.Unix(), 22, 3, 8),
 		scalarRecord(base.Add(time.Minute).Unix(), 22, 41, 8)...)

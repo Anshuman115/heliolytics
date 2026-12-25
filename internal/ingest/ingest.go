@@ -116,17 +116,13 @@ func write(ctx context.Context, tx *store.Tx, meta store.SessionMeta, catalog []
 	sort.Strings(codes)
 
 	mutation, err := tx.WriteUpload(ctx, store.Upload{
-		Meta:                meta,
-		Catalog:             catalog,
-		Blobs:               blobs,
-		Observations:        batch.Observations,
-		BatteryReadings:     batch.BatteryReadings,
-		BatteryModules:      batch.BatteryModules,
-		LiveActivity:        batch.LiveActivity,
-		StrapAuthInfo:       batch.StrapAuthInfo,
-		StrapConnectionSize: batch.StrapConnectionSize,
-		TypeCodes:           codes,
-		Cursors:             confirmedCursors(parsedCatalog, batch.Types, payloads),
+		Meta:            meta,
+		Catalog:         catalog,
+		Blobs:           blobs,
+		Observations:    batch.Observations,
+		BatteryReadings: batch.BatteryReadings,
+		TypeCodes:       codes,
+		Cursors:         confirmedCursors(parsedCatalog, batch.Types, payloads),
 	})
 	if err != nil {
 		return parse.ParsedBatch{}, nil, store.Mutation{}, err

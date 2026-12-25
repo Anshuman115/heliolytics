@@ -698,10 +698,9 @@ func TestWorkoutCandidatesRejectOutOfSchemaMetrics(t *testing.T) {
 		"negative steps":               func(r *health.ActivityRow) { r.Steps = new(-1) },
 		"min_hr below domain":          func(r *health.ActivityRow) { r.MinHR = new(health.MinBPM - 1) },
 		"steps above domain":           func(r *health.ActivityRow) { r.Steps = new(health.MaxSteps + 1) },
-		"sport subtype above domain":   func(r *health.ActivityRow) { r.SportSubtype = new(32768) },
 		"negative exercise_duration_s": func(r *health.ActivityRow) { r.ExerciseDurationS = new(-1) },
-		"total_duration_s above domain": func(r *health.ActivityRow) {
-			r.TotalDurationS = new(2147483648)
+		"exercise_duration_s above domain": func(r *health.ActivityRow) {
+			r.ExerciseDurationS = new(2147483648)
 		},
 	} {
 		row := workoutCandidate(start, start.Add(time.Hour))
@@ -736,12 +735,8 @@ func TestWorkoutSummaryFieldsPersistAndCompare(t *testing.T) {
 	observedAt := end.Add(time.Hour)
 	row := workoutCandidate(start, end)
 	row.TrackID = new(int64(1792141453))
-	row.SportSubtype = new(6)
 	row.ExerciseDurationS = new(530)
-	row.TotalDurationS = new(600)
 	row.AerobicTE = new(float64(float32(3.4)))
-	row.AnaerobicTE = new(float64(float32(1.5)))
-	row.TrainingLoad = new(int64(63))
 	row.VO2MaxRaw = new(int64(46))
 	row.Steps = new(5100)
 	writeWorkouts(t, st, false, "summary-fields", observedAt, row)
@@ -752,12 +747,8 @@ func TestWorkoutSummaryFieldsPersistAndCompare(t *testing.T) {
 	}
 	gotRow := got[0]
 	if gotRow.TrackID == nil || *gotRow.TrackID != 1792141453 ||
-		gotRow.SportSubtype == nil || *gotRow.SportSubtype != 6 ||
 		gotRow.ExerciseDurationS == nil || *gotRow.ExerciseDurationS != 530 ||
-		gotRow.TotalDurationS == nil || *gotRow.TotalDurationS != 600 ||
 		gotRow.AerobicTE == nil || *gotRow.AerobicTE != float64(float32(3.4)) ||
-		gotRow.AnaerobicTE == nil || *gotRow.AnaerobicTE != float64(float32(1.5)) ||
-		gotRow.TrainingLoad == nil || *gotRow.TrainingLoad != 63 ||
 		gotRow.VO2MaxRaw == nil || *gotRow.VO2MaxRaw != 46 ||
 		gotRow.Steps == nil || *gotRow.Steps != 5100 {
 		t.Fatalf("stored workout summary = %+v", gotRow)

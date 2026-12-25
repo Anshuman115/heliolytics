@@ -94,12 +94,11 @@ func loadFixtureCatalog(t testing.TB) Catalog {
 }
 
 type expectedType struct {
-	Status           string   `json:"status"`
-	Rows             int      `json:"rows"`
-	Dropped          int      `json:"dropped"`
-	Flagged          int      `json:"flagged"`
-	ProcessedThrough *string  `json:"processedThrough"`
-	Warnings         []string `json:"warnings"`
+	Status   string   `json:"status"`
+	Rows     int      `json:"rows"`
+	Dropped  int      `json:"dropped"`
+	Flagged  int      `json:"flagged"`
+	Warnings []string `json:"warnings"`
 }
 
 type expectedSleep struct {
@@ -134,13 +133,6 @@ type expectedFixture struct {
 		Last     string             `json:"last"`
 		DayMeans map[string]float64 `json:"day_means"`
 	} `json:"heart_rate"`
-	ContinuousHeartRate struct {
-		Rows     int    `json:"rows"`
-		First    string `json:"first"`
-		Last     string `json:"last"`
-		FirstBPM int    `json:"first_bpm"`
-		LastBPM  int    `json:"last_bpm"`
-	} `json:"continuous_heart_rate"`
 	Temperature struct {
 		FirstHundredths int `json:"first_hundredths_c"`
 		MinHundredths   int `json:"min_hundredths_c"`

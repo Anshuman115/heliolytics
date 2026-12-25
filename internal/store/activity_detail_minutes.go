@@ -15,35 +15,27 @@ import (
 func writeActivityDetailMinutes(ctx context.Context, q *db.Queries, rows []health.ActivityDetailMinute, sessionID string, observedAt time.Time) error {
 	for chunk := range slices.Chunk(rows, sampleBatchSize) {
 		p := db.UpsertActivityDetailMinutesParams{
-			SessionID:    sessionID,
-			ObservedAt:   tsAt(observedAt),
-			SampledAt:    make([]pgtype.Timestamptz, len(chunk)),
-			Version:      make([]int16, len(chunk)),
-			DistanceType: make([]int16, len(chunk)),
-			Floors:       make([]int16, len(chunk)),
-			Run:          make([]int16, len(chunk)),
-			FatBurn:      make([]int16, len(chunk)),
-			Stand:        make([]int16, len(chunk)),
-			Walk:         make([]int16, len(chunk)),
-			Sit:          make([]int16, len(chunk)),
-			Steps:        make([]int16, len(chunk)),
-			Calories:     make([]int16, len(chunk)),
-			DistanceCm:   make([]int32, len(chunk)),
-			OutOfRange:   make([]bool, len(chunk)),
+			SessionID:  sessionID,
+			ObservedAt: tsAt(observedAt),
+			SampledAt:  make([]pgtype.Timestamptz, len(chunk)),
+			Version:    make([]int16, len(chunk)),
+			Floors:     make([]int16, len(chunk)),
+			Run:        make([]int16, len(chunk)),
+			Stand:      make([]int16, len(chunk)),
+			Walk:       make([]int16, len(chunk)),
+			Sit:        make([]int16, len(chunk)),
+			DistanceCm: make([]int32, len(chunk)),
+			OutOfRange: make([]bool, len(chunk)),
 		}
 		for i := range chunk {
 			r := chunk[i]
 			p.SampledAt[i] = tsAt(r.At)
 			p.Version[i] = int16(r.Version)
-			p.DistanceType[i] = int16(r.DistanceType)
 			p.Floors[i] = int16(r.Floors)
 			p.Run[i] = int16(r.Run)
-			p.FatBurn[i] = int16(r.FatBurn)
 			p.Stand[i] = int16(r.Stand)
 			p.Walk[i] = int16(r.Walk)
 			p.Sit[i] = int16(r.Sit)
-			p.Steps[i] = int16(r.Steps)
-			p.Calories[i] = int16(r.Calories)
 			p.DistanceCm[i] = int32(r.DistanceCm)
 			p.OutOfRange[i] = r.OutOfRange
 		}

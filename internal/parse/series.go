@@ -8,18 +8,17 @@ import (
 )
 
 type scalarSpec[T any] struct {
-	code       string
-	stride     int
-	valueAt    int
-	timezoneAt int
-	inRange    func(int) bool
-	row        func(at time.Time, value int, outOfRange bool) T
-	at         func(T) time.Time
-	flagged    func(T) bool
+	code    string
+	stride  int
+	valueAt int
+	inRange func(int) bool
+	row     func(at time.Time, value int, outOfRange bool) T
+	at      func(T) time.Time
+	flagged func(T) bool
 }
 
 var hrvSpec = scalarSpec[health.HRVSample]{
-	code: health.TypeHRV, stride: 6, valueAt: 5, timezoneAt: 4,
+	code: health.TypeHRV, stride: 6, valueAt: 5,
 	inRange: func(value int) bool { return value > 0 && value <= health.MaxRMSSDMS },
 	row: func(at time.Time, value int, outOfRange bool) health.HRVSample {
 		return health.HRVSample{At: at, RMSSDMS: float64(value), OutOfRange: outOfRange}
@@ -29,7 +28,7 @@ var hrvSpec = scalarSpec[health.HRVSample]{
 }
 
 var respirationSpec = scalarSpec[health.RespSample]{
-	code: health.TypeRespiration, stride: 8, valueAt: 5, timezoneAt: 4,
+	code: health.TypeRespiration, stride: 8, valueAt: 5,
 	inRange: func(value int) bool { return value >= health.MinBreathsPerMin && value <= health.MaxBreathsPerMin },
 	row: func(at time.Time, value int, outOfRange bool) health.RespSample {
 		return health.RespSample{At: at, BRMin: float64(value), OutOfRange: outOfRange}

@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"slices"
 	"testing"
@@ -22,10 +21,8 @@ func seedStrapScore(t *testing.T, s *stack, day string, score int) {
 		VALUES ('strap-seed', '02:00:00:00:00:01', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z', '{"chunked":[]}'::jsonb)
 		ON CONFLICT DO NOTHING`)
 	execute(t, s, fmt.Sprintf(`INSERT INTO strap_readiness
-		(scored_at, strap_updated_at, tz_quarter_hours, status, sleep_hrv_ms, sleep_rhr_bpm, insight_id,
-		 algorithm_major, algorithm_minor, score, tail, session_id, observed_at)
-		VALUES ('%[1]s'::timestamp AT TIME ZONE 'Asia/Kolkata', 1, 22, 0, 60, 55, 1, 4, 3, %[2]d,
-			decode(repeat('00', 22), 'hex'), 'strap-seed', '%[1]s'::timestamptz)`, day, score))
+		(scored_at, strap_updated_at, sleep_hrv_ms, sleep_rhr_bpm, score, session_id, observed_at)
+		VALUES ('%[1]s'::timestamp AT TIME ZONE 'Asia/Kolkata', 1, 60, 55, %[2]d, 'strap-seed', '%[1]s'::timestamptz)`, day, score))
 }
 
 func strapReply(updatedAt uint32, score byte) []byte {
@@ -149,35 +146,6 @@ func TestStrapScoreWithoutMeasurementsIsStillADay(t *testing.T) {
 		if d.Recorded != (d.DayKey == "2026-10-17") {
 			t.Fatalf("week summary day = %+v", d)
 		}
-	}
-}
-
-func TestStoredRowsOfTheOldScoreServeOnlyReadings(t *testing.T) {
-	s := newStack(t)
-	seedReadinessDay(t, s, "2026-10-16", nil, `{"status":"scored","score":80,"raw":80.2,"baselineNights":20,
-		"components":[{"name":"hrv","value":50,"x":3.9,"center":3.8,"sd":0.1,"sdPersonal":0.1,"n":20,"z":1,
-		"sub":75,"weight":0.3,"points":22.5,"nights":null,"chronic":null,"ratio":null,"dev":null}],
-		"flags":["missing:load","low_coverage"]}`)
-	execute(t, s, `UPDATE daily_metrics SET readiness = 80`)
-	day := strapServed(t, s)
-	if string(day["readiness"]) != "null" {
-		t.Fatalf("readiness = %s, want null without a strap score", day["readiness"])
-	}
-	var readings struct {
-		Status     string                       `json:"status"`
-		Components []map[string]json.RawMessage `json:"components"`
-		Flags      []string                     `json:"flags"`
-	}
-	if err := json.Unmarshal(day["readinessComponents"], &readings); err != nil {
-		t.Fatal(err)
-	}
-	if readings.Status != "no_data" || !slices.Equal(readings.Flags, []string{"missing:load"}) || len(readings.Components) != 1 {
-		t.Fatalf("readings = %+v", readings)
-	}
-	keys := slices.Sorted(maps.Keys(readings.Components[0]))
-	want := []string{"center", "delta", "effect", "n", "name", "nights", "sd", "series7", "value", "x", "z"}
-	if !slices.Equal(keys, want) {
-		t.Fatalf("component keys = %v, want %v", keys, want)
 	}
 }
 

@@ -48,9 +48,6 @@ func TestParseHRBlocksJuneHeader300Samples(t *testing.T) {
 			t.Fatalf("row[%d] = %+v, want at=%s bpm=%d eligible 0x57", i, row, wantAt, 60+(i%40))
 		}
 	}
-	if wantThrough := time.Unix(1782021112, 0).UTC(); result.ProcessedThrough == nil || !result.ProcessedThrough.Equal(wantThrough) {
-		t.Fatalf("processedThrough = %v, want %s", result.ProcessedThrough, wantThrough)
-	}
 }
 
 func TestParseHRBlocksTrimsTrailingFFOnly(t *testing.T) {

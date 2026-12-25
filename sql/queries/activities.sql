@@ -76,15 +76,13 @@ ON CONFLICT (started_at, kind) DO UPDATE SET
 -- name: UpsertWorkoutSession :exec
 INSERT INTO activities (started_at, kind, ended_at, sport_type, sport_name,
   calories, avg_hr, max_hr, min_hr, steps, has_detail, observed_at, session_id,
-  track_id, sport_subtype, exercise_duration_s, total_duration_s,
-  aerobic_te, anaerobic_te, training_load, vo2max_raw)
+  track_id, exercise_duration_s, aerobic_te, vo2max_raw)
 VALUES (
   sqlc.arg(started_at), 'workout', sqlc.arg(ended_at), sqlc.arg(sport_type),
   sqlc.arg(sport_name), sqlc.arg(calories), sqlc.arg(avg_hr), sqlc.arg(max_hr),
   sqlc.arg(min_hr), sqlc.arg(steps), sqlc.arg(has_detail), sqlc.arg(observed_at),
-  sqlc.arg(session_id), sqlc.arg(track_id), sqlc.arg(sport_subtype),
-  sqlc.arg(exercise_duration_s), sqlc.arg(total_duration_s), sqlc.arg(aerobic_te),
-  sqlc.arg(anaerobic_te), sqlc.arg(training_load), sqlc.arg(vo2max_raw)
+  sqlc.arg(session_id), sqlc.arg(track_id), sqlc.arg(exercise_duration_s),
+  sqlc.arg(aerobic_te), sqlc.arg(vo2max_raw)
 )
 ON CONFLICT (started_at, kind) DO UPDATE SET
   ended_at = EXCLUDED.ended_at,
@@ -99,12 +97,8 @@ ON CONFLICT (started_at, kind) DO UPDATE SET
   observed_at = EXCLUDED.observed_at,
   session_id = EXCLUDED.session_id,
   track_id = EXCLUDED.track_id,
-  sport_subtype = EXCLUDED.sport_subtype,
   exercise_duration_s = EXCLUDED.exercise_duration_s,
-  total_duration_s = EXCLUDED.total_duration_s,
   aerobic_te = EXCLUDED.aerobic_te,
-  anaerobic_te = EXCLUDED.anaerobic_te,
-  training_load = EXCLUDED.training_load,
   vo2max_raw = EXCLUDED.vo2max_raw;
 
 -- name: DeleteWorkoutSessionsIn :exec

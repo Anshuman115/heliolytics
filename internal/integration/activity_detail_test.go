@@ -161,8 +161,8 @@ func seedDetailSamples(t *testing.T, s *stack, track int64, workoutStart time.Ti
 func seedDetailEffect(t *testing.T, s *stack, at time.Time, recoveryMin int, endTime time.Time) {
 	t.Helper()
 	if _, err := s.sql.Exec(t.Context(), `INSERT INTO workout_effects
-		(effect_time, recovery_min, end_time, fields, session_id, observed_at)
-		VALUES ($1, $2, $3, '{}'::jsonb, 'detail-session', $1)`,
+		(effect_time, recovery_min, end_time, session_id, observed_at)
+		VALUES ($1, $2, $3, 'detail-session', $1)`,
 		at, recoveryMin, endTime.Unix()); err != nil {
 		t.Fatalf("seed detail effect: %v", err)
 	}
@@ -233,7 +233,7 @@ func TestActivityDetailPhoneRunSplitsAndCaloriesEstimated(t *testing.T) {
 		"clientId": clientID, "sportId": "run", "sportFamily": "distance",
 		"state": "finished", "startedAt": "2026-12-06T04:00:00Z", "endedAt": "2026-12-06T04:20:00Z",
 		"distanceM": 2500, "steps": 300,
-		"events": []any{}, "peakHrByRound": []any{}, "laps": []any{},
+		"events": []any{}, "peakHrByRound": []any{},
 		"pauses": []any{map[string]any{"startedAt": "2026-12-06T04:06:30Z", "endedAt": "2026-12-06T04:07:30Z"}},
 		"samples": []any{
 			map[string]any{"ts": "2026-12-06T04:00:00Z", "lat": 12.97, "lng": 77.59, "hr": 130, "distanceM": 0},

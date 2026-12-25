@@ -126,21 +126,21 @@ func TestBulkDailyWritesKeepNullZeroAndNoOpSemantics(t *testing.T) {
 		t.Fatal("day two steps should be a measured zero")
 	}
 
-	var before time.Time
+	var before string
 	if err := st.pool.QueryRow(ctx,
-		`SELECT updated_at FROM daily_metrics WHERE day_key = $1`, dayTwo).Scan(&before); err != nil {
-		t.Fatalf("updated_at: %v", err)
+		`SELECT xmin::text FROM daily_metrics WHERE day_key = $1`, dayTwo).Scan(&before); err != nil {
+		t.Fatalf("row version: %v", err)
 	}
 	mustTx(t, st, func(tx *Tx) error {
 		return tx.WriteDailyAggregates(ctx, aggregates)
 	})
-	var after time.Time
+	var after string
 	if err := st.pool.QueryRow(ctx,
-		`SELECT updated_at FROM daily_metrics WHERE day_key = $1`, dayTwo).Scan(&after); err != nil {
-		t.Fatalf("updated_at: %v", err)
+		`SELECT xmin::text FROM daily_metrics WHERE day_key = $1`, dayTwo).Scan(&after); err != nil {
+		t.Fatalf("row version: %v", err)
 	}
-	if !after.Equal(before) {
-		t.Fatalf("identical daily write advanced updated_at: %v -> %v", before, after)
+	if after != before {
+		t.Fatalf("identical daily write rewrote the row: %v -> %v", before, after)
 	}
 
 	mustTx(t, st, func(tx *Tx) error {

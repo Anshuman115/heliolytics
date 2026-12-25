@@ -52,13 +52,8 @@ func validateActivityRow(r health.ActivityRow, table string) error {
 	if r.Steps != nil && (*r.Steps < 0 || *r.Steps > health.MaxSteps) {
 		return invalidRow(table, "steps out of range")
 	}
-	if r.SportSubtype != nil && (*r.SportSubtype < 0 || *r.SportSubtype > math.MaxInt16) {
-		return invalidRow(table, "sport_subtype out of range")
-	}
-	for _, v := range []*int{r.ExerciseDurationS, r.TotalDurationS} {
-		if v != nil && (*v < 0 || *v > math.MaxInt32) {
-			return invalidRow(table, "duration out of range")
-		}
+	if v := r.ExerciseDurationS; v != nil && (*v < 0 || *v > math.MaxInt32) {
+		return invalidRow(table, "duration out of range")
 	}
 	return nil
 }
@@ -122,12 +117,8 @@ func insertWorkoutObservations(ctx context.Context, q *db.Queries, rows []health
 		HasDetail:         c.hasDetail,
 		ObservedAt:        slices.Repeat([]pgtype.Timestamptz{tsAt(observedAt)}, len(rows)),
 		TrackID:           c.trackID,
-		SportSubtype:      c.sportSubtype,
 		ExerciseDurationS: c.exerciseDurationS,
-		TotalDurationS:    c.totalDurationS,
 		AerobicTe:         c.aerobicTE,
-		AnaerobicTe:       c.anaerobicTE,
-		TrainingLoad:      c.trainingLoad,
 		Vo2maxRaw:         c.vo2MaxRaw,
 	})
 }
@@ -140,10 +131,8 @@ type activityColumns struct {
 	sportName                            []string
 	calories, avgHR, maxHR, minHR, steps []pgtype.Numeric
 	hasDetail                            []bool
-	trackID, sportSubtype                []pgtype.Numeric
-	exerciseDurationS, totalDurationS    []pgtype.Numeric
-	aerobicTE, anaerobicTE               []pgtype.Numeric
-	trainingLoad, vo2MaxRaw              []pgtype.Numeric
+	trackID, exerciseDurationS           []pgtype.Numeric
+	aerobicTE, vo2MaxRaw                 []pgtype.Numeric
 }
 
 func activityColumnsOf(rows []health.ActivityRow) activityColumns {
@@ -160,12 +149,8 @@ func activityColumnsOf(rows []health.ActivityRow) activityColumns {
 		steps:             make([]pgtype.Numeric, 0, n),
 		hasDetail:         make([]bool, 0, n),
 		trackID:           make([]pgtype.Numeric, 0, n),
-		sportSubtype:      make([]pgtype.Numeric, 0, n),
 		exerciseDurationS: make([]pgtype.Numeric, 0, n),
-		totalDurationS:    make([]pgtype.Numeric, 0, n),
 		aerobicTE:         make([]pgtype.Numeric, 0, n),
-		anaerobicTE:       make([]pgtype.Numeric, 0, n),
-		trainingLoad:      make([]pgtype.Numeric, 0, n),
 		vo2MaxRaw:         make([]pgtype.Numeric, 0, n),
 	}
 	for _, r := range rows {
@@ -180,12 +165,8 @@ func activityColumnsOf(rows []health.ActivityRow) activityColumns {
 		c.steps = append(c.steps, numericIntPtr(r.Steps))
 		c.hasDetail = append(c.hasDetail, r.HasDetail)
 		c.trackID = append(c.trackID, numericInt64Ptr(r.TrackID))
-		c.sportSubtype = append(c.sportSubtype, numericIntPtr(r.SportSubtype))
 		c.exerciseDurationS = append(c.exerciseDurationS, numericIntPtr(r.ExerciseDurationS))
-		c.totalDurationS = append(c.totalDurationS, numericIntPtr(r.TotalDurationS))
 		c.aerobicTE = append(c.aerobicTE, numericFloatPtr(r.AerobicTE))
-		c.anaerobicTE = append(c.anaerobicTE, numericFloatPtr(r.AnaerobicTE))
-		c.trainingLoad = append(c.trainingLoad, numericInt64Ptr(r.TrainingLoad))
 		c.vo2MaxRaw = append(c.vo2MaxRaw, numericInt64Ptr(r.VO2MaxRaw))
 	}
 	return c
@@ -241,12 +222,8 @@ func activityRowOf(a db.Activity) health.ActivityRow {
 		MinHR:             int2Val(a.MinHr),
 		Steps:             int4Val(a.Steps),
 		TrackID:           int8Val(a.TrackID),
-		SportSubtype:      int2Val(a.SportSubtype),
 		ExerciseDurationS: int4Val(a.ExerciseDurationS),
-		TotalDurationS:    int4Val(a.TotalDurationS),
 		AerobicTE:         float4Val(a.AerobicTe),
-		AnaerobicTE:       float4Val(a.AnaerobicTe),
-		TrainingLoad:      int8Val(a.TrainingLoad),
 		VO2MaxRaw:         int8Val(a.Vo2maxRaw),
 		HasDetail:         a.HasDetail,
 	}
@@ -291,11 +268,8 @@ func activityRowsEqual(a, b health.ActivityRow) bool {
 	return equalIntPtr(a.Calories, b.Calories) && equalIntPtr(a.AvgHR, b.AvgHR) &&
 		equalIntPtr(a.MaxHR, b.MaxHR) && equalIntPtr(a.MinHR, b.MinHR) &&
 		equalIntPtr(a.Steps, b.Steps) && equalInt64Ptr(a.TrackID, b.TrackID) &&
-		equalIntPtr(a.SportSubtype, b.SportSubtype) &&
 		equalIntPtr(a.ExerciseDurationS, b.ExerciseDurationS) &&
-		equalIntPtr(a.TotalDurationS, b.TotalDurationS) &&
-		equalFloatPtr(a.AerobicTE, b.AerobicTE) && equalFloatPtr(a.AnaerobicTE, b.AnaerobicTE) &&
-		equalInt64Ptr(a.TrainingLoad, b.TrainingLoad) && equalInt64Ptr(a.VO2MaxRaw, b.VO2MaxRaw)
+		equalFloatPtr(a.AerobicTE, b.AerobicTE) && equalInt64Ptr(a.VO2MaxRaw, b.VO2MaxRaw)
 }
 
 func equalIntPtr(a, b *int) bool {

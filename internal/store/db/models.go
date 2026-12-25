@@ -20,12 +20,8 @@ type Activity struct {
 	MinHr             pgtype.Int2        `json:"min_hr"`
 	Steps             pgtype.Int4        `json:"steps"`
 	TrackID           pgtype.Int8        `json:"track_id"`
-	SportSubtype      pgtype.Int2        `json:"sport_subtype"`
 	ExerciseDurationS pgtype.Int4        `json:"exercise_duration_s"`
-	TotalDurationS    pgtype.Int4        `json:"total_duration_s"`
 	AerobicTe         pgtype.Float4      `json:"aerobic_te"`
-	AnaerobicTe       pgtype.Float4      `json:"anaerobic_te"`
-	TrainingLoad      pgtype.Int8        `json:"training_load"`
 	Vo2maxRaw         pgtype.Int8        `json:"vo2max_raw"`
 	HasDetail         bool               `json:"has_detail"`
 	ObservedAt        pgtype.Timestamptz `json:"observed_at"`
@@ -34,42 +30,14 @@ type Activity struct {
 }
 
 type ActivityDetailMinute struct {
-	SampledAt    pgtype.Timestamptz `json:"sampled_at"`
-	Version      int16              `json:"version"`
-	DistanceType int16              `json:"distance_type"`
-	Floors       int16              `json:"floors"`
-	Run          int16              `json:"run"`
-	FatBurn      int16              `json:"fat_burn"`
-	Stand        int16              `json:"stand"`
-	Walk         int16              `json:"walk"`
-	Sit          int16              `json:"sit"`
-	Steps        int16              `json:"steps"`
-	Calories     int16              `json:"calories"`
-	DistanceCm   int32              `json:"distance_cm"`
-	Blank        bool               `json:"blank"`
-	SessionID    string             `json:"session_id"`
-	ObservedAt   pgtype.Timestamptz `json:"observed_at"`
-	OutOfRange   bool               `json:"out_of_range"`
-	DayKey       pgtype.Date        `json:"day_key"`
-	FlagKey      string             `json:"flag_key"`
-}
-
-type ActivityEdit struct {
-	ActivityID    string             `json:"activity_id"`
-	EditedStart   pgtype.Timestamptz `json:"edited_start"`
-	EditedEnd     pgtype.Timestamptz `json:"edited_end"`
-	DeletedAt     pgtype.Timestamptz `json:"deleted_at"`
-	Kept          bool               `json:"kept"`
-	DismissedAt   pgtype.Timestamptz `json:"dismissed_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	StrapCopyKept bool               `json:"strap_copy_kept"`
-}
-
-type ActivityMinute struct {
 	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
-	RawRecord  []byte             `json:"raw_record"`
-	Mode       pgtype.Int2        `json:"mode"`
-	OffWrist   pgtype.Bool        `json:"off_wrist"`
+	Version    int16              `json:"version"`
+	Floors     int16              `json:"floors"`
+	Run        int16              `json:"run"`
+	Stand      int16              `json:"stand"`
+	Walk       int16              `json:"walk"`
+	Sit        int16              `json:"sit"`
+	DistanceCm int32              `json:"distance_cm"`
 	Blank      bool               `json:"blank"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
@@ -78,37 +46,36 @@ type ActivityMinute struct {
 	FlagKey    string             `json:"flag_key"`
 }
 
-type BatteryModuleInfo struct {
-	SessionID     string             `json:"session_id"`
-	EntryIndex    int32              `json:"entry_index"`
-	ReceivedAt    pgtype.Timestamptz `json:"received_at"`
-	Version       int16              `json:"version"`
-	TrickleCharge pgtype.Bool        `json:"trickle_charge"`
-	SolarCharge   pgtype.Bool        `json:"solar_charge"`
-	Raw           []byte             `json:"raw"`
-	ObservedAt    pgtype.Timestamptz `json:"observed_at"`
+type ActivityEdit struct {
+	ActivityID  string             `json:"activity_id"`
+	EditedStart pgtype.Timestamptz `json:"edited_start"`
+	EditedEnd   pgtype.Timestamptz `json:"edited_end"`
+	DeletedAt   pgtype.Timestamptz `json:"deleted_at"`
+	Kept        bool               `json:"kept"`
+	DismissedAt pgtype.Timestamptz `json:"dismissed_at"`
+}
+
+type ActivityMinute struct {
+	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
+	RawRecord  []byte             `json:"raw_record"`
+	OffWrist   pgtype.Bool        `json:"off_wrist"`
+	Blank      bool               `json:"blank"`
+	SessionID  string             `json:"session_id"`
+	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
+	FlagKey    string             `json:"flag_key"`
 }
 
 type BatteryReading struct {
 	SessionID        string             `json:"session_id"`
 	EntryIndex       int32              `json:"entry_index"`
 	ReceivedAt       pgtype.Timestamptz `json:"received_at"`
-	Source           string             `json:"source"`
-	Flags            int16              `json:"flags"`
 	Level            int16              `json:"level"`
 	ChargeState      pgtype.Int2        `json:"charge_state"`
 	LastFullChargeAt pgtype.Timestamptz `json:"last_full_charge_at"`
-	LastChargeAt     pgtype.Timestamptz `json:"last_charge_at"`
-	LastChargeLevel  pgtype.Int2        `json:"last_charge_level"`
 	BatteryLifeMin   pgtype.Int8        `json:"battery_life_min"`
 	ChargeTimeMin    pgtype.Int4        `json:"charge_time_min"`
-	Raw              []byte             `json:"raw"`
-	ObservedAt       pgtype.Timestamptz `json:"observed_at"`
 	OutOfRange       bool               `json:"out_of_range"`
-}
-
-type CanonicalDayKey struct {
-	DayKey pgtype.Date `json:"day_key"`
 }
 
 type CheckIn struct {
@@ -120,69 +87,63 @@ type CheckIn struct {
 type Coverage struct {
 	TypeCode    string             `json:"type_code"`
 	DataThrough pgtype.Timestamptz `json:"data_through"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
 type DailyEnergy struct {
-	DayKey          pgtype.Date `json:"day_key"`
-	TotalKcal       int32       `json:"total_kcal"`
-	MinutesWithData int32       `json:"minutes_with_data"`
+	DayKey    pgtype.Date `json:"day_key"`
+	TotalKcal int32       `json:"total_kcal"`
 }
 
 type DailyMaxHr struct {
-	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
-	TzQuarterHours int16              `json:"tz_quarter_hours"`
-	Bpm            int16              `json:"bpm"`
-	SessionID      string             `json:"session_id"`
-	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
-	OutOfRange     bool               `json:"out_of_range"`
-	DayKey         pgtype.Date        `json:"day_key"`
-	FlagKey        string             `json:"flag_key"`
+	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
+	Bpm        int16              `json:"bpm"`
+	SessionID  string             `json:"session_id"`
+	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
+	DayKey     pgtype.Date        `json:"day_key"`
+	FlagKey    string             `json:"flag_key"`
 }
 
 type DailyMetric struct {
-	DayKey              pgtype.Date        `json:"day_key"`
-	Steps               pgtype.Int4        `json:"steps"`
-	AvgHr               pgtype.Float4      `json:"avg_hr"`
-	RestingHr           pgtype.Float4      `json:"resting_hr"`
-	HrvRmssdMs          pgtype.Float4      `json:"hrv_rmssd_ms"`
-	RespRate            pgtype.Float4      `json:"resp_rate"`
-	Spo2Avg             pgtype.Float4      `json:"spo2_avg"`
-	Spo2Min             pgtype.Int2        `json:"spo2_min"`
-	Spo2SleepAvg        pgtype.Float4      `json:"spo2_sleep_avg"`
-	Spo2SleepMin        pgtype.Int2        `json:"spo2_sleep_min"`
-	Spo2N               int32              `json:"spo2_n"`
-	StressAvg           pgtype.Float4      `json:"stress_avg"`
-	SkinTempNightC      pgtype.Float4      `json:"skin_temp_night_c"`
-	SkinTempDevC        pgtype.Float4      `json:"skin_temp_dev_c"`
-	SleepScore          pgtype.Int2        `json:"sleep_score"`
-	SleepMins           pgtype.Int2        `json:"sleep_mins"`
-	SleepDeepMins       pgtype.Int2        `json:"sleep_deep_mins"`
-	SleepRemMins        pgtype.Int2        `json:"sleep_rem_mins"`
-	SleepLightMins      pgtype.Int2        `json:"sleep_light_mins"`
-	SleepWakeMins       pgtype.Int2        `json:"sleep_wake_mins"`
-	TimeInBedMins       pgtype.Int2        `json:"time_in_bed_mins"`
-	SleepEfficiencyPct  pgtype.Int2        `json:"sleep_efficiency_pct"`
-	NapCount            int16              `json:"nap_count"`
-	WorkoutCount        int16              `json:"workout_count"`
-	AutoActivityCount   int16              `json:"auto_activity_count"`
-	WorkoutCalories     pgtype.Int4        `json:"workout_calories"`
-	Trimp               pgtype.Float4      `json:"trimp"`
-	PaiScore            pgtype.Int2        `json:"pai_score"`
-	Readiness           pgtype.Int2        `json:"readiness"`
-	ReadinessComponents []byte             `json:"readiness_components"`
-	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	DayKey              pgtype.Date   `json:"day_key"`
+	Steps               pgtype.Int4   `json:"steps"`
+	AvgHr               pgtype.Float4 `json:"avg_hr"`
+	RestingHr           pgtype.Float4 `json:"resting_hr"`
+	HrvRmssdMs          pgtype.Float4 `json:"hrv_rmssd_ms"`
+	RespRate            pgtype.Float4 `json:"resp_rate"`
+	Spo2Avg             pgtype.Float4 `json:"spo2_avg"`
+	Spo2Min             pgtype.Int2   `json:"spo2_min"`
+	Spo2SleepAvg        pgtype.Float4 `json:"spo2_sleep_avg"`
+	Spo2SleepMin        pgtype.Int2   `json:"spo2_sleep_min"`
+	Spo2N               int32         `json:"spo2_n"`
+	StressAvg           pgtype.Float4 `json:"stress_avg"`
+	SkinTempNightC      pgtype.Float4 `json:"skin_temp_night_c"`
+	SkinTempDevC        pgtype.Float4 `json:"skin_temp_dev_c"`
+	SleepScore          pgtype.Int2   `json:"sleep_score"`
+	SleepMins           pgtype.Int2   `json:"sleep_mins"`
+	SleepDeepMins       pgtype.Int2   `json:"sleep_deep_mins"`
+	SleepRemMins        pgtype.Int2   `json:"sleep_rem_mins"`
+	SleepLightMins      pgtype.Int2   `json:"sleep_light_mins"`
+	SleepWakeMins       pgtype.Int2   `json:"sleep_wake_mins"`
+	TimeInBedMins       pgtype.Int2   `json:"time_in_bed_mins"`
+	SleepEfficiencyPct  pgtype.Int2   `json:"sleep_efficiency_pct"`
+	NapCount            int16         `json:"nap_count"`
+	WorkoutCount        int16         `json:"workout_count"`
+	AutoActivityCount   int16         `json:"auto_activity_count"`
+	WorkoutCalories     pgtype.Int4   `json:"workout_calories"`
+	Trimp               pgtype.Float4 `json:"trimp"`
+	PaiScore            pgtype.Int2   `json:"pai_score"`
+	ReadinessComponents []byte        `json:"readiness_components"`
 }
 
 type DailyRestingHr struct {
-	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
-	TzQuarterHours int16              `json:"tz_quarter_hours"`
-	Bpm            int16              `json:"bpm"`
-	SessionID      string             `json:"session_id"`
-	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
-	OutOfRange     bool               `json:"out_of_range"`
-	DayKey         pgtype.Date        `json:"day_key"`
-	FlagKey        string             `json:"flag_key"`
+	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
+	Bpm        int16              `json:"bpm"`
+	SessionID  string             `json:"session_id"`
+	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
+	DayKey     pgtype.Date        `json:"day_key"`
+	FlagKey    string             `json:"flag_key"`
 }
 
 type Device struct {
@@ -204,11 +165,10 @@ type Goal struct {
 }
 
 type HabitAgeWeek struct {
-	AsOf         pgtype.Date        `json:"as_of"`
-	ModelVersion int32              `json:"model_version"`
-	Evidence     int32              `json:"evidence"`
-	Reply        []byte             `json:"reply"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	AsOf         pgtype.Date `json:"as_of"`
+	ModelVersion int32       `json:"model_version"`
+	Evidence     int32       `json:"evidence"`
+	Reply        []byte      `json:"reply"`
 }
 
 type HabitDay struct {
@@ -219,22 +179,15 @@ type HabitDay struct {
 	NightRmssdN int16         `json:"night_rmssd_n"`
 }
 
-type HeartRateMinuteMean struct {
-	MinuteAt pgtype.Interval `json:"minute_at"`
-	Source   string          `json:"source"`
-	Bpm      int16           `json:"bpm"`
-}
-
 type HeartRateSample struct {
-	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
-	Source         string             `json:"source"`
-	Bpm            int16              `json:"bpm"`
-	TzQuarterHours pgtype.Int2        `json:"tz_quarter_hours"`
-	SessionID      string             `json:"session_id"`
-	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
-	OutOfRange     bool               `json:"out_of_range"`
-	DayKey         pgtype.Date        `json:"day_key"`
-	FlagKey        string             `json:"flag_key"`
+	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
+	Source     string             `json:"source"`
+	Bpm        int16              `json:"bpm"`
+	SessionID  string             `json:"session_id"`
+	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange bool               `json:"out_of_range"`
+	DayKey     pgtype.Date        `json:"day_key"`
+	FlagKey    string             `json:"flag_key"`
 }
 
 type HrvSample struct {
@@ -252,25 +205,6 @@ type IngestResult struct {
 	Response  []byte `json:"response"`
 }
 
-type LiveActivitySnapshot struct {
-	SessionID  string             `json:"session_id"`
-	EntryIndex int32              `json:"entry_index"`
-	ReceivedAt pgtype.Timestamptz `json:"received_at"`
-	Source     string             `json:"source"`
-	Status     pgtype.Int2        `json:"status"`
-	Flags      int16              `json:"flags"`
-	Steps      int64              `json:"steps"`
-	Running    pgtype.Int8        `json:"running"`
-	Walking    pgtype.Int8        `json:"walking"`
-	DistanceM  pgtype.Int8        `json:"distance_m"`
-	// Strap-reported kcal; whether total or active is not established
-	CaloriesKcal pgtype.Int8        `json:"calories_kcal"`
-	GaitRaw      []byte             `json:"gait_raw"`
-	Raw          []byte             `json:"raw"`
-	DayKey       pgtype.Date        `json:"day_key"`
-	ObservedAt   pgtype.Timestamptz `json:"observed_at"`
-}
-
 type ManualWorkout struct {
 	ID        string             `json:"id"`
 	SportID   string             `json:"sport_id"`
@@ -279,34 +213,13 @@ type ManualWorkout struct {
 	DayKey    pgtype.Date        `json:"day_key"`
 }
 
-type Note struct {
-	DayKey pgtype.Date `json:"day_key"`
-	Slot   string      `json:"slot"`
-	Text   string      `json:"text"`
-}
-
 type PaiRecord struct {
-	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
-	Version        int16              `json:"version"`
-	Timezone       int64              `json:"timezone"`
-	ActivityScores []float32          `json:"activity_scores"`
-	ZonePai        []float32          `json:"zone_pai"`
-	ZoneMinutes    []int32            `json:"zone_minutes"`
-	DailyPai       float32            `json:"daily_pai"`
-	TotalPai       float32            `json:"total_pai"`
-	RestingHr      int32              `json:"resting_hr"`
-	MaxHr          int32              `json:"max_hr"`
-	RecordIndex    int16              `json:"record_index"`
-	RecordType     int16              `json:"record_type"`
-	NextDayScores  []float32          `json:"next_day_scores"`
-	Gender         pgtype.Int2        `json:"gender"`
-	Age            pgtype.Int2        `json:"age"`
-	ZoneLimits     []int16            `json:"zone_limits"`
-	Sources        []string           `json:"sources"`
-	OutOfRange     bool               `json:"out_of_range"`
-	SessionID      string             `json:"session_id"`
-	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
-	FlagKey        string             `json:"flag_key"`
+	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
+	MaxHr      int32              `json:"max_hr"`
+	OutOfRange bool               `json:"out_of_range"`
+	SessionID  string             `json:"session_id"`
+	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+	FlagKey    string             `json:"flag_key"`
 }
 
 type PaiScore struct {
@@ -330,14 +243,11 @@ type PhoneWorkout struct {
 	PaceSecPerKm  pgtype.Int4        `json:"pace_sec_per_km"`
 	ElapsedSec    pgtype.Int4        `json:"elapsed_sec"`
 	Steps         pgtype.Int4        `json:"steps"`
-	Effort        pgtype.Int4        `json:"effort"`
 	Plan          []byte             `json:"plan"`
 	Events        []byte             `json:"events"`
 	PeakHrByRound []byte             `json:"peak_hr_by_round"`
-	Laps          []byte             `json:"laps"`
 	Pauses        []byte             `json:"pauses"`
 	RequestHash   []byte             `json:"request_hash"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 	DayKey        pgtype.Date        `json:"day_key"`
 }
 
@@ -370,7 +280,6 @@ type Profile struct {
 	MaxHr              pgtype.Int2        `json:"max_hr"`
 	ZoneStartsPct      []int16            `json:"zone_starts_pct"`
 	Revision           int64              `json:"revision"`
-	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 	BodyConfirmedAt    pgtype.Timestamptz `json:"body_confirmed_at"`
 	ActivityAnsweredAt pgtype.Timestamptz `json:"activity_answered_at"`
 }
@@ -393,14 +302,13 @@ type RespSample struct {
 }
 
 type SdnnSample struct {
-	SampledAt      pgtype.Timestamptz `json:"sampled_at"`
-	TzQuarterHours int16              `json:"tz_quarter_hours"`
-	SdnnCentiMs    int64              `json:"sdnn_centi_ms"`
-	SessionID      string             `json:"session_id"`
-	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
-	OutOfRange     bool               `json:"out_of_range"`
-	DayKey         pgtype.Date        `json:"day_key"`
-	FlagKey        string             `json:"flag_key"`
+	SampledAt   pgtype.Timestamptz `json:"sampled_at"`
+	SdnnCentiMs int64              `json:"sdnn_centi_ms"`
+	SessionID   string             `json:"session_id"`
+	ObservedAt  pgtype.Timestamptz `json:"observed_at"`
+	OutOfRange  bool               `json:"out_of_range"`
+	DayKey      pgtype.Date        `json:"day_key"`
+	FlagKey     string             `json:"flag_key"`
 }
 
 type ServerSetting struct {
@@ -414,7 +322,6 @@ type SleepEdit struct {
 	EditedStart pgtype.Timestamptz `json:"edited_start"`
 	EditedEnd   pgtype.Timestamptz `json:"edited_end"`
 	DeletedAt   pgtype.Timestamptz `json:"deleted_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
 type SleepObservation struct {
@@ -434,32 +341,14 @@ type SleepObservation struct {
 	SessionID       string             `json:"session_id"`
 }
 
-type SleepOxygenEvent struct {
+type SleepOxygenNight struct {
 	BelongTime pgtype.Timestamptz `json:"belong_time"`
-	Slot       int16              `json:"slot"`
-	OdTime     int64              `json:"od_time"`
-	OdValue    int64              `json:"od_value"`
-	OdDuration int64              `json:"od_duration"`
+	EventCount int16              `json:"event_count"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
 	OutOfRange bool               `json:"out_of_range"`
 	DayKey     pgtype.Date        `json:"day_key"`
 	FlagKey    string             `json:"flag_key"`
-}
-
-type SleepOxygenNight struct {
-	BelongTime  pgtype.Timestamptz `json:"belong_time"`
-	ValidTime   int64              `json:"valid_time"`
-	OdiRefined  int64              `json:"odi_refined"`
-	OdiScore    int16              `json:"odi_score"`
-	OdiDispCode int16              `json:"odi_disp_code"`
-	Version     int16              `json:"version"`
-	EventCount  int16              `json:"event_count"`
-	SessionID   string             `json:"session_id"`
-	ObservedAt  pgtype.Timestamptz `json:"observed_at"`
-	OutOfRange  bool               `json:"out_of_range"`
-	DayKey      pgtype.Date        `json:"day_key"`
-	FlagKey     string             `json:"flag_key"`
 }
 
 type SleepPlan struct {
@@ -492,7 +381,6 @@ type Spo2Sample struct {
 	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
 	Source     string             `json:"source"`
 	Pct        int16              `json:"pct"`
-	Mode       string             `json:"mode"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
 	OutOfRange bool               `json:"out_of_range"`
@@ -510,50 +398,16 @@ type StepSample struct {
 	FlagKey    string             `json:"flag_key"`
 }
 
-type StrapAuthInfo struct {
-	SessionID               string             `json:"session_id"`
-	EntryIndex              int32              `json:"entry_index"`
-	ReceivedAt              pgtype.Timestamptz `json:"received_at"`
-	Status                  int16              `json:"status"`
-	Version                 pgtype.Int2        `json:"version"`
-	ApiLevel                pgtype.Int4        `json:"api_level"`
-	AllowLocalBinding       pgtype.Int2        `json:"allow_local_binding"`
-	SupportsPrepareBind     pgtype.Int2        `json:"supports_prepare_bind"`
-	BoundAppIds             []int16            `json:"bound_app_ids"`
-	SupportsDeviceReady     pgtype.Int2        `json:"supports_device_ready"`
-	NewBindingProcedure     pgtype.Int2        `json:"new_binding_procedure"`
-	UnbindToSystemCleanPage pgtype.Int2        `json:"unbind_to_system_clean_page"`
-	Raw                     []byte             `json:"raw"`
-	ObservedAt              pgtype.Timestamptz `json:"observed_at"`
-}
-
-type StrapConnectionSize struct {
-	SessionID  string             `json:"session_id"`
-	EntryIndex int32              `json:"entry_index"`
-	ReceivedAt pgtype.Timestamptz `json:"received_at"`
-	N          int32              `json:"n"`
-	Raw        []byte             `json:"raw"`
-	ObservedAt pgtype.Timestamptz `json:"observed_at"`
-}
-
 type StrapReadiness struct {
 	ScoredAt       pgtype.Timestamptz `json:"scored_at"`
 	StrapUpdatedAt int64              `json:"strap_updated_at"`
-	TzQuarterHours int16              `json:"tz_quarter_hours"`
-	Status         int16              `json:"status"`
 	SleepHrvMs     int16              `json:"sleep_hrv_ms"`
 	SleepRhrBpm    int16              `json:"sleep_rhr_bpm"`
-	InsightID      int16              `json:"insight_id"`
-	AlgorithmMajor int16              `json:"algorithm_major"`
-	AlgorithmMinor int16              `json:"algorithm_minor"`
 	Score          int16              `json:"score"`
-	Physical       pgtype.Int2        `json:"physical"`
-	Mental         pgtype.Int2        `json:"mental"`
 	HrvScore       pgtype.Int2        `json:"hrv_score"`
 	SkinTempScore  pgtype.Int2        `json:"skin_temp_score"`
 	RestingHrScore pgtype.Int2        `json:"resting_hr_score"`
 	BreathingScore pgtype.Int2        `json:"breathing_score"`
-	Tail           []byte             `json:"tail"`
 	SessionID      string             `json:"session_id"`
 	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
 	OutOfRange     bool               `json:"out_of_range"`
@@ -596,28 +450,17 @@ type TemperatureSample struct {
 type TransferCursor struct {
 	PartKey   string             `json:"part_key"`
 	NextStart pgtype.Timestamptz `json:"next_start"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
 type WorkoutEffect struct {
 	EffectTime      pgtype.Timestamptz `json:"effect_time"`
-	MaxHr           pgtype.Int8        `json:"max_hr"`
 	RecoveryMin     pgtype.Int8        `json:"recovery_min"`
-	OptimalLoadMin  pgtype.Int8        `json:"optimal_load_min"`
-	OptimalLoadMax  pgtype.Int8        `json:"optimal_load_max"`
 	LastValidVo2max pgtype.Int8        `json:"last_valid_vo2max"`
 	EndTime         pgtype.Int8        `json:"end_time"`
-	Epoc            pgtype.Float4      `json:"epoc"`
 	Vo2max          pgtype.Float4      `json:"vo2max"`
-	AerobicTe       pgtype.Float4      `json:"aerobic_te"`
-	AnaerobicTe     pgtype.Float4      `json:"anaerobic_te"`
-	WeeklyLoad      pgtype.Float4      `json:"weekly_load"`
-	MonthlyLoad     pgtype.Float4      `json:"monthly_load"`
-	Fields          []byte             `json:"fields"`
 	SessionID       string             `json:"session_id"`
 	ObservedAt      pgtype.Timestamptz `json:"observed_at"`
 	OutOfRange      bool               `json:"out_of_range"`
-	DayKey          pgtype.Date        `json:"day_key"`
 	FlagKey         string             `json:"flag_key"`
 }
 
@@ -629,7 +472,6 @@ type WorkoutHrSample struct {
 	SessionID        string             `json:"session_id"`
 	ObservedAt       pgtype.Timestamptz `json:"observed_at"`
 	OutOfRange       bool               `json:"out_of_range"`
-	DayKey           pgtype.Date        `json:"day_key"`
 	FlagKey          string             `json:"flag_key"`
 }
 
@@ -645,36 +487,11 @@ type WorkoutObservation struct {
 	MinHr             pgtype.Int2        `json:"min_hr"`
 	Steps             pgtype.Int4        `json:"steps"`
 	TrackID           pgtype.Int8        `json:"track_id"`
-	SportSubtype      pgtype.Int2        `json:"sport_subtype"`
 	ExerciseDurationS pgtype.Int4        `json:"exercise_duration_s"`
-	TotalDurationS    pgtype.Int4        `json:"total_duration_s"`
 	AerobicTe         pgtype.Float4      `json:"aerobic_te"`
-	AnaerobicTe       pgtype.Float4      `json:"anaerobic_te"`
-	TrainingLoad      pgtype.Int8        `json:"training_load"`
 	Vo2maxRaw         pgtype.Int8        `json:"vo2max_raw"`
 	HasDetail         bool               `json:"has_detail"`
 	ObservedAt        pgtype.Timestamptz `json:"observed_at"`
 	SessionID         string             `json:"session_id"`
 	DayKey            pgtype.Date        `json:"day_key"`
-}
-
-type WorkoutPlan struct {
-	ID           string             `json:"id"`
-	Name         string             `json:"name"`
-	Reps         int32              `json:"reps"`
-	RepDistanceM pgtype.Int4        `json:"rep_distance_m"`
-	RepSec       pgtype.Int4        `json:"rep_sec"`
-	RestSec      int32              `json:"rest_sec"`
-	SportID      string             `json:"sport_id"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-}
-
-type WorkoutRecoveryHr struct {
-	TrackID    pgtype.Timestamptz `json:"track_id"`
-	Count      int32              `json:"count"`
-	Bpm        []byte             `json:"bpm"`
-	SessionID  string             `json:"session_id"`
-	ObservedAt pgtype.Timestamptz `json:"observed_at"`
-	OutOfRange bool               `json:"out_of_range"`
-	FlagKey    string             `json:"flag_key"`
 }

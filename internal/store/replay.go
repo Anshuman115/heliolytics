@@ -30,17 +30,15 @@ type DatabaseIdentity struct {
 var schemaRelations = []string{
 	"sync_sessions", "ingest_results", "raw_blobs",
 	"heart_rate_samples", "step_samples", "activity_minutes", "activity_detail_minutes", "temperature_samples", "hrv_samples", "sdnn_samples",
-	"sleep_oxygen_nights", "sleep_oxygen_events",
+	"sleep_oxygen_nights",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
-	"pai_scores", "pai_records", "workout_recovery_hr", "workout_hr_samples", "daily_metrics", "daily_energy", "coverage", "transfer_cursors", "profile", "server_settings", "devices",
+	"pai_scores", "pai_records", "workout_hr_samples", "daily_metrics", "daily_energy", "coverage", "transfer_cursors", "profile", "server_settings", "devices",
 	"daily_resting_hr", "daily_max_hr", "workout_effects",
-	"canonical_day_keys", "heart_rate_minute_mean",
-	"goals", "check_ins", "notes", "sleep_edits", "sleep_plan",
-	"phone_workouts", "phone_workout_samples", "workout_plans",
+	"goals", "check_ins", "sleep_edits", "sleep_plan",
+	"phone_workouts", "phone_workout_samples",
 	"manual_workouts", "activity_edits",
-	"strap_auth_info", "strap_connection_size",
-	"battery_readings", "battery_module_info", "live_activity_snapshots",
+	"battery_readings",
 	"habit_days", "habit_age_weeks", "strap_readiness",
 }
 
