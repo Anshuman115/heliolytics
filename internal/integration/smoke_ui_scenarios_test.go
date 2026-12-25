@@ -62,7 +62,7 @@ func TestSeedUIScenarios(t *testing.T) {
 		t.Fatal("TestSeedLocalSmoke must run before TestSeedUIScenarios")
 	}
 
-	client := &smokeClient{base: config.apiURL, secret: config.secret}
+	client := &smokeClient{base: config.apiURL, token: config.token}
 	today := uiIstToday()
 
 	profile := []byte(`{"name":null,"birthDate":"1991-02-03","sex":"male","heightCm":176.0,"weightKg":70.0}`)
