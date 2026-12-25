@@ -390,7 +390,7 @@ func (in Input) sleep(out lines) {
 		out.add(sleepFactorsSlot, "a broken night")
 	case in.StayingAsleep == HoldingBackALittle:
 		out.add(sleepFactorsSlot, "a few breaks")
-	case in.AsleepRating == Fine:
+	case in.AsleepRating == Fine && in.Wakes != nil && *in.Wakes < brokenNightWakes:
 		out.add(sleepFactorsSlot, "all night, all right")
 	}
 }

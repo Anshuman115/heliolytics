@@ -281,10 +281,12 @@ func TestSleepLines(t *testing.T) {
 		{"real", dip(5), nap, "a real dip"},
 		{"no nap", func(*Input) {}, nap, ""},
 
-		{"fine", rated(Fine, Fine), sleepFactorsSlot, "all night, all right"},
+		{"fine with two wakes", func(in *Input) { rated(Fine, Fine)(in); in.Wakes = new(2) }, sleepFactorsSlot, "all night, all right"},
+		{"fine with three wakes", func(in *Input) { rated(Fine, Fine)(in); in.Wakes = new(3) }, sleepFactorsSlot, ""},
+		{"fine, wakes unknown", rated(Fine, Fine), sleepFactorsSlot, ""},
 		{"a little", rated(HoldingBack, HoldingBackALittle), sleepFactorsSlot, "a few breaks"},
 		{"broken", rated(Fine, HoldingBack), sleepFactorsSlot, "a broken night"},
-		{"short but unbroken", rated(HoldingBack, Fine), sleepFactorsSlot, ""},
+		{"short but unbroken", func(in *Input) { rated(HoldingBack, Fine)(in); in.Wakes = new(0) }, sleepFactorsSlot, ""},
 		{"one unrated", rated(Fine, Unrated), sleepFactorsSlot, ""},
 	})
 }
