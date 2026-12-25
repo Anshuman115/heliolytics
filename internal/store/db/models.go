@@ -55,13 +55,14 @@ type ActivityDetailMinute struct {
 }
 
 type ActivityEdit struct {
-	ActivityID  string             `json:"activity_id"`
-	EditedStart pgtype.Timestamptz `json:"edited_start"`
-	EditedEnd   pgtype.Timestamptz `json:"edited_end"`
-	DeletedAt   pgtype.Timestamptz `json:"deleted_at"`
-	Kept        bool               `json:"kept"`
-	DismissedAt pgtype.Timestamptz `json:"dismissed_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	ActivityID    string             `json:"activity_id"`
+	EditedStart   pgtype.Timestamptz `json:"edited_start"`
+	EditedEnd     pgtype.Timestamptz `json:"edited_end"`
+	DeletedAt     pgtype.Timestamptz `json:"deleted_at"`
+	Kept          bool               `json:"kept"`
+	DismissedAt   pgtype.Timestamptz `json:"dismissed_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	StrapCopyKept bool               `json:"strap_copy_kept"`
 }
 
 type ActivityMinute struct {

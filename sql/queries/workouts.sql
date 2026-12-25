@@ -80,6 +80,7 @@ FROM phone_workouts
 WHERE state = 'finished'
   AND started_at < sqlc.arg(to_at)::timestamptz
   AND ended_at > sqlc.arg(from_at)::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM activity_edits e WHERE e.activity_id = phone_workouts.id AND e.strap_copy_kept)
 ORDER BY started_at ASC, id ASC;
 
 -- name: PhoneWorkoutSampleStats :many
