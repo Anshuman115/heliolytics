@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -61,21 +62,28 @@ func (h *yourNormalHandler) get(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	from := day.AddDate(0, 0, -2*yourNormalWindowNights)
-	rows, err := h.st.ListDays(r.Context(), formatDay(from), formatDay(day))
+	out, err := h.forDay(r.Context(), day)
 	if err != nil {
 		writeStoreFailure(w, "your-normal", err, "")
 		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *yourNormalHandler) forDay(ctx context.Context, day time.Time) (yourNormalResponse, error) {
+	from := day.AddDate(0, 0, -2*yourNormalWindowNights)
+	rows, err := h.st.ListDays(ctx, formatDay(from), formatDay(day))
+	if err != nil {
+		return yourNormalResponse{}, err
 	}
 	byDay := make(map[string]*store.DayMetric, len(rows))
 	for i := range rows {
 		byDay[rows[i].DayKey] = &rows[i]
 	}
-	mainSleepDays, err := h.st.ListMainSleepDays(r.Context(),
+	mainSleepDays, err := h.st.ListMainSleepDays(ctx,
 		formatDay(day.AddDate(0, 0, -yourNormalWindowNights)), formatDay(day.AddDate(0, 0, -1)))
 	if err != nil {
-		writeStoreFailure(w, "your-normal", err, "")
-		return
+		return yourNormalResponse{}, err
 	}
 	response := yourNormalResponse{
 		DayKey:   formatDay(day),
@@ -95,7 +103,7 @@ func (h *yourNormalHandler) get(w http.ResponseWriter, r *http.Request) {
 			response.Signals = append(response.Signals, signal)
 		}
 	}
-	writeJSON(w, http.StatusOK, response)
+	return response, nil
 }
 
 func windowKeys(day time.Time, firstOffset, lastOffset int) []string {

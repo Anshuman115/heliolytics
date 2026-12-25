@@ -25,6 +25,9 @@ type ActivityEdit struct {
 	Kept        bool
 	DismissedAt *time.Time
 	UpdatedAt   time.Time
+	// StrapCopyKept marks a phone workout deleted while its strap copy was
+	// still an entry of its own. The strap copy stays listed.
+	StrapCopyKept bool
 }
 
 type ManualWorkout struct {
@@ -57,6 +60,8 @@ func activityEditOf(row db.ActivityEdit) ActivityEdit {
 		Kept:        row.Kept,
 		DismissedAt: tsTime(row.DismissedAt),
 		UpdatedAt:   row.UpdatedAt.Time,
+
+		StrapCopyKept: row.StrapCopyKept,
 	}
 }
 
@@ -411,5 +416,7 @@ func (t *Tx) PutActivityEditRow(ctx context.Context, edit ActivityEdit) error {
 		Kept:        edit.Kept,
 		DismissedAt: tsPtr(edit.DismissedAt),
 		UpdatedAt:   tsAt(edit.UpdatedAt),
+
+		StrapCopyKept: edit.StrapCopyKept,
 	})
 }

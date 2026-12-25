@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/onfeet"
@@ -42,15 +44,22 @@ func (h *metricsHandler) onYourFeet(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	minutes, err := h.st.ListPostureMinutes(r.Context(), day)
+	out, err := h.onYourFeetDay(r.Context(), day)
 	if err != nil {
 		writeStoreFailure(w, "on-your-feet", err, "")
 		return
 	}
-	wear, err := h.st.ListWearMinutes(r.Context(), day, day.AddDate(0, 0, 1))
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *metricsHandler) onYourFeetDay(ctx context.Context, day time.Time) (onYourFeetResponse, error) {
+	minutes, err := h.st.ListPostureMinutes(ctx, day)
 	if err != nil {
-		writeStoreFailure(w, "on-your-feet", err, "")
-		return
+		return onYourFeetResponse{}, err
+	}
+	wear, err := h.st.ListWearMinutes(ctx, day, day.AddDate(0, 0, 1))
+	if err != nil {
+		return onYourFeetResponse{}, err
 	}
 	computed := onfeet.Compute(day, minutes, wear)
 	response := onYourFeetResponse{
@@ -80,5 +89,5 @@ func (h *metricsHandler) onYourFeet(w http.ResponseWriter, r *http.Request) {
 			LongSit:             computed.Totals.LongSit,
 		}
 	}
-	writeJSON(w, http.StatusOK, response)
+	return response, nil
 }

@@ -37,9 +37,3 @@ SELECT sqlc.embed(sleep_observations)
 FROM sleep_observations
 WHERE day_key = sqlc.arg(day_key)
 ORDER BY observed_at DESC, session_id DESC, started_at ASC;
-
--- name: ListSleepObservationsOverlapping :many
-SELECT sqlc.embed(sleep_observations)
-FROM sleep_observations
-WHERE started_at < sqlc.arg(to_at) AND ended_at > sqlc.arg(from_at)
-ORDER BY started_at ASC;

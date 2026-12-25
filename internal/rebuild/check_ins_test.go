@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func TestRebuildCarriesCheckInsAndNotes(t *testing.T) {
+func TestRebuildCarriesCheckIns(t *testing.T) {
 	ctx := context.Background()
 	container := os.Getenv("HELIOLYTICS_TEST_DB_CONTAINER_ID")
 	image := os.Getenv("HELIOLYTICS_TEST_DB_IMAGE")
@@ -30,11 +30,6 @@ func TestRebuildCarriesCheckInsAndNotes(t *testing.T) {
 	t.Cleanup(func() { _ = conn.Close(ctx) })
 	if _, err := conn.Exec(ctx, `INSERT INTO check_ins (day_key, score, answered_at)
 		VALUES ('2026-12-06', 4, '2026-12-06T06:58:00Z')`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.Exec(ctx, `INSERT INTO notes (day_key, slot, text) VALUES
-		('2026-11-30', 'today.today', 'you today'),
-		('2026-11-30', 'health-metrics.steps', 'a short walk helps')`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -77,15 +72,5 @@ func TestRebuildCarriesCheckInsAndNotes(t *testing.T) {
 	wantAnsweredAt := time.Date(2026, time.December, 6, 6, 58, 0, 0, time.UTC)
 	if checkIn == nil || checkIn.Score != 4 || !checkIn.AnsweredAt.Equal(wantAnsweredAt) {
 		t.Fatalf("rebuilt check-in = %+v, want score 4 at %v", checkIn, wantAnsweredAt)
-	}
-
-	notesDay := time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC)
-	notes, err := target.GetNotes(ctx, notesDay)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(notes) != 2 || notes["today.today"] != "you today" ||
-		notes["health-metrics.steps"] != "a short walk helps" {
-		t.Fatalf("rebuilt notes = %v", notes)
 	}
 }

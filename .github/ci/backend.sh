@@ -144,6 +144,7 @@ fi
 step "4 go build and go vet"
 go build ./...
 go vet ./...
+go vet -tags heliolytics_smoke ./internal/integration
 
 step "5 go test and go test -race"
 run_tests go-test

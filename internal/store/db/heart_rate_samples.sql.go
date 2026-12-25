@@ -68,32 +68,6 @@ func (q *Queries) HeartRateCompact(ctx context.Context, arg HeartRateCompactPara
 	return items, nil
 }
 
-const heartRateDayBounds = `-- name: HeartRateDayBounds :many
-(SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_range ORDER BY sampled_at ASC LIMIT 1)
-UNION ALL
-(SELECT day_key FROM heart_rate_samples WHERE source = '0x01' AND NOT out_of_range ORDER BY sampled_at DESC LIMIT 1)
-`
-
-func (q *Queries) HeartRateDayBounds(ctx context.Context) ([]pgtype.Date, error) {
-	rows, err := q.db.Query(ctx, heartRateDayBounds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []pgtype.Date{}
-	for rows.Next() {
-		var day_key pgtype.Date
-		if err := rows.Scan(&day_key); err != nil {
-			return nil, err
-		}
-		items = append(items, day_key)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const latestHeartRateSample = `-- name: LatestHeartRateSample :one
 SELECT sampled_at, source, bpm
 FROM heart_rate_samples

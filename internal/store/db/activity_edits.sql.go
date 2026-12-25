@@ -14,6 +14,7 @@ import (
 const clearActivityDeleted = `-- name: ClearActivityDeleted :exec
 UPDATE activity_edits
 SET deleted_at = NULL,
+    strap_copy_kept = false,
     updated_at = $1::timestamptz
 WHERE activity_id = $2::text
 `
@@ -57,7 +58,7 @@ func (q *Queries) DeleteActivityEdit(ctx context.Context, activityID string) err
 }
 
 const getActivityEdit = `-- name: GetActivityEdit :one
-SELECT activity_edits.activity_id, activity_edits.edited_start, activity_edits.edited_end, activity_edits.deleted_at, activity_edits.kept, activity_edits.dismissed_at, activity_edits.updated_at
+SELECT activity_edits.activity_id, activity_edits.edited_start, activity_edits.edited_end, activity_edits.deleted_at, activity_edits.kept, activity_edits.dismissed_at, activity_edits.updated_at, activity_edits.strap_copy_kept
 FROM activity_edits
 WHERE activity_id = $1::text
 `
@@ -77,12 +78,13 @@ func (q *Queries) GetActivityEdit(ctx context.Context, activityID string) (GetAc
 		&i.ActivityEdit.Kept,
 		&i.ActivityEdit.DismissedAt,
 		&i.ActivityEdit.UpdatedAt,
+		&i.ActivityEdit.StrapCopyKept,
 	)
 	return i, err
 }
 
 const listActivityEdits = `-- name: ListActivityEdits :many
-SELECT activity_edits.activity_id, activity_edits.edited_start, activity_edits.edited_end, activity_edits.deleted_at, activity_edits.kept, activity_edits.dismissed_at, activity_edits.updated_at
+SELECT activity_edits.activity_id, activity_edits.edited_start, activity_edits.edited_end, activity_edits.deleted_at, activity_edits.kept, activity_edits.dismissed_at, activity_edits.updated_at, activity_edits.strap_copy_kept
 FROM activity_edits
 ORDER BY activity_id ASC
 `
@@ -108,6 +110,7 @@ func (q *Queries) ListActivityEdits(ctx context.Context) ([]ListActivityEditsRow
 			&i.ActivityEdit.Kept,
 			&i.ActivityEdit.DismissedAt,
 			&i.ActivityEdit.UpdatedAt,
+			&i.ActivityEdit.StrapCopyKept,
 		); err != nil {
 			return nil, err
 		}
@@ -120,7 +123,7 @@ func (q *Queries) ListActivityEdits(ctx context.Context) ([]ListActivityEditsRow
 }
 
 const listActivityEditsByIDs = `-- name: ListActivityEditsByIDs :many
-SELECT activity_edits.activity_id, activity_edits.edited_start, activity_edits.edited_end, activity_edits.deleted_at, activity_edits.kept, activity_edits.dismissed_at, activity_edits.updated_at
+SELECT activity_edits.activity_id, activity_edits.edited_start, activity_edits.edited_end, activity_edits.deleted_at, activity_edits.kept, activity_edits.dismissed_at, activity_edits.updated_at, activity_edits.strap_copy_kept
 FROM activity_edits
 WHERE activity_id = ANY($1::text[])
 `
@@ -146,6 +149,7 @@ func (q *Queries) ListActivityEditsByIDs(ctx context.Context, ids []string) ([]L
 			&i.ActivityEdit.Kept,
 			&i.ActivityEdit.DismissedAt,
 			&i.ActivityEdit.UpdatedAt,
+			&i.ActivityEdit.StrapCopyKept,
 		); err != nil {
 			return nil, err
 		}
@@ -216,27 +220,30 @@ func (q *Queries) MarkActivityKept(ctx context.Context, arg MarkActivityKeptPara
 }
 
 const putActivityEditRow = `-- name: PutActivityEditRow :exec
-INSERT INTO activity_edits (activity_id, edited_start, edited_end, deleted_at, kept, dismissed_at, updated_at)
+INSERT INTO activity_edits (activity_id, edited_start, edited_end, deleted_at, kept, dismissed_at, updated_at,
+                            strap_copy_kept)
 VALUES ($1::text, $2::timestamptz, $3::timestamptz,
         $4::timestamptz, $5::boolean, $6::timestamptz,
-        $7::timestamptz)
+        $7::timestamptz, $8::boolean)
 ON CONFLICT (activity_id) DO UPDATE SET
   edited_start = EXCLUDED.edited_start,
   edited_end = EXCLUDED.edited_end,
   deleted_at = EXCLUDED.deleted_at,
   kept = EXCLUDED.kept,
   dismissed_at = EXCLUDED.dismissed_at,
-  updated_at = EXCLUDED.updated_at
+  updated_at = EXCLUDED.updated_at,
+  strap_copy_kept = EXCLUDED.strap_copy_kept
 `
 
 type PutActivityEditRowParams struct {
-	ActivityID  string             `json:"activity_id"`
-	EditedStart pgtype.Timestamptz `json:"edited_start"`
-	EditedEnd   pgtype.Timestamptz `json:"edited_end"`
-	DeletedAt   pgtype.Timestamptz `json:"deleted_at"`
-	Kept        bool               `json:"kept"`
-	DismissedAt pgtype.Timestamptz `json:"dismissed_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	ActivityID    string             `json:"activity_id"`
+	EditedStart   pgtype.Timestamptz `json:"edited_start"`
+	EditedEnd     pgtype.Timestamptz `json:"edited_end"`
+	DeletedAt     pgtype.Timestamptz `json:"deleted_at"`
+	Kept          bool               `json:"kept"`
+	DismissedAt   pgtype.Timestamptz `json:"dismissed_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	StrapCopyKept bool               `json:"strap_copy_kept"`
 }
 
 func (q *Queries) PutActivityEditRow(ctx context.Context, arg PutActivityEditRowParams) error {
@@ -248,6 +255,7 @@ func (q *Queries) PutActivityEditRow(ctx context.Context, arg PutActivityEditRow
 		arg.Kept,
 		arg.DismissedAt,
 		arg.UpdatedAt,
+		arg.StrapCopyKept,
 	)
 	return err
 }

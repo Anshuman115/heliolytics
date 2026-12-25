@@ -37,7 +37,7 @@ SELECT day_key, steps, avg_hr, resting_hr, hrv_rmssd_ms, resp_rate, spo2_avg,
        skin_temp_night_c, skin_temp_dev_c, sleep_score, sleep_mins,
        sleep_deep_mins, sleep_rem_mins, sleep_light_mins, sleep_wake_mins,
        time_in_bed_mins, sleep_efficiency_pct, nap_count, workout_count,
-       auto_activity_count, workout_calories, trimp, pai_score, readiness,
+       auto_activity_count, workout_calories, trimp, pai_score,
        readiness_components, updated_at
 FROM daily_metrics
 WHERE day_key >= $1 AND day_key <= $2
@@ -49,15 +49,48 @@ type ListDailyMetricsParams struct {
 	ToDay   pgtype.Date `json:"to_day"`
 }
 
-func (q *Queries) ListDailyMetrics(ctx context.Context, arg ListDailyMetricsParams) ([]DailyMetric, error) {
+type ListDailyMetricsRow struct {
+	DayKey              pgtype.Date        `json:"day_key"`
+	Steps               pgtype.Int4        `json:"steps"`
+	AvgHr               pgtype.Float4      `json:"avg_hr"`
+	RestingHr           pgtype.Float4      `json:"resting_hr"`
+	HrvRmssdMs          pgtype.Float4      `json:"hrv_rmssd_ms"`
+	RespRate            pgtype.Float4      `json:"resp_rate"`
+	Spo2Avg             pgtype.Float4      `json:"spo2_avg"`
+	Spo2Min             pgtype.Int2        `json:"spo2_min"`
+	Spo2SleepAvg        pgtype.Float4      `json:"spo2_sleep_avg"`
+	Spo2SleepMin        pgtype.Int2        `json:"spo2_sleep_min"`
+	Spo2N               int32              `json:"spo2_n"`
+	StressAvg           pgtype.Float4      `json:"stress_avg"`
+	SkinTempNightC      pgtype.Float4      `json:"skin_temp_night_c"`
+	SkinTempDevC        pgtype.Float4      `json:"skin_temp_dev_c"`
+	SleepScore          pgtype.Int2        `json:"sleep_score"`
+	SleepMins           pgtype.Int2        `json:"sleep_mins"`
+	SleepDeepMins       pgtype.Int2        `json:"sleep_deep_mins"`
+	SleepRemMins        pgtype.Int2        `json:"sleep_rem_mins"`
+	SleepLightMins      pgtype.Int2        `json:"sleep_light_mins"`
+	SleepWakeMins       pgtype.Int2        `json:"sleep_wake_mins"`
+	TimeInBedMins       pgtype.Int2        `json:"time_in_bed_mins"`
+	SleepEfficiencyPct  pgtype.Int2        `json:"sleep_efficiency_pct"`
+	NapCount            int16              `json:"nap_count"`
+	WorkoutCount        int16              `json:"workout_count"`
+	AutoActivityCount   int16              `json:"auto_activity_count"`
+	WorkoutCalories     pgtype.Int4        `json:"workout_calories"`
+	Trimp               pgtype.Float4      `json:"trimp"`
+	PaiScore            pgtype.Int2        `json:"pai_score"`
+	ReadinessComponents []byte             `json:"readiness_components"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) ListDailyMetrics(ctx context.Context, arg ListDailyMetricsParams) ([]ListDailyMetricsRow, error) {
 	rows, err := q.db.Query(ctx, listDailyMetrics, arg.FromDay, arg.ToDay)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []DailyMetric{}
+	items := []ListDailyMetricsRow{}
 	for rows.Next() {
-		var i DailyMetric
+		var i ListDailyMetricsRow
 		if err := rows.Scan(
 			&i.DayKey,
 			&i.Steps,
@@ -87,7 +120,6 @@ func (q *Queries) ListDailyMetrics(ctx context.Context, arg ListDailyMetricsPara
 			&i.WorkoutCalories,
 			&i.Trimp,
 			&i.PaiScore,
-			&i.Readiness,
 			&i.ReadinessComponents,
 			&i.UpdatedAt,
 		); err != nil {

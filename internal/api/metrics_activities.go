@@ -125,12 +125,17 @@ func matchesActivityFilters(metric store.ActivityMetric, sport *string, sportTyp
 	if sportType == nil || metric.SportID != nil {
 		return false
 	}
-	if metric.Row.SportType == 0 {
-		if detected, ok := autodetect.LabelSportType(metric.Row.SportName); ok {
-			return detected == *sportType
+	return rowSportType(metric.Row) == *sportType
+}
+
+// rowSportType is the strap sport id, or the one of a detected label.
+func rowSportType(row health.ActivityRow) int {
+	if row.SportType == 0 {
+		if detected, ok := autodetect.LabelSportType(row.SportName); ok {
+			return detected
 		}
 	}
-	return metric.Row.SportType == *sportType
+	return row.SportType
 }
 
 func activityOf(metric store.ActivityMetric) activity {

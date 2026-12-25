@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
+	"github.com/Anshuman115/heliolytics/internal/schema"
 )
 
 var copyStart = time.Date(2026, 12, 6, 4, 0, 0, 0, time.UTC)
@@ -385,5 +386,73 @@ func TestJoinedWorkoutCountsOnce(t *testing.T) {
 	})
 	if a, s, p := counts(); a != 0 || s != 0 || p != 0 {
 		t.Fatalf("deleted inputs = %d activities, %d strap, %d phone", a, s, p)
+	}
+}
+
+// TestUpdateKeepsStrapCopyOfADeletedPhoneWorkout runs the schema file that
+// marks deletes made while both copies were listed apart.
+func TestUpdateKeepsStrapCopyOfADeletedPhoneWorkout(t *testing.T) {
+	st := copyStore(t)
+	ctx := context.Background()
+	conn, err := st.pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	exec(`ALTER TABLE activity_edits DROP COLUMN strap_copy_kept`)
+	exec(`DELETE FROM schema_versions WHERE version >= 3`)
+	deleteRow := func(id string) {
+		exec(`INSERT INTO activity_edits (activity_id, deleted_at, updated_at) VALUES ($1, now(), now())`, id)
+	}
+	pair := func(client string, start time.Time) (phone, strap string) {
+		strap = seedStrapWorkout(t, st, health.KindWorkout, start, start.Add(10*time.Minute))
+		return savePhone(t, st, phoneSeed{client: client, start: start.Add(time.Second), end: start.Add(10 * time.Minute)}), strap
+	}
+	phone, strap := pair("strap-kept", copyStart)
+	deleteRow(phone)
+	bothPhone, bothStrap := pair("both-deleted", copyStart.Add(20*time.Minute))
+	deleteRow(bothPhone)
+	deleteRow(bothStrap)
+	late := copyStart.Add(40 * time.Minute)
+	deleteRow(savePhone(t, st, phoneSeed{client: "strap-later", start: late, end: late.Add(10 * time.Minute)}))
+	strapDeletedPhone, strapDeleted := pair("phone-kept", copyStart.Add(time.Hour))
+	deleteRow(strapDeleted)
+
+	if applied, err := schema.Migrate(ctx, conn.Conn()); err != nil || applied != 1 {
+		t.Fatalf("migrate: applied %d, err %v", applied, err)
+	}
+	seedStrapWorkout(t, st, health.KindWorkout, late, late.Add(10*time.Minute))
+	wantServedIDs(t, servedDay(t, st), strap, strapDeletedPhone)
+	if served, err := st.GetServedActivity(ctx, strap); err != nil || served == nil {
+		t.Fatalf("strap copy = %v, err %v, want it served", served, err)
+	}
+
+	mustTx(t, st, func(tx *Tx) error {
+		_, err := tx.RestoreActivity(ctx, phone, copyStart.Add(3*time.Hour))
+		return err
+	})
+	wantServedIDs(t, servedDay(t, st), phone, strapDeletedPhone)
+	mustTx(t, st, func(tx *Tx) error {
+		_, err := tx.DeleteActivity(ctx, phone, copyStart.Add(4*time.Hour))
+		return err
+	})
+	wantServedIDs(t, servedDay(t, st), strapDeletedPhone)
+}
+
+func TestReplayedActivityEditKeepsStrapCopyMark(t *testing.T) {
+	st := copyStore(t)
+	ctx := context.Background()
+	at := copyStart
+	want := ActivityEdit{ActivityID: "act_0123456789abcdef", DeletedAt: &at, UpdatedAt: at, StrapCopyKept: true}
+	mustTx(t, st, func(tx *Tx) error { return tx.PutActivityEditRow(ctx, want) })
+	edits, err := st.ListActivityEdits(ctx)
+	if err != nil || len(edits) != 1 || !edits[0].StrapCopyKept {
+		t.Fatalf("edits = %+v, err %v, want the mark kept", edits, err)
 	}
 }

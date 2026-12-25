@@ -226,65 +226,6 @@ func (q *Queries) ListActivitiesOverlapping(ctx context.Context, arg ListActivit
 	return items, nil
 }
 
-const listActivitiesRange = `-- name: ListActivitiesRange :many
-SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.track_id, activities.sport_subtype, activities.exercise_duration_s, activities.total_duration_s, activities.aerobic_te, activities.anaerobic_te, activities.training_load, activities.vo2max_raw, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
-FROM activities
-WHERE day_key >= $1 AND day_key <= $2
-ORDER BY started_at ASC, kind COLLATE "C" ASC
-`
-
-type ListActivitiesRangeParams struct {
-	FromDay pgtype.Date `json:"from_day"`
-	ToDay   pgtype.Date `json:"to_day"`
-}
-
-type ListActivitiesRangeRow struct {
-	Activity Activity `json:"activity"`
-}
-
-func (q *Queries) ListActivitiesRange(ctx context.Context, arg ListActivitiesRangeParams) ([]ListActivitiesRangeRow, error) {
-	rows, err := q.db.Query(ctx, listActivitiesRange, arg.FromDay, arg.ToDay)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListActivitiesRangeRow{}
-	for rows.Next() {
-		var i ListActivitiesRangeRow
-		if err := rows.Scan(
-			&i.Activity.StartedAt,
-			&i.Activity.Kind,
-			&i.Activity.EndedAt,
-			&i.Activity.SportType,
-			&i.Activity.SportName,
-			&i.Activity.Calories,
-			&i.Activity.AvgHr,
-			&i.Activity.MaxHr,
-			&i.Activity.MinHr,
-			&i.Activity.Steps,
-			&i.Activity.TrackID,
-			&i.Activity.SportSubtype,
-			&i.Activity.ExerciseDurationS,
-			&i.Activity.TotalDurationS,
-			&i.Activity.AerobicTe,
-			&i.Activity.AnaerobicTe,
-			&i.Activity.TrainingLoad,
-			&i.Activity.Vo2maxRaw,
-			&i.Activity.HasDetail,
-			&i.Activity.ObservedAt,
-			&i.Activity.SessionID,
-			&i.Activity.DayKey,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listAutoActivities = `-- name: ListAutoActivities :many
 SELECT activities.started_at, activities.kind, activities.ended_at, activities.sport_type, activities.sport_name, activities.calories, activities.avg_hr, activities.max_hr, activities.min_hr, activities.steps, activities.track_id, activities.sport_subtype, activities.exercise_duration_s, activities.total_duration_s, activities.aerobic_te, activities.anaerobic_te, activities.training_load, activities.vo2max_raw, activities.has_detail, activities.observed_at, activities.session_id, activities.day_key
 FROM activities

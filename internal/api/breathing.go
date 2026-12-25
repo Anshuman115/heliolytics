@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
@@ -76,17 +78,24 @@ func (h *metricsHandler) breathing(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	from := day.AddDate(0, 0, -breathingBandWindowNights)
-	fromText, toText := formatDay(from), formatDay(day)
-	nights, err := h.st.ListBreathingNights(r.Context(), fromText, toText)
+	out, err := h.breathingDay(r.Context(), day)
 	if err != nil {
 		writeStoreFailure(w, "breathing", err, "")
 		return
 	}
-	sleeps, err := h.st.ListSleep(r.Context(), fromText, toText)
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *metricsHandler) breathingDay(ctx context.Context, day time.Time) (breathingDayResponse, error) {
+	from := day.AddDate(0, 0, -breathingBandWindowNights)
+	fromText, toText := formatDay(from), formatDay(day)
+	nights, err := h.st.ListBreathingNights(ctx, fromText, toText)
 	if err != nil {
-		writeStoreFailure(w, "breathing", err, "")
-		return
+		return breathingDayResponse{}, err
+	}
+	sleeps, err := h.st.ListSleep(ctx, fromText, toText)
+	if err != nil {
+		return breathingDayResponse{}, err
 	}
 	nightsByDay := make(map[string][]store.BreathingNight, breathingBandWindowNights+1)
 	for _, night := range nights {
@@ -126,5 +135,5 @@ func (h *metricsHandler) breathing(w http.ResponseWriter, r *http.Request) {
 	if current.reason != "" {
 		response.Reason = &current.reason
 	}
-	writeJSON(w, http.StatusOK, response)
+	return response, nil
 }

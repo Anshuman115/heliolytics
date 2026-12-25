@@ -80,6 +80,7 @@ FROM phone_workouts
 WHERE state = 'finished'
   AND started_at < sqlc.arg(to_at)::timestamptz
   AND ended_at > sqlc.arg(from_at)::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM activity_edits e WHERE e.activity_id = phone_workouts.id AND e.strap_copy_kept)
 ORDER BY started_at ASC, id ASC;
 
 -- name: PhoneWorkoutSampleStats :many
@@ -95,21 +96,6 @@ JOIN phone_workout_samples s
   ON s.client_id = w.client_id
   AND s.ts >= w.started_at AND s.ts <= w.ended_at
 GROUP BY w.client_id;
-
--- name: ListPhoneWorkoutsByDayRange :many
-SELECT id, sport_id, started_at, ended_at, distance_m, steps, events
-FROM phone_workouts
-WHERE state = 'finished'
-  AND day_key >= sqlc.arg(from_day)::date AND day_key <= sqlc.arg(to_day)::date
-ORDER BY started_at ASC, id ASC;
-
--- name: ListFinishedPhoneWorkoutsEnergyRange :many
-SELECT client_id, id, started_at, ended_at
-FROM phone_workouts
-WHERE state = 'finished'
-  AND started_at < sqlc.arg(to_at)::timestamptz
-  AND ended_at > sqlc.arg(from_at)::timestamptz
-ORDER BY started_at ASC, client_id ASC;
 
 -- name: ListFinishedPhoneHRSamplesRange :many
 SELECT w.client_id, s.ts, s.hr

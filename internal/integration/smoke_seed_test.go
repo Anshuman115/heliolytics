@@ -254,7 +254,7 @@ func TestSeedLocalSmoke(t *testing.T) {
 		}
 	}
 
-	client := &smokeClient{base: config.apiURL, token: config.secret}
+	client := &smokeClient{base: config.apiURL, token: config.token}
 
 	profile := []byte(`{"name":null,"birthDate":"1991-02-03","sex":"male","heightCm":176.0,"weightKg":70.0}`)
 	status, payload := client.do(t, http.MethodPut, "/api/profile", "", profile, "application/json")

@@ -212,58 +212,13 @@ func (q *Queries) ListFinishedPhoneHRSamplesRange(ctx context.Context, arg ListF
 	return items, nil
 }
 
-const listFinishedPhoneWorkoutsEnergyRange = `-- name: ListFinishedPhoneWorkoutsEnergyRange :many
-SELECT client_id, id, started_at, ended_at
-FROM phone_workouts
-WHERE state = 'finished'
-  AND started_at < $1::timestamptz
-  AND ended_at > $2::timestamptz
-ORDER BY started_at ASC, client_id ASC
-`
-
-type ListFinishedPhoneWorkoutsEnergyRangeParams struct {
-	ToAt   pgtype.Timestamptz `json:"to_at"`
-	FromAt pgtype.Timestamptz `json:"from_at"`
-}
-
-type ListFinishedPhoneWorkoutsEnergyRangeRow struct {
-	ClientID  string             `json:"client_id"`
-	ID        string             `json:"id"`
-	StartedAt pgtype.Timestamptz `json:"started_at"`
-	EndedAt   pgtype.Timestamptz `json:"ended_at"`
-}
-
-func (q *Queries) ListFinishedPhoneWorkoutsEnergyRange(ctx context.Context, arg ListFinishedPhoneWorkoutsEnergyRangeParams) ([]ListFinishedPhoneWorkoutsEnergyRangeRow, error) {
-	rows, err := q.db.Query(ctx, listFinishedPhoneWorkoutsEnergyRange, arg.ToAt, arg.FromAt)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListFinishedPhoneWorkoutsEnergyRangeRow{}
-	for rows.Next() {
-		var i ListFinishedPhoneWorkoutsEnergyRangeRow
-		if err := rows.Scan(
-			&i.ClientID,
-			&i.ID,
-			&i.StartedAt,
-			&i.EndedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listFinishedPhoneWorkoutsOverlapping = `-- name: ListFinishedPhoneWorkoutsOverlapping :many
 SELECT id, client_id, sport_id, started_at, ended_at, distance_m, steps, events, pauses
 FROM phone_workouts
 WHERE state = 'finished'
   AND started_at < $1::timestamptz
   AND ended_at > $2::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM activity_edits e WHERE e.activity_id = phone_workouts.id AND e.strap_copy_kept)
 ORDER BY started_at ASC, id ASC
 `
 
@@ -474,57 +429,6 @@ func (q *Queries) ListPhoneWorkouts(ctx context.Context) ([]PhoneWorkout, error)
 			&i.RequestHash,
 			&i.UpdatedAt,
 			&i.DayKey,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPhoneWorkoutsByDayRange = `-- name: ListPhoneWorkoutsByDayRange :many
-SELECT id, sport_id, started_at, ended_at, distance_m, steps, events
-FROM phone_workouts
-WHERE state = 'finished'
-  AND day_key >= $1::date AND day_key <= $2::date
-ORDER BY started_at ASC, id ASC
-`
-
-type ListPhoneWorkoutsByDayRangeParams struct {
-	FromDay pgtype.Date `json:"from_day"`
-	ToDay   pgtype.Date `json:"to_day"`
-}
-
-type ListPhoneWorkoutsByDayRangeRow struct {
-	ID        string             `json:"id"`
-	SportID   string             `json:"sport_id"`
-	StartedAt pgtype.Timestamptz `json:"started_at"`
-	EndedAt   pgtype.Timestamptz `json:"ended_at"`
-	DistanceM pgtype.Int4        `json:"distance_m"`
-	Steps     pgtype.Int4        `json:"steps"`
-	Events    []byte             `json:"events"`
-}
-
-func (q *Queries) ListPhoneWorkoutsByDayRange(ctx context.Context, arg ListPhoneWorkoutsByDayRangeParams) ([]ListPhoneWorkoutsByDayRangeRow, error) {
-	rows, err := q.db.Query(ctx, listPhoneWorkoutsByDayRange, arg.FromDay, arg.ToDay)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListPhoneWorkoutsByDayRangeRow{}
-	for rows.Next() {
-		var i ListPhoneWorkoutsByDayRangeRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.SportID,
-			&i.StartedAt,
-			&i.EndedAt,
-			&i.DistanceM,
-			&i.Steps,
-			&i.Events,
 		); err != nil {
 			return nil, err
 		}
