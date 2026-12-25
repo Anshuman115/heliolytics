@@ -35,7 +35,6 @@ type sleepPlanJSON struct {
 	Bedtime         *string              `json:"bedtime"`
 	NightsWorn      *sleepPlanNightsJSON `json:"nightsWorn"`
 	Nights          []sleepPlanNightJSON `json:"nights"`
-	UpdatedAt       *string              `json:"updatedAt"`
 }
 
 type morningSummaryPlanJSON struct {
@@ -114,7 +113,7 @@ func TestSleepPlanPutGetKeepsLeadRestartsAndRebuild(t *testing.T) {
 		t.Fatalf("empty GET status = %d: %s", rec.Code, rec.Body.String())
 	}
 	wantKeys := []string{"bedtime", "daysMask", "nights", "nightsWorn", "sleepNeedMin",
-		"targetMin", "targetSource", "updatedAt", "wakeWeekday", "wakeWeekend", "windDownLeadMin"}
+		"targetMin", "targetSource", "wakeWeekday", "wakeWeekend", "windDownLeadMin"}
 	if got := sortedJSONKeys(t, rec.Body.Bytes()); !reflect.DeepEqual(got, wantKeys) {
 		t.Fatalf("empty plan keys = %v, want %v", got, wantKeys)
 	}
@@ -167,11 +166,8 @@ func TestSleepPlanPutGetKeepsLeadRestartsAndRebuild(t *testing.T) {
 		first.WakeWeekend == nil || *first.WakeWeekend != "07:30" ||
 		first.DaysMask == nil || *first.DaysMask != "1111111" ||
 		first.WindDownLeadMin == nil || *first.WindDownLeadMin != 45 ||
-		first.UpdatedAt == nil || first.NightsWorn == nil || first.NightsWorn.Of != 14 {
+		first.NightsWorn == nil || first.NightsWorn.Of != 14 {
 		t.Fatalf("PUT plan = %+v", first)
-	}
-	if _, err := time.Parse(time.RFC3339, *first.UpdatedAt); err != nil {
-		t.Fatalf("updatedAt %q: %v", *first.UpdatedAt, err)
 	}
 
 	rec = putSleepPlan(t, s, appClient,

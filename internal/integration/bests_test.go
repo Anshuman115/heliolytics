@@ -13,7 +13,6 @@ type bestBody struct {
 	Unit       string  `json:"unit"`
 	DayKey     string  `json:"dayKey"`
 	ActivityID *string `json:"activityId"`
-	Label      *string `json:"label"`
 }
 
 func listBests(t *testing.T, s *stack) []bestBody {
@@ -32,8 +31,7 @@ func listBests(t *testing.T, s *stack) []bestBody {
 }
 
 // putBestsWorkout stores a finished workout; marks are seconds and metres pairs.
-func putBestsWorkout(t *testing.T, s *stack, clientID, sport string, start time.Time,
-	events []any, marks ...[2]int) string {
+func putBestsWorkout(t *testing.T, s *stack, clientID, sport string, start time.Time, marks ...[2]int) string {
 	t.Helper()
 	samples := []any{}
 	seconds, metres := 3600, 0
@@ -46,8 +44,7 @@ func putBestsWorkout(t *testing.T, s *stack, clientID, sport string, start time.
 	fields := map[string]any{
 		"clientId": clientID, "sportId": sport, "state": "finished",
 		"startedAt": formatUTC(start), "endedAt": formatUTC(start.Add(time.Duration(seconds) * time.Second)),
-		"plan":   map[string]any{"sets": 1, "reps": 5, "restSec": 60, "exercise": "Squat"},
-		"events": events, "peakHrByRound": []any{}, "pauses": []any{}, "samples": samples,
+		"pauses": []any{}, "samples": samples,
 	}
 	if metres > 0 {
 		fields["distanceM"] = metres
@@ -79,31 +76,23 @@ func TestBestsRoute(t *testing.T) {
 	first := time.Date(2026, 12, 6, 4, 0, 0, 0, time.UTC)
 	second := first.AddDate(0, 0, 1)
 	third := first.AddDate(0, 0, 2)
-	set := func(reps, kg int) map[string]any {
-		return map[string]any{"type": "set", "n": 1, "reps": reps, "kg": kg, "at": "2026-12-07T07:00:00Z"}
-	}
 	// 1 km at 600 s, a 5 km block at 240 s a km, then 1 km at 600 s.
-	long := putBestsWorkout(t, s, "bests_long", "run", first, []any{},
+	long := putBestsWorkout(t, s, "bests_long", "run", first,
 		[2]int{0, 0}, [2]int{600, 1000}, [2]int{1800, 6000}, [2]int{2400, 7000})
-	slow := putBestsWorkout(t, s, "bests_slow", "trail_run", second, []any{},
+	slow := putBestsWorkout(t, s, "bests_slow", "trail_run", second,
 		[2]int{0, 0}, [2]int{1800, 6000})
-	putBestsWorkout(t, s, "bests_tread", "treadmill", third, []any{}, [2]int{0, 0}, [2]int{60, 9000})
-	lift := putBestsWorkout(t, s, "bests_lift", "strength", second.Add(3*time.Hour),
-		[]any{set(5, 80), set(0, 200)})
-	putBestsWorkout(t, s, "bests_tie", "strength", third.Add(3*time.Hour), []any{set(3, 80)})
+	putBestsWorkout(t, s, "bests_tread", "treadmill", third, [2]int{0, 0}, [2]int{60, 9000})
 	if _, err := s.sql.Exec(t.Context(), `INSERT INTO daily_metrics (day_key, steps)
 		VALUES ('2026-11-01', 0), ('2026-12-02', 12000), ('2026-12-03', 12000)
 		ON CONFLICT (day_key) DO UPDATE SET steps = EXCLUDED.steps`); err != nil {
 		t.Fatalf("seed steps: %v", err)
 	}
-	squat := "Squat"
-	heaviest := bestBody{Kind: "heaviestLift", Value: 80, Unit: "kg", DayKey: "2026-12-07", ActivityID: &lift, Label: &squat}
 	steps := bestBody{Kind: "mostSteps", Value: 12000, Unit: "steps", DayKey: "2026-12-02"}
 	wantBests(t, s,
 		bestBody{Kind: "longestRun", Value: 7000, Unit: "m", DayKey: "2026-12-06", ActivityID: &long},
 		bestBody{Kind: "fastest1k", Value: 240, Unit: "s", DayKey: "2026-12-06", ActivityID: &long},
 		bestBody{Kind: "fastest5k", Value: 1200, Unit: "s", DayKey: "2026-12-06", ActivityID: &long},
-		heaviest, steps)
+		steps)
 
 	trim := `{"start":"2026-12-06T04:00:00Z","end":"2026-12-06T04:10:00Z"}`
 	if rec := patchActivity(t, s, appClient, long, trim); rec.Code != http.StatusNoContent {
@@ -122,5 +111,5 @@ func TestBestsRoute(t *testing.T) {
 		bestBody{Kind: "longestRun", Value: 6000, Unit: "m", DayKey: "2026-12-07", ActivityID: &slow},
 		bestBody{Kind: "fastest1k", Value: 300, Unit: "s", DayKey: "2026-12-07", ActivityID: &slow},
 		bestBody{Kind: "fastest5k", Value: 1500, Unit: "s", DayKey: "2026-12-07", ActivityID: &slow},
-		heaviest, steps)
+		steps)
 }

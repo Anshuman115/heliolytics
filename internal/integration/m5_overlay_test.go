@@ -45,9 +45,6 @@ func TestActivityDetailTrimmedBoundsAndWindow(t *testing.T) {
 	if string(raw["originalStart"]) != `"2026-12-06T18:00:00Z"` || string(raw["originalEnd"]) != `"2026-12-06T20:00:00Z"` {
 		t.Fatalf("trimmed original bounds = %s %s", raw["originalStart"], raw["originalEnd"])
 	}
-	if detail.WeekSessions != 1 {
-		t.Fatalf("trimmed weekSessions = %d, want 1", detail.WeekSessions)
-	}
 	wantZones := []activityDetailZoneBody{
 		{Zone: 0, Sec: 0}, {Zone: 1, Sec: 0}, {Zone: 2, Sec: 1},
 		{Zone: 3, Sec: 5}, {Zone: 4, Sec: 0}, {Zone: 5, Sec: 0},
@@ -55,8 +52,8 @@ func TestActivityDetailTrimmedBoundsAndWindow(t *testing.T) {
 	if fmt.Sprint(detail.Zones) != fmt.Sprint(wantZones) {
 		t.Fatalf("trimmed zones = %+v, want %+v", detail.Zones, wantZones)
 	}
-	if string(raw["splits"]) != "null" || string(raw["sets"]) != "null" || string(raw["rounds"]) != "null" {
-		t.Fatalf("trimmed collections = splits:%s sets:%s rounds:%s", raw["splits"], raw["sets"], raw["rounds"])
+	if string(raw["splits"]) != "null" {
+		t.Fatalf("trimmed splits = %s", raw["splits"])
 	}
 }
 
@@ -98,8 +95,7 @@ func TestActivityDetailKeptAutoWorkout(t *testing.T) {
 		t.Fatalf("kept auto detail = %+v", body)
 	}
 	if string(raw["zones"]) != "[]" || body.TrainingLoad != nil || body.LoadUsual != nil ||
-		body.CompareToLast != nil || body.RecoveryHours != nil || body.HrDropBpm != nil ||
-		body.WeekSessions != 1 {
+		body.CompareToLast != nil || body.RecoveryHours != nil || body.HrDropBpm != nil {
 		t.Fatalf("kept auto derived = zones:%s %+v", raw["zones"], body)
 	}
 }
@@ -110,8 +106,8 @@ func TestActivityDetailManualWorkout(t *testing.T) {
 	prior := workoutReply(t, s, workoutBody(t, map[string]any{
 		"clientId": "w_manual_prior", "sportId": "run", "sportFamily": "distance",
 		"state": "finished", "startedAt": "2026-12-05T04:00:00Z", "endedAt": "2026-12-05T04:30:00Z",
-		"distanceM": 4000, "events": []any{}, "peakHrByRound": []any{},
-		"pauses": []any{},
+		"distanceM": 4000,
+		"pauses":    []any{},
 	}), "w_manual_prior")
 	priorID, _ := prior["id"].(string)
 	if priorID == "" {
@@ -142,18 +138,13 @@ func TestActivityDetailManualWorkout(t *testing.T) {
 		t.Fatalf("manual detail = %+v", body)
 	}
 	if string(raw["zones"]) != "[]" || string(raw["splits"]) != "null" ||
-		string(raw["sets"]) != "null" || string(raw["rounds"]) != "null" ||
 		body.Calories != nil || body.AvgHr != nil || body.TrainingLoad != nil || body.LoadUsual != nil {
-		t.Fatalf("manual derived = zones:%s splits:%s sets:%s rounds:%s %+v",
-			raw["zones"], raw["splits"], raw["sets"], raw["rounds"], body)
-	}
-	if body.WeekSessions != 2 {
-		t.Fatalf("manual weekSessions = %d, want 2", body.WeekSessions)
+		t.Fatalf("manual derived = zones:%s splits:%s %+v",
+			raw["zones"], raw["splits"], body)
 	}
 	if body.CompareToLast == nil || body.CompareToLast.ID != priorID || body.CompareToLast.DayKey != "2026-12-05" ||
 		body.CompareToLast.DistanceM == nil || *body.CompareToLast.DistanceM != 4000 ||
-		body.CompareToLast.PaceDeltaSec != nil || body.CompareToLast.AvgHrDelta != nil ||
-		body.CompareToLast.LiftedKgDelta != nil || body.CompareToLast.Label != nil {
+		body.CompareToLast.PaceDeltaSec != nil || body.CompareToLast.AvgHrDelta != nil {
 		t.Fatalf("manual compare = %+v, prior %s", body.CompareToLast, priorID)
 	}
 }

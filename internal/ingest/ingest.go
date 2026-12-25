@@ -16,13 +16,12 @@ import (
 )
 
 type TypeResult struct {
-	Status        string     `json:"status"`
-	Rows          int        `json:"rows"`
-	Dropped       int        `json:"dropped"`
-	Flagged       int        `json:"flagged"`
-	TrailingBytes int        `json:"trailingBytes"` // always 0: a truncated record rejects its type; kept for the response shape
-	Warnings      []string   `json:"warnings"`
-	DataThrough   *time.Time `json:"dataThrough"`
+	Status      string     `json:"status"`
+	Rows        int        `json:"rows"`
+	Dropped     int        `json:"dropped"`
+	Flagged     int        `json:"flagged"`
+	Warnings    []string   `json:"warnings"`
+	DataThrough *time.Time `json:"dataThrough"`
 }
 
 type Result struct {

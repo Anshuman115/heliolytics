@@ -1,19 +1,11 @@
 package notes
 
-import "fmt"
-
 const longWalkSec = 30 * 60
-
-type Round struct {
-	Number, PeakBPM int
-}
 
 // Activity is one served activity of the day.
 type Activity struct {
 	ID          string
 	DurationSec int
-	Sets        int
-	Rounds      []Round
 	MindBody    bool
 	// DetectedWalk is a walk the server found without a recording.
 	DetectedWalk bool
@@ -25,17 +17,6 @@ type Activity struct {
 // line picks the workout's line in the order the app picks its summary page.
 func (a Activity) line() string {
 	switch {
-	case a.Sets > 0:
-		return plural(a.Sets, "set") + " done"
-	case len(a.Rounds) > 0:
-		hardest := a.Rounds[0]
-		for _, round := range a.Rounds[1:] {
-			if round.PeakBPM > hardest.PeakBPM ||
-				round.PeakBPM == hardest.PeakBPM && round.Number < hardest.Number {
-				hardest = round
-			}
-		}
-		return fmt.Sprintf("round %d hurt", hardest.Number)
 	case a.MindBody:
 		return a.settledLine()
 	case len(a.RunSplitSec) >= 2:

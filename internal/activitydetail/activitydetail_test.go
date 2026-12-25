@@ -173,35 +173,14 @@ func TestSplitsWithInterleavedHRSamplesAndPause(t *testing.T) {
 	}
 }
 
-func TestLiftKgAndCompareToLast(t *testing.T) {
-	liftCases := []struct {
-		name   string
-		sets   []LiftSet
-		expect *float64
-	}{
-		{"none", nil, nil},
-		{"weighted sets", []LiftSet{{Kg: floatPtr(40), Reps: intPtr(10)}, {Kg: floatPtr(45), Reps: intPtr(8)}}, floatPtr(760)},
-		{"incomplete sets ignored", []LiftSet{{Kg: nil, Reps: intPtr(10)}, {Kg: floatPtr(60), Reps: intPtr(5)}}, floatPtr(300)},
-		{"no complete set", []LiftSet{{Kg: floatPtr(60), Reps: nil}}, nil},
-	}
-	for _, tc := range liftCases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := LiftKg(tc.sets)
-			if (got == nil) != (tc.expect == nil) || (got != nil && *got != *tc.expect) {
-				t.Fatalf("LiftKg = %v, want %v", got, tc.expect)
-			}
-		})
-	}
-
+func TestCompareToLast(t *testing.T) {
 	prev := WorkoutCompare{
 		ID: "act_prev", DayKey: "2026-11-27", DurationSec: 1500,
 		DistanceM: intPtr(4000), AvgHR: intPtr(146),
-		Sets: []LiftSet{{Kg: floatPtr(40), Reps: intPtr(10)}},
 	}
 	cur := WorkoutCompare{
 		ID: "act_cur", DayKey: "2026-12-06", DurationSec: 1800,
 		DistanceM: intPtr(5000), AvgHR: intPtr(150),
-		Sets: []LiftSet{{Kg: floatPtr(50), Reps: intPtr(10)}, {Kg: floatPtr(60), Reps: intPtr(5)}},
 	}
 	got := CompareWorkouts(cur, prev)
 	if got == nil {
@@ -209,16 +188,14 @@ func TestLiftKgAndCompareToLast(t *testing.T) {
 	}
 	if got.ID != "act_prev" || got.DayKey != "2026-11-27" || got.DistanceM == nil || *got.DistanceM != 4000 ||
 		got.PaceDeltaSec == nil || *got.PaceDeltaSec != -15 ||
-		got.AvgHrDelta == nil || *got.AvgHrDelta != 4 ||
-		got.LiftedKgDelta == nil || *got.LiftedKgDelta != 400 ||
-		got.Label != nil {
-		t.Fatalf("compare = %+v, want id/dayKey/distance, -15, 4, 400 and nil label", got)
+		got.AvgHrDelta == nil || *got.AvgHrDelta != 4 {
+		t.Fatalf("compare = %+v, want id/dayKey/distance, -15 and 4", got)
 	}
 
 	minimalPrev := WorkoutCompare{ID: "x", DayKey: "2026-11-27", DurationSec: 1000}
 	minimalCur := WorkoutCompare{ID: "y", DurationSec: 1100}
 	minimal := CompareWorkouts(minimalCur, minimalPrev)
-	if minimal.PaceDeltaSec != nil || minimal.AvgHrDelta != nil || minimal.LiftedKgDelta != nil ||
+	if minimal.PaceDeltaSec != nil || minimal.AvgHrDelta != nil ||
 		minimal.DistanceM != nil || minimal.ID != "x" {
 		t.Fatalf("minimal compare = %+v, want null deltas", minimal)
 	}

@@ -31,7 +31,6 @@ type activityRowJSON struct {
 	MinHr        *int     `json:"minHr"`
 	Steps        *int     `json:"steps"`
 	DistanceM    *float64 `json:"distanceM"`
-	Sets         *int     `json:"sets"`
 	HasDetail    bool     `json:"hasDetail"`
 	Auto         *bool    `json:"auto"`
 	TrainingLoad *float64 `json:"trainingLoad"`

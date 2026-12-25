@@ -17,7 +17,6 @@ type CompareWorkout struct {
 	DurationSec int
 	DistanceM   *int
 	AvgHR       *int
-	Events      []byte
 }
 
 type WorkoutLoadInput struct {
@@ -112,7 +111,6 @@ func (s *Store) LatestSportWorkoutBefore(ctx context.Context, sportID string, be
 		DurationSec: duration,
 		DistanceM:   best.DistanceM,
 		AvgHR:       best.Row.AvgHR,
-		Events:      best.Events,
 	}, nil
 }
 

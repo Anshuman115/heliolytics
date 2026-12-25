@@ -58,7 +58,6 @@ type sleepPlanResponse struct {
 	Bedtime         *string          `json:"bedtime"`
 	NightsWorn      *sleepPlanNights `json:"nightsWorn"`
 	Nights          []sleepPlanNight `json:"nights"`
-	UpdatedAt       *string          `json:"updatedAt"`
 }
 
 type morningSummaryPlan struct {
@@ -178,7 +177,6 @@ func (h *sleepPlanHandler) put(w http.ResponseWriter, r *http.Request) {
 		WakeWeekend:     payload.wakeWeekend,
 		DaysMask:        payload.daysMask,
 		WindDownLeadMin: payload.windDownLeadMin,
-		UpdatedAt:       now.UTC(),
 	})
 	if err != nil {
 		writeStoreFailure(w, "/api/sleep-plan", err, middleware.CodeInvalidSleepPlan)
@@ -220,7 +218,6 @@ func (h *sleepPlanHandler) planResponse(ctx context.Context, now time.Time) (sle
 		WakeWeekend:     new(plan.WakeWeekend),
 		DaysMask:        new(plan.DaysMask),
 		WindDownLeadMin: plan.WindDownLeadMin,
-		UpdatedAt:       new(formatInstant(plan.UpdatedAt)),
 		Nights:          []sleepPlanNight{},
 	}
 	if wake, ok := sleepPlanWake(plan, today.AddDate(0, 0, 1)); ok && target != nil {

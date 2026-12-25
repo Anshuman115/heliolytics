@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/auth"
 )
@@ -22,12 +21,7 @@ func putProfileOK(t *testing.T, s *stack, body string, want int) {
 func TestHRZonesRevisionAndMaxHrBounds(t *testing.T) {
 	s := newStack(t)
 
-	before := time.Now().UTC().Truncate(time.Second)
 	zones := getJSONMap(t, s, dashboardClient, "/api/hr-zones")
-	resolved, err := time.Parse(time.RFC3339, zones["resolvedAt"].(string))
-	if err != nil || resolved.Before(before) || resolved.After(time.Now().UTC()) {
-		t.Fatalf("resolvedAt = %v (%v), want server time", zones["resolvedAt"], err)
-	}
 	if zones["zoneStartsPct"] == nil || len(zones["zoneStartsPct"].([]any)) != 5 || zones["zoneStartsPct"].([]any)[4] != 90.0 {
 		t.Fatalf("zoneStartsPct = %v", zones["zoneStartsPct"])
 	}

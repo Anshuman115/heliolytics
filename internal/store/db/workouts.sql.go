@@ -36,8 +36,7 @@ func (q *Queries) GetFinishedPhoneWorkoutClientIDByID(ctx context.Context, id st
 
 const getPhoneWorkout = `-- name: GetPhoneWorkout :one
 SELECT client_id, id, sport_id, sport_family, state, started_at, ended_at,
-       distance_m, pace_sec_per_km, elapsed_sec, steps, plan, events,
-       peak_hr_by_round, pauses, request_hash, day_key
+       distance_m, pace_sec_per_km, elapsed_sec, steps, pauses, request_hash, day_key
 FROM phone_workouts
 WHERE client_id = $1::text
 `
@@ -57,9 +56,6 @@ func (q *Queries) GetPhoneWorkout(ctx context.Context, clientID string) (PhoneWo
 		&i.PaceSecPerKm,
 		&i.ElapsedSec,
 		&i.Steps,
-		&i.Plan,
-		&i.Events,
-		&i.PeakHrByRound,
 		&i.Pauses,
 		&i.RequestHash,
 		&i.DayKey,
@@ -68,7 +64,7 @@ func (q *Queries) GetPhoneWorkout(ctx context.Context, clientID string) (PhoneWo
 }
 
 const getPhoneWorkoutByID = `-- name: GetPhoneWorkoutByID :one
-SELECT phone_workouts.client_id, phone_workouts.id, phone_workouts.sport_id, phone_workouts.sport_family, phone_workouts.state, phone_workouts.started_at, phone_workouts.ended_at, phone_workouts.distance_m, phone_workouts.pace_sec_per_km, phone_workouts.elapsed_sec, phone_workouts.steps, phone_workouts.plan, phone_workouts.events, phone_workouts.peak_hr_by_round, phone_workouts.pauses, phone_workouts.request_hash, phone_workouts.day_key
+SELECT phone_workouts.client_id, phone_workouts.id, phone_workouts.sport_id, phone_workouts.sport_family, phone_workouts.state, phone_workouts.started_at, phone_workouts.ended_at, phone_workouts.distance_m, phone_workouts.pace_sec_per_km, phone_workouts.elapsed_sec, phone_workouts.steps, phone_workouts.pauses, phone_workouts.request_hash, phone_workouts.day_key
 FROM phone_workouts
 WHERE id = $1::text
 `
@@ -92,9 +88,6 @@ func (q *Queries) GetPhoneWorkoutByID(ctx context.Context, id string) (GetPhoneW
 		&i.PhoneWorkout.PaceSecPerKm,
 		&i.PhoneWorkout.ElapsedSec,
 		&i.PhoneWorkout.Steps,
-		&i.PhoneWorkout.Plan,
-		&i.PhoneWorkout.Events,
-		&i.PhoneWorkout.PeakHrByRound,
 		&i.PhoneWorkout.Pauses,
 		&i.PhoneWorkout.RequestHash,
 		&i.PhoneWorkout.DayKey,
@@ -207,7 +200,7 @@ func (q *Queries) ListFinishedPhoneHRSamplesRange(ctx context.Context, arg ListF
 }
 
 const listFinishedPhoneWorkoutsOverlapping = `-- name: ListFinishedPhoneWorkoutsOverlapping :many
-SELECT id, client_id, sport_id, started_at, ended_at, distance_m, steps, events, pauses
+SELECT id, client_id, sport_id, started_at, ended_at, distance_m, steps, pauses
 FROM phone_workouts
 WHERE state = 'finished'
   AND started_at < $1::timestamptz
@@ -228,7 +221,6 @@ type ListFinishedPhoneWorkoutsOverlappingRow struct {
 	EndedAt   pgtype.Timestamptz `json:"ended_at"`
 	DistanceM pgtype.Int4        `json:"distance_m"`
 	Steps     pgtype.Int4        `json:"steps"`
-	Events    []byte             `json:"events"`
 	Pauses    []byte             `json:"pauses"`
 }
 
@@ -249,7 +241,6 @@ func (q *Queries) ListFinishedPhoneWorkoutsOverlapping(ctx context.Context, arg 
 			&i.EndedAt,
 			&i.DistanceM,
 			&i.Steps,
-			&i.Events,
 			&i.Pauses,
 		); err != nil {
 			return nil, err
@@ -386,8 +377,7 @@ func (q *Queries) ListPhoneWorkoutSamples(ctx context.Context, clientID string) 
 
 const listPhoneWorkouts = `-- name: ListPhoneWorkouts :many
 SELECT client_id, id, sport_id, sport_family, state, started_at, ended_at,
-       distance_m, pace_sec_per_km, elapsed_sec, steps, plan, events,
-       peak_hr_by_round, pauses, request_hash, day_key
+       distance_m, pace_sec_per_km, elapsed_sec, steps, pauses, request_hash, day_key
 FROM phone_workouts
 ORDER BY client_id ASC
 `
@@ -413,9 +403,6 @@ func (q *Queries) ListPhoneWorkouts(ctx context.Context) ([]PhoneWorkout, error)
 			&i.PaceSecPerKm,
 			&i.ElapsedSec,
 			&i.Steps,
-			&i.Plan,
-			&i.Events,
-			&i.PeakHrByRound,
 			&i.Pauses,
 			&i.RequestHash,
 			&i.DayKey,
@@ -487,15 +474,14 @@ func (q *Queries) PhoneWorkoutSampleStats(ctx context.Context, arg PhoneWorkoutS
 
 const upsertPhoneWorkout = `-- name: UpsertPhoneWorkout :exec
 INSERT INTO phone_workouts (client_id, id, sport_id, sport_family, state,
-  started_at, ended_at, distance_m, pace_sec_per_km, elapsed_sec, steps, plan, events, peak_hr_by_round, pauses, request_hash)
+  started_at, ended_at, distance_m, pace_sec_per_km, elapsed_sec, steps, pauses, request_hash)
 VALUES (
   $1::text, $2::text, $3::text,
   $4::text, $5::text,
   $6::timestamptz, $7::timestamptz,
   $8::int, $9::int,
   $10::int, $11::int,
-  $12::text::jsonb, $13::jsonb, $14::jsonb,
-  $15::jsonb, $16::bytea
+  $12::jsonb, $13::bytea
 )
 ON CONFLICT (client_id) DO UPDATE SET
   id = EXCLUDED.id,
@@ -508,30 +494,24 @@ ON CONFLICT (client_id) DO UPDATE SET
   pace_sec_per_km = EXCLUDED.pace_sec_per_km,
   elapsed_sec = EXCLUDED.elapsed_sec,
   steps = EXCLUDED.steps,
-  plan = EXCLUDED.plan,
-  events = EXCLUDED.events,
-  peak_hr_by_round = EXCLUDED.peak_hr_by_round,
   pauses = EXCLUDED.pauses,
   request_hash = EXCLUDED.request_hash
 `
 
 type UpsertPhoneWorkoutParams struct {
-	ClientID      string             `json:"client_id"`
-	ID            string             `json:"id"`
-	SportID       string             `json:"sport_id"`
-	SportFamily   pgtype.Text        `json:"sport_family"`
-	State         string             `json:"state"`
-	StartedAt     pgtype.Timestamptz `json:"started_at"`
-	EndedAt       pgtype.Timestamptz `json:"ended_at"`
-	DistanceM     pgtype.Int4        `json:"distance_m"`
-	PaceSecPerKm  pgtype.Int4        `json:"pace_sec_per_km"`
-	ElapsedSec    pgtype.Int4        `json:"elapsed_sec"`
-	Steps         pgtype.Int4        `json:"steps"`
-	Plan          pgtype.Text        `json:"plan"`
-	Events        []byte             `json:"events"`
-	PeakHrByRound []byte             `json:"peak_hr_by_round"`
-	Pauses        []byte             `json:"pauses"`
-	RequestHash   []byte             `json:"request_hash"`
+	ClientID     string             `json:"client_id"`
+	ID           string             `json:"id"`
+	SportID      string             `json:"sport_id"`
+	SportFamily  pgtype.Text        `json:"sport_family"`
+	State        string             `json:"state"`
+	StartedAt    pgtype.Timestamptz `json:"started_at"`
+	EndedAt      pgtype.Timestamptz `json:"ended_at"`
+	DistanceM    pgtype.Int4        `json:"distance_m"`
+	PaceSecPerKm pgtype.Int4        `json:"pace_sec_per_km"`
+	ElapsedSec   pgtype.Int4        `json:"elapsed_sec"`
+	Steps        pgtype.Int4        `json:"steps"`
+	Pauses       []byte             `json:"pauses"`
+	RequestHash  []byte             `json:"request_hash"`
 }
 
 func (q *Queries) UpsertPhoneWorkout(ctx context.Context, arg UpsertPhoneWorkoutParams) error {
@@ -547,9 +527,6 @@ func (q *Queries) UpsertPhoneWorkout(ctx context.Context, arg UpsertPhoneWorkout
 		arg.PaceSecPerKm,
 		arg.ElapsedSec,
 		arg.Steps,
-		arg.Plan,
-		arg.Events,
-		arg.PeakHrByRound,
 		arg.Pauses,
 		arg.RequestHash,
 	)

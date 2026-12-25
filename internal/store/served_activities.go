@@ -30,9 +30,7 @@ type ServedActivity struct {
 	OriginalEnd   time.Time
 	SportID       *string
 	DistanceM     *int
-	Sets          *int
 	ClientID      string
-	Events        []byte
 	Pauses        []byte
 	Edit          *ActivityEdit
 	// StrapCopy is the strap workout joined into a phone workout, unedited.
@@ -100,7 +98,6 @@ type phoneActivitySource struct {
 	endedAt   *time.Time
 	distanceM *int
 	steps     *int
-	events    []byte
 	pauses    []byte
 }
 
@@ -157,8 +154,6 @@ func servedPhoneActivity(src phoneActivitySource, edit *ActivityEdit) (ServedAct
 		SportID:       new(src.sportID),
 		ClientID:      src.clientID,
 		DistanceM:     src.distanceM,
-		Sets:          setEventCount(src.events),
-		Events:        src.events,
 		Pauses:        src.pauses,
 		Edit:          edit,
 	}, true
@@ -326,7 +321,7 @@ func listServedActivities(ctx context.Context, q *db.Queries, from, to time.Time
 			id: r.ID, clientID: r.ClientID, sportID: r.SportID, state: "finished",
 			startedAt: r.StartedAt.Time.UTC(), endedAt: tsTime(r.EndedAt),
 			distanceM: int4Val(r.DistanceM), steps: int4Val(r.Steps),
-			events: r.Events, pauses: r.Pauses,
+			pauses: r.Pauses,
 		}
 		if served, ok := servedPhoneActivity(src, edits[r.ID]); ok {
 			out = append(out, served)

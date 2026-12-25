@@ -27,7 +27,6 @@ type activity struct {
 	MinHr        *int     `json:"minHr"`
 	Steps        *int     `json:"steps"`
 	DistanceM    *float64 `json:"distanceM,omitempty"`
-	Sets         *int     `json:"sets,omitempty"`
 	HasDetail    bool     `json:"hasDetail"`
 	Auto         bool     `json:"auto"`
 	TrainingLoad *float64 `json:"trainingLoad"`
@@ -159,7 +158,6 @@ func activityOf(metric store.ActivityMetric) activity {
 		MinHr:       metric.Row.MinHR,
 		Steps:       metric.Row.Steps,
 		DistanceM:   metric.DistanceM,
-		Sets:        metric.Sets,
 		HasDetail:   metric.Row.HasDetail,
 		Auto:        metric.Row.Kind == health.KindAuto,
 	}

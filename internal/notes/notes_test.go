@@ -305,11 +305,6 @@ func TestActivityLines(t *testing.T) {
 	}
 	run := func(splits ...int) func(*Input) { return did(Activity{RunSplitSec: splits}) }
 	check(t, []rule{
-		{"sets first", did(Activity{Sets: 8, Rounds: []Round{{1, 150}}}), slot, "eight sets done"},
-		{"one set", did(Activity{Sets: 1}), slot, "one set done"},
-		{"many sets", did(Activity{Sets: 24}), slot, "twenty-four sets done"},
-		{"hardest round", did(Activity{Rounds: []Round{{1, 150}, {6, 171}, {7, 160}}}), slot, "round 6 hurt"},
-		{"round tie", did(Activity{Rounds: []Round{{4, 171}, {2, 171}}}), slot, "round 2 hurt"},
 		{"settled", hr(80, 70), slot, "settled well"},
 		{"easing", hr(80, 71), slot, "easing down"},
 		{"busy", hr(80, 80), slot, "still busy"},
