@@ -83,8 +83,8 @@ SELECT day_key, steps, avg_hr, resting_hr, hrv_rmssd_ms, resp_rate, spo2_avg,
        skin_temp_night_c, skin_temp_dev_c, sleep_score, sleep_mins,
        sleep_deep_mins, sleep_rem_mins, sleep_light_mins, sleep_wake_mins,
        time_in_bed_mins, sleep_efficiency_pct, nap_count, workout_count,
-       auto_activity_count, workout_calories, trimp, pai_score, readiness,
-       readiness_components, updated_at
+       auto_activity_count, workout_calories, trimp, pai_score,
+       readiness_components
 FROM daily_metrics
 WHERE day_key >= sqlc.arg(from_day) AND day_key <= sqlc.arg(to_day)
 ORDER BY day_key ASC;
@@ -96,7 +96,7 @@ The row mapping decides nullability. A nullable column becomes a Go pointer, and
 
 ## 5. JSON returns to the client
 
-The response has a `days` list. Each day has `dayKey`, `steps`, the other metric keys and `updatedAt`. Every key is present. A missing metric is `null` and a measured zero is `0`. The client must keep these two states apart.
+The response has a `days` list. Each day has `dayKey`, `steps` and the other metric keys. Every key is present. A missing metric is `null` and a measured zero is `0`. The client must keep these two states apart.
 
 A `daily_metrics` row exists only while a canonical row supports that day. An empty list means that no supported day is in the range. An empty list is not a request error, and the client must not treat it as one.
 
