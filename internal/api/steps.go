@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -36,28 +37,35 @@ func (h *stepsHandler) get(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
+	out, err := h.forDay(r.Context(), day)
+	if err != nil {
+		writeStoreFailure(w, "steps", err, "")
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *stepsHandler) forDay(ctx context.Context, day time.Time) (stepsDayResponse, error) {
 	now := h.now()
 	from := day.AddDate(0, 0, -steps.HistoryDays)
 	to := day.AddDate(0, 0, 1)
 	if to.After(now) {
 		to = now.Add(time.Minute)
 	}
-	samples, err := h.st.ListStepMinutes(r.Context(), from, to)
+	samples, err := h.st.ListStepMinutes(ctx, from, to)
 	if err != nil {
-		writeStoreFailure(w, "steps", err, "")
-		return
+		return stepsDayResponse{}, err
 	}
-	goals, err := h.st.GetGoals(r.Context())
+	goals, err := h.st.GetGoals(ctx)
 	if err != nil {
-		writeStoreFailure(w, "steps", err, "")
-		return
+		return stepsDayResponse{}, err
 	}
 	var goal *int
 	if goals != nil {
 		goal = new(int(goals.Steps))
 	}
 	computed := steps.Compute(day, samples, goal, now)
-	writeJSON(w, http.StatusOK, stepsResponseOf(computed))
+	return stepsResponseOf(computed), nil
 }
 
 func stepsResponseOf(day steps.Day) stepsDayResponse {

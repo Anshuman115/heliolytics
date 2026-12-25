@@ -262,22 +262,28 @@ func (h *sleepPlanHandler) morningSummary(w http.ResponseWriter, r *http.Request
 		middleware.WriteError(w, failure)
 		return
 	}
+	out, err := h.morningSummaryDay(r.Context(), day)
+	if err != nil {
+		writeStoreFailure(w, "/api/morning-summary", err, "")
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *sleepPlanHandler) morningSummaryDay(ctx context.Context, day time.Time) (morningSummaryResponse, error) {
 	now := h.now()
 	dayKey := formatDay(day)
-	profile, err := h.st.GetProfile(r.Context())
+	profile, err := h.st.GetProfile(ctx)
 	if err != nil {
-		writeStoreFailure(w, "/api/morning-summary", err, "")
-		return
+		return morningSummaryResponse{}, err
 	}
-	goals, err := h.st.GetGoals(r.Context())
+	goals, err := h.st.GetGoals(ctx)
 	if err != nil {
-		writeStoreFailure(w, "/api/morning-summary", err, "")
-		return
+		return morningSummaryResponse{}, err
 	}
-	plan, err := h.st.GetSleepPlan(r.Context())
+	plan, err := h.st.GetSleepPlan(ctx)
 	if err != nil {
-		writeStoreFailure(w, "/api/morning-summary", err, "")
-		return
+		return morningSummaryResponse{}, err
 	}
 	today := health.DayOf(now)
 	need := profileSleepNeed(profile, today)
@@ -299,10 +305,9 @@ func (h *sleepPlanHandler) morningSummary(w http.ResponseWriter, r *http.Request
 	}
 
 	from := day.AddDate(0, 0, -(sleepPlanStreakLookback - 1))
-	metrics, err := h.st.ListSleep(r.Context(), formatDay(from), dayKey)
+	metrics, err := h.st.ListSleep(ctx, formatDay(from), dayKey)
 	if err != nil {
-		writeStoreFailure(w, "/api/morning-summary", err, "")
-		return
+		return morningSummaryResponse{}, err
 	}
 	mainByDay := mainSleepByDay(metrics)
 	if main := mainByDay[dayKey]; main != nil {
@@ -324,7 +329,7 @@ func (h *sleepPlanHandler) morningSummary(w http.ResponseWriter, r *http.Request
 		out.Deltas.WakeMin = &delta
 	}
 	out.Streak = sleepPlanStreak(plan, target, day, mainByDay)
-	writeJSON(w, http.StatusOK, out)
+	return out, nil
 }
 
 func sleepPlanWake(plan *store.SleepPlan, day time.Time) (int, bool) {

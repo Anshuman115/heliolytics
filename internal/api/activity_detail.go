@@ -155,29 +155,10 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 		writeStoreFailure(w, "activity_detail", err, "")
 		return
 	}
-	samples := append([]store.PhoneWorkoutSample(nil), workout.Samples...)
-	sort.SliceStable(samples, func(i, j int) bool { return samples[i].TS.Before(samples[j].TS) })
-	zoneSamples := make([]activitydetail.Sample, 0, len(samples))
-	loadSamples := make([]health.HeartRateSample, 0, len(samples))
-	splitSamples := make([]activitydetail.TrackSample, 0, len(samples))
-	for _, sample := range samples {
-		if !inActivityWindow(sample.TS, startedAt, endedAt) {
-			continue
-		}
-		if sample.HR != nil {
-			zoneSamples = append(zoneSamples, activitydetail.Sample{At: sample.TS, BPM: *sample.HR})
-			loadSamples = append(loadSamples, health.HeartRateSample{At: sample.TS, BPM: *sample.HR})
-		}
-		splitSamples = append(splitSamples, activitydetail.TrackSample{
-			At: sample.TS, HR: sample.HR, DistanceM: sample.DistanceM,
-		})
-	}
-	if strapStart, ok := served.StrapWorkoutStart(); ok && len(loadSamples) == 0 {
-		zoneSamples, loadSamples, err = h.strapHeartRate(ctx, strapStart, startedAt, endedAt)
-		if err != nil {
-			writeStoreFailure(w, "activity_detail", err, "")
-			return
-		}
+	zoneSamples, loadSamples, splitSamples, err := h.phoneSamples(ctx, served, workout)
+	if err != nil {
+		writeStoreFailure(w, "activity_detail", err, "")
+		return
 	}
 	profile, err := h.st.GetProfile(ctx)
 	if err != nil {
@@ -269,6 +250,38 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 		WeekSessions:  weekSessions,
 	}
 	writeJSON(w, http.StatusOK, response)
+}
+
+// phoneSamples returns the phone's heart rate and track inside the served
+// bounds. A workout without phone heart rate uses the strap's.
+func (h *metricsHandler) phoneSamples(ctx context.Context, served store.ServedActivity, workout *store.PhoneWorkout) (
+	[]activitydetail.Sample, []health.HeartRateSample, []activitydetail.TrackSample, error) {
+	startedAt, endedAt := served.Row.StartedAt.UTC(), served.Row.EndedAt.UTC()
+	samples := append([]store.PhoneWorkoutSample(nil), workout.Samples...)
+	sort.SliceStable(samples, func(i, j int) bool { return samples[i].TS.Before(samples[j].TS) })
+	zoneSamples := make([]activitydetail.Sample, 0, len(samples))
+	loadSamples := make([]health.HeartRateSample, 0, len(samples))
+	splitSamples := make([]activitydetail.TrackSample, 0, len(samples))
+	for _, sample := range samples {
+		if !inActivityWindow(sample.TS, startedAt, endedAt) {
+			continue
+		}
+		if sample.HR != nil {
+			zoneSamples = append(zoneSamples, activitydetail.Sample{At: sample.TS, BPM: *sample.HR})
+			loadSamples = append(loadSamples, health.HeartRateSample{At: sample.TS, BPM: *sample.HR})
+		}
+		splitSamples = append(splitSamples, activitydetail.TrackSample{
+			At: sample.TS, HR: sample.HR, DistanceM: sample.DistanceM,
+		})
+	}
+	if strapStart, ok := served.StrapWorkoutStart(); ok && len(loadSamples) == 0 {
+		var err error
+		zoneSamples, loadSamples, err = h.strapHeartRate(ctx, strapStart, startedAt, endedAt)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	return zoneSamples, loadSamples, splitSamples, nil
 }
 
 // strapHeartRate returns the strap's workout samples inside the served bounds.

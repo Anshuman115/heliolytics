@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"math"
 	"net/http"
 	"sort"
@@ -39,10 +40,18 @@ func (h *metricsHandler) nightVitals(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	row, err := h.mainSleepRow(r.Context(), day)
+	out, err := h.nightVitalsDay(r.Context(), day)
 	if err != nil {
 		writeStoreFailure(w, "/api/nights/{date}/vitals", err, "")
 		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *metricsHandler) nightVitalsDay(ctx context.Context, day time.Time) (nightVitalsResponse, error) {
+	row, err := h.mainSleepRow(ctx, day)
+	if err != nil {
+		return nightVitalsResponse{}, err
 	}
 	if row == nil {
 		out := nightVitalsResponse{
@@ -50,20 +59,16 @@ func (h *metricsHandler) nightVitals(w http.ResponseWriter, r *http.Request) {
 			HrSeries:     []nightVitalsPoint{},
 			BreathSeries: []nightVitalsPoint{},
 		}
-		writeJSON(w, http.StatusOK, out)
-		return
+		return out, nil
 	}
-	ctx := r.Context()
 	series, err := h.st.ListHealthSamplesCompact(ctx,
 		formatDay(health.DayOf(row.StartedAt)), formatDay(health.DayOf(row.EndedAt)))
 	if err != nil {
-		writeStoreFailure(w, "/api/nights/{date}/vitals", err, "")
-		return
+		return nightVitalsResponse{}, err
 	}
 	minutes, err := h.st.ListHeartRateMinuteMean(ctx, row.StartedAt, row.EndedAt)
 	if err != nil {
-		writeStoreFailure(w, "/api/nights/{date}/vitals", err, "")
-		return
+		return nightVitalsResponse{}, err
 	}
 	out := buildNightVitals(
 		formatDay(day),
@@ -72,7 +77,7 @@ func (h *metricsHandler) nightVitals(w http.ResponseWriter, r *http.Request) {
 		seriesSamples(series, "hrv", row.StartedAt, row.EndedAt),
 		seriesSamples(series, "resp", row.StartedAt, row.EndedAt),
 	)
-	writeJSON(w, http.StatusOK, out)
+	return out, nil
 }
 
 func seriesSamples(days []store.SeriesDay, metric string, from, to time.Time) []metricSample {
