@@ -122,7 +122,6 @@ func (h *notesHandler) readDays(ctx context.Context, in *notes.Input) error {
 	in.SleepMins = series(func(d store.DayMetric) *float64 { return intToFloat(d.SleepMins) })
 	in.SleepScore = series(func(d store.DayMetric) *float64 { return intToFloat(d.SleepScore) })
 	in.SpO2Avg = series(func(d store.DayMetric) *float64 { return round1(d.Spo2Avg) })
-	in.SpO2Min = series(func(d store.DayMetric) *float64 { return intToFloat(d.Spo2Min) })
 	in.Stress = series(func(d store.DayMetric) *float64 { return round1(d.StressAvg) })
 	in.SkinTemp = series(func(d store.DayMetric) *float64 { return round2(d.SkinTempDeviationC) })
 
@@ -133,6 +132,7 @@ func (h *notesHandler) readDays(ctx context.Context, in *notes.Input) error {
 
 	score := func(key string) *float64 { return intToFloat(byDay[key].Readiness) }
 	points, _ := buildYearTrend(yearFrom, in.Day, score, score)
+	slices.Reverse(points)
 	for _, point := range points {
 		in.RecoveryYear = append(in.RecoveryYear, notes.WeekAverage{Avg: point.Avg, Days: point.DaysWithData})
 	}
@@ -148,8 +148,11 @@ func (h *notesHandler) readDays(ctx context.Context, in *notes.Input) error {
 			week.Steps += *row.Steps
 		}
 	}
-	if last := lastWeekTotals(weekStart, recorded, nil, nil); last != nil {
-		week.LastWeek = last.Steps
+	for offset := 1; offset <= weekSummaryDays; offset++ {
+		if row := recorded[formatDay(weekStart.AddDate(0, 0, -offset))]; row.Steps != nil {
+			week.LastWeekDays++
+			week.LastWeek += *row.Steps
+		}
 	}
 	in.Week = &week
 	return nil
@@ -432,10 +435,22 @@ func (h *notesHandler) readSleepPlan(ctx context.Context, in *notes.Input, now t
 	}
 	in.HasSleepPlan = new(true)
 	in.NightsWorn, in.NightsOf = served.NightsWorn.N, served.NightsWorn.Of
-	if wake, ok := sleepPlanWake(plan, in.Today); ok {
+	if wake, ok := nextPlanWake(plan, now); ok {
 		in.PlanWake = formatClock(wake)
 	}
 	return nil
+}
+
+// nextPlanWake is the first planned wake time after now.
+func nextPlanWake(plan *store.SleepPlan, now time.Time) (int, bool) {
+	today := health.DayOf(now)
+	for offset := range 8 {
+		wake, ok := sleepPlanWake(plan, today.AddDate(0, 0, offset))
+		if ok && (offset > 0 || wake > clockMinute(now)) {
+			return wake, true
+		}
+	}
+	return 0, false
 }
 
 func (h *notesHandler) readMorning(ctx context.Context, in *notes.Input) error {

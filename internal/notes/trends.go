@@ -3,6 +3,7 @@ package notes
 import (
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/readiness"
@@ -81,10 +82,10 @@ func (in Input) trendDay(out lines) {
 // oxygenDay names one dip only when a single reading was low. Several readings
 // from 90 to 94 have no agreed line.
 func (in Input) oxygenDay() string {
-	low, ok := in.SpO2Min.today()
-	if !ok {
+	if len(in.DaySpO2) == 0 {
 		return ""
 	}
+	low := slices.Min(in.DaySpO2)
 	below := func(limit float64) int {
 		return count(in.DaySpO2, func(v float64) bool { return v < limit })
 	}
@@ -139,14 +140,14 @@ func (in Input) trendWeek(out lines) {
 	case short > 0:
 		out.add("trends.trends-sleep.w", plural(short, "short night"))
 	}
-	if lows := in.SpO2Min.last(weekDays, weekMinDays); lows != nil {
+	if days := in.SpO2Avg.last(weekDays, weekMinDays); days != nil {
 		// Several days from 90 to 94 have no agreed line.
 		switch {
-		case count(lows, below(90)) > 0:
+		case count(days, oxygenBelow(90)) > 0:
 			out.add("trends.trends-spo2.w", "dips below 90")
-		case count(lows, below(95)) == 0:
+		case count(days, oxygenBelow(95)) == 0:
 			out.add("trends.trends-spo2.w", "all in range")
-		case count(lows, below(95)) == 1:
+		case count(days, oxygenBelow(95)) == 1:
 			out.add("trends.trends-spo2.w", "a dip this week")
 		}
 	}
@@ -207,15 +208,15 @@ func (in Input) trendMonth(out lines) {
 	if in.SleepMins.last(monthDays, monthMinDays) != nil {
 		out.add("trends.trends-sleep-hrs.m", in.shortWeekday())
 	}
-	lows, averages := in.SpO2Min.last(monthDays, monthMinDays), in.SpO2Avg.last(monthDays, monthMinDays)
-	switch {
-	case lows == nil || averages == nil:
-	case count(lows, below(90)) > 0:
-		out.add("trends.trends-spo2.m", "oxygen dipped")
-	case mean(averages) < 95:
-		out.add("trends.trends-spo2.m", "oxygen low")
-	default:
-		out.add("trends.trends-spo2.m", "steady oxygen")
+	if days := in.SpO2Avg.last(monthDays, monthMinDays); days != nil {
+		switch {
+		case count(days, oxygenBelow(90)) > 0:
+			out.add("trends.trends-spo2.m", "oxygen dipped")
+		case math.Round(mean(days)*10)/10 < 95:
+			out.add("trends.trends-spo2.m", "oxygen low")
+		default:
+			out.add("trends.trends-spo2.m", "steady oxygen")
+		}
 	}
 	if stress := in.Stress.last(monthDays, monthMinDays); stress != nil {
 		// 20 and 15 of 30 days, kept as shares because a month can have gaps.
@@ -274,8 +275,8 @@ func (in Input) trendHalfYear(out lines) {
 		out.add("trends.trends-sleep.6m",
 			drift(change, -3, 3, "sleep is slipping", "sleep is steady", "sleep is climbing"))
 	}
-	if _, ok := in.SpO2Min.shift(); ok {
-		switch dips := count(in.SpO2Min.last(halfYearDays, 0), below(90)); dips {
+	if _, ok := in.SpO2Avg.shift(); ok {
+		switch dips := count(in.SpO2Avg.last(halfYearDays, 0), oxygenBelow(90)); dips {
 		case 0:
 			out.add("trends.trends-spo2.6m", "no dips")
 		case 1:
@@ -326,6 +327,11 @@ func shortNight(mins float64) bool { return mins < shortNightMins }
 
 func below(limit float64) func(float64) bool {
 	return func(v float64) bool { return v < limit }
+}
+
+// oxygenBelow compares a daily average in whole percent, as the page shows it.
+func oxygenBelow(limit float64) func(float64) bool {
+	return func(v float64) bool { return math.Round(v) < limit }
 }
 
 func pick(first bool, yes, no string) string {

@@ -18,6 +18,7 @@ const (
 	stressHighFrom   = 80
 	hardLoadFrom     = 14
 	brokenNightWakes = 3
+	weekStepsMinDays = 5
 )
 
 // Band is a usual range. A side is nil until enough nights are known.
@@ -50,12 +51,11 @@ const (
 	HoldingBack
 )
 
-// WeekSteps is the running week beside the week before it.
+// WeekSteps is the running week beside the week before it, with the number of
+// days of that week that have steps.
 type WeekSteps struct {
-	Recorded int
-	Elapsed  int
-	Steps    int
-	LastWeek *int
+	Recorded, Elapsed, Steps int
+	LastWeek, LastWeekDays   int
 }
 
 // WeekAverage is one week of the year trend.
@@ -70,13 +70,14 @@ type Input struct {
 	Day, Today time.Time
 
 	AvgHR, Breath, HRV, Load, Readiness, RestingHR Series
-	SleepMins, SleepScore, SpO2Avg, SpO2Min        Series
+	SleepMins, SleepScore, SpO2Avg                 Series
 	Stress, SkinTemp                               Series
-	RecoveryYear                                   []WeekAverage
-	RecoveryAverage                                *int
-	Workouts                                       int
-	SleepWakeMins, InBedMins                       *int
-	Week                                           *WeekSteps
+	// RecoveryYear is oldest first.
+	RecoveryYear             []WeekAverage
+	RecoveryAverage          *int
+	Workouts                 int
+	SleepWakeMins, InBedMins *int
+	Week                     *WeekSteps
 
 	// Wakes is nil when the night's stages are missing or cut short.
 	Wakes                       *int
@@ -175,9 +176,12 @@ func (in Input) today(out lines) {
 	} else if _, ok := in.HRV.today(); ok {
 		out.add("today.related-rows", in.Day.Format("Mon 2")+" on every screen")
 	}
-	if week := in.Week; week != nil && week.Recorded >= 5 && week.LastWeek != nil && *week.LastWeek > 0 {
+	// This week's gaps count as no steps, so the line never beats the page's own
+	// comparison.
+	if week := in.Week; week != nil && week.Recorded >= weekStepsMinDays &&
+		week.LastWeekDays >= weekStepsMinDays && week.LastWeek > 0 {
 		perDay := float64(week.Steps) / float64(week.Elapsed)
-		if perDay/(float64(*week.LastWeek)/7) >= 1.10 {
+		if perDay/(float64(week.LastWeek)/float64(week.LastWeekDays)) >= 1.10 {
 			out.add("today.your-week.week-story-page", "a strong week")
 		}
 	}
@@ -405,8 +409,10 @@ func (m Morning) line() string {
 		return "up early"
 	case m.AsleepMin >= m.NeedMin:
 		return "plan hit"
+	case m.NeedMin-m.AsleepMin <= 60:
+		return "a little short"
 	}
-	return "a little short"
+	return ""
 }
 
 var (

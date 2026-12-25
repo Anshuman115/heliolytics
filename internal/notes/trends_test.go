@@ -5,17 +5,16 @@ import "testing"
 type field func(*Input) *Series
 
 var (
-	breath    field = func(in *Input) *Series { return &in.Breath }
-	hrv       field = func(in *Input) *Series { return &in.HRV }
-	load      field = func(in *Input) *Series { return &in.Load }
-	recovery  field = func(in *Input) *Series { return &in.Readiness }
-	resting   field = func(in *Input) *Series { return &in.RestingHR }
-	asleep    field = func(in *Input) *Series { return &in.SleepMins }
-	sleep     field = func(in *Input) *Series { return &in.SleepScore }
-	oxygenAvg field = func(in *Input) *Series { return &in.SpO2Avg }
-	oxygenLow field = func(in *Input) *Series { return &in.SpO2Min }
-	stress    field = func(in *Input) *Series { return &in.Stress }
-	temp      field = func(in *Input) *Series { return &in.SkinTemp }
+	breath   field = func(in *Input) *Series { return &in.Breath }
+	hrv      field = func(in *Input) *Series { return &in.HRV }
+	load     field = func(in *Input) *Series { return &in.Load }
+	recovery field = func(in *Input) *Series { return &in.Readiness }
+	resting  field = func(in *Input) *Series { return &in.RestingHR }
+	asleep   field = func(in *Input) *Series { return &in.SleepMins }
+	sleep    field = func(in *Input) *Series { return &in.SleepScore }
+	oxygen   field = func(in *Input) *Series { return &in.SpO2Avg }
+	stress   field = func(in *Input) *Series { return &in.Stress }
+	temp     field = func(in *Input) *Series { return &in.SkinTemp }
 )
 
 func (f field) is(parts ...Series) func(*Input) {
@@ -31,9 +30,7 @@ func both(sets ...func(*Input)) func(*Input) {
 }
 
 func TestTrendDayLines(t *testing.T) {
-	spo2 := func(low float64, readings ...float64) func(*Input) {
-		return both(oxygenLow.is(flat(1, low)), func(in *Input) { in.DaySpO2 = readings })
-	}
+	spo2 := func(readings ...float64) func(*Input) { return func(in *Input) { in.DaySpO2 = readings } }
 	dayHRV := func(first, second float64) func(*Input) {
 		return func(in *Input) { in.DayHRV = append(values(6, first), values(6, second)...) }
 	}
@@ -48,7 +45,7 @@ func TestTrendDayLines(t *testing.T) {
 	const avg, hrvDay, breathDay = "trends.trends-avg-hr.day", "trends.trends-hrv.day", "trends.trends-breath.day"
 	const efficiency, bed, hours = "trends.trends-efficiency.day", "trends.trends-in-bed.day", "trends.trends-sleep-hrs.day"
 	const calories, hard, rhr = "trends.trends-calories.day", "trends.trends-load.day", "trends.trends-rhr.day"
-	const oxygen, broken = "trends.trends-spo2.day", "trends.trends-sleep.day"
+	const oxygenDay, broken = "trends.trends-spo2.day", "trends.trends-sleep.day"
 	check(t, []rule{
 		{"rounded", func(in *Input) { in.AvgHR = flat(1, 67.5) }, avg, "68 bpm across the day"},
 		{"no average", func(in *Input) { in.AvgHR = gap(1) }, avg, ""},
@@ -84,12 +81,12 @@ func TestTrendDayLines(t *testing.T) {
 		{"more", wakes(5), hours, "woke 5 times"},
 		{"twice is not broken", wakes(2), broken, ""},
 		{"three is broken", wakes(3), broken, "woke 3 times"},
-		{"in range", spo2(95, 95, 97), oxygen, "all night in range"},
-		{"one low reading", spo2(94, 94, 97), oxygen, "one dip below 95"},
-		{"several low readings", spo2(90, 94, 90), oxygen, ""},
-		{"one very low reading", spo2(89, 89, 94), oxygen, "one dip below 90"},
-		{"several very low", spo2(88, 88, 89), oxygen, "dips below 90"},
-		{"no minimum", func(*Input) {}, oxygen, ""},
+		{"in range", spo2(95, 97), oxygenDay, "all night in range"},
+		{"one low reading", spo2(94, 97), oxygenDay, "one dip below 95"},
+		{"several low readings", spo2(94, 90), oxygenDay, ""},
+		{"one very low reading", spo2(89, 94), oxygenDay, "one dip below 90"},
+		{"several very low", spo2(88, 89), oxygenDay, "dips below 90"},
+		{"no readings", func(*Input) {}, oxygenDay, ""},
 	})
 }
 
@@ -129,10 +126,11 @@ func TestTrendWeekLines(t *testing.T) {
 		{"two short", asleep.is(flat(5, 420), flat(2, 419)), sleepW, "two short nights"},
 		{"three short", asleep.is(flat(4, 420), flat(3, 419)), sleepW, "3 short nights"},
 		{"three nights", asleep.is(flat(3, 100)), sleepW, ""},
-		{"in range", oxygenLow.is(flat(7, 95)), oxygenW, "all in range"},
-		{"one dip", oxygenLow.is(flat(6, 95), flat(1, 90)), oxygenW, "a dip this week"},
-		{"several dips", oxygenLow.is(flat(5, 95), flat(2, 94)), oxygenW, ""},
-		{"below ninety", oxygenLow.is(flat(5, 95), flat(1, 94), flat(1, 89)), oxygenW, "dips below 90"},
+		{"in range", oxygen.is(flat(7, 95)), oxygenW, "all in range"},
+		{"shown as 95", oxygen.is(flat(6, 98), flat(1, 94.6)), oxygenW, "all in range"},
+		{"one dip", oxygen.is(flat(6, 95), flat(1, 90)), oxygenW, "a dip this week"},
+		{"several dips", oxygen.is(flat(5, 95), flat(2, 94)), oxygenW, ""},
+		{"below ninety", oxygen.is(flat(5, 95), flat(1, 94), flat(1, 89)), oxygenW, "dips below 90"},
 		{"calm", stress.is(flat(5, 39), flat(2, 40)), stressW, "calm week"},
 		{"some", stress.is(flat(4, 39), flat(3, 40)), stressW, "some stress"},
 		{"tense", stress.is(flat(6, 39), flat(1, 80)), stressW, "a tense week"},
@@ -184,10 +182,10 @@ func TestTrendMonthLines(t *testing.T) {
 		{"friday wins a tie", shortOn(0, 7, 14, 1, 8, 15), hoursM, "short Fridays"},
 		{"more thursdays", shortOn(0, 7, 14, 1, 8, 15, 22), hoursM, "short Thursdays"},
 		{"nineteen nights", asleep.is(flat(19, 100)), hoursM, ""},
-		{"steady", both(oxygenLow.is(flat(30, 90)), oxygenAvg.is(flat(30, 95))), oxygenM, "steady oxygen"},
-		{"dipped", both(oxygenLow.is(flat(29, 90), flat(1, 89)), oxygenAvg.is(flat(30, 95))), oxygenM, "oxygen dipped"},
-		{"low", both(oxygenLow.is(flat(30, 90)), oxygenAvg.is(flat(30, 94.9))), oxygenM, "oxygen low"},
-		{"no averages", oxygenLow.is(flat(30, 90)), oxygenM, ""},
+		{"steady", oxygen.is(flat(30, 95)), oxygenM, "steady oxygen"},
+		{"dipped", oxygen.is(flat(29, 98), flat(1, 89)), oxygenM, "oxygen dipped"},
+		{"low", oxygen.is(flat(30, 94.9)), oxygenM, "oxygen low"},
+		{"nineteen days", oxygen.is(flat(19, 98)), oxygenM, ""},
 		{"mostly low", stress.is(flat(10, 40), flat(20, 39)), stressM, "mostly low"},
 		{"mixed", stress.is(flat(15, 40), flat(15, 39)), stressM, "mixed month"},
 		{"up", stress.is(flat(16, 40), flat(14, 39)), stressM, "stress is up"},
@@ -234,10 +232,10 @@ func TestTrendLongLines(t *testing.T) {
 		{"steady", halves(sleep, 80, 83), sleep6, "sleep is steady"},
 		{"climbing", halves(sleep, 80, 84), sleep6, "sleep is climbing"},
 		{"slipping", halves(sleep, 84, 80), sleep6, "sleep is slipping"},
-		{"no dips", halves(oxygenLow, 90, 90), oxygen6, "no dips"},
-		{"one dip", oxygenLow.is(flat(179, 90), flat(1, 89)), oxygen6, "one dip below 90"},
-		{"dips", oxygenLow.is(flat(12, 89), flat(168, 90)), oxygen6, "12 dips below 90"},
-		{"half a history", oxygenLow.is(flat(90, 90)), oxygen6, ""},
+		{"no dips", halves(oxygen, 90, 90), oxygen6, "no dips"},
+		{"one dip", oxygen.is(flat(179, 90), flat(1, 89)), oxygen6, "one dip below 90"},
+		{"dips", oxygen.is(flat(12, 89), flat(168, 90)), oxygen6, "12 dips below 90"},
+		{"half a history", oxygen.is(flat(90, 90)), oxygen6, ""},
 		{"calmer", halves(stress, 40, 37), stress6, "calmer lately"},
 		{"rising", halves(stress, 37, 40), stress6, "stress is rising"},
 		{"steady", halves(stress, 38, 40), stress6, "holding steady"},

@@ -134,7 +134,7 @@ The app can record a workout on the phone and on the strap at once. A strap `wor
 
 The pair is served once, with the phone id, sport, times, route, sets, pauses and distance. The strap copy fills `trainingEffect`, `recoveryHours`, `hrDropBpm`, and the steps, average, maximum and minimum heart rate the phone lacks. A phone workout without heart-rate samples takes the strap's workout samples for zones, training load and estimated calories. The strap's calories, when it has them, are the pair's `calories` in the list and the detail (`caloriesEstimated` false) and count in the day's `workoutCalories` and energy; a trim keeps them whole, as for a strap workout.
 
-The phone workout's edits cover the pair: a delete hides both copies, also when the strap copy syncs later, a restore brings the one entry back, and a trim also bounds the strap figures. Edits stored on the strap id before the join are ignored. The strap id of a pair is not served: detail and every write on it answer 404 `not_found`. While the phone workout is unfinished, the strap copy is listed on its own; it joins when the phone workout finishes.
+The phone workout's edits cover the pair: a delete hides both copies, also when the strap copy syncs later, a restore brings the one entry back, and a trim also bounds the strap figures. Edits stored on the strap id before the join are ignored. A phone workout that was deleted before the server joined copies keeps its strap copy listed on its own, as it was; the `strap_copy_kept` mark in `activity_edits` says so, and a restore clears it and joins the pair. The strap id of a pair is not served: detail and every write on it answer 404 `not_found`. While the phone workout is unfinished, the strap copy is listed on its own; it joins when the phone workout finishes.
 
 The strap sends a step total only for some sports, such as walks and runs. For any other strap workout, the list and the detail serve `steps` as the sum of the stored step minutes inside its served bounds, or null when no minute is stored there.
 
@@ -262,7 +262,7 @@ Slots:
 | `trends.<row>.<period>` | A trend row such as `trends-hrv` for `day`, `w`, `m`, `6m` or `y` |
 | `workouts.summary.<activityId>` | One activity of the day |
 
-A week needs 4 recorded days and a month 20. `6m` compares the last 90 days with the 90 before, and `y` the last 13 weeks with the first 13; each part needs 14 recorded days.
+A week needs 4 recorded days and a month 20. The SpO2 lines for `w`, `m` and `6m` read the daily averages, and the `day` line the day's own readings. `6m` compares the last 90 days with the 90 before, and `y` the last 13 weeks with the first 13; each part needs 14 recorded days.
 
 ## Workout plans
 

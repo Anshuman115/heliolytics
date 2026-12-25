@@ -85,9 +85,9 @@ func TestTodayLines(t *testing.T) {
 			}
 		}
 	}
-	steps := func(recorded, elapsed, total, last int) func(*Input) {
+	steps := func(recorded, elapsed, total, last, lastDays int) func(*Input) {
 		return func(in *Input) {
-			in.Week = &WeekSteps{Recorded: recorded, Elapsed: elapsed, Steps: total, LastWeek: &last}
+			in.Week = &WeekSteps{Recorded: recorded, Elapsed: elapsed, Steps: total, LastWeek: last, LastWeekDays: lastDays}
 		}
 	}
 	check(t, []rule{
@@ -110,12 +110,15 @@ func TestTodayLines(t *testing.T) {
 		{"no usual range", func(in *Input) { in.NightHRV = values(20, 45) }, rows, ""},
 		{"past day", func(in *Input) { in.HRV = flat(1, 45); pastDay(in) }, rows, "Fri 25 on every screen"},
 
-		{"full week on the limit", steps(7, 7, 77000, 70000), week, "a strong week"},
-		{"flat week", steps(7, 7, 76000, 70000), week, ""},
-		{"running week per day", steps(5, 5, 55000, 70000), week, "a strong week"},
-		{"four recorded", steps(4, 7, 99000, 70000), week, ""},
+		{"full week on the limit", steps(7, 7, 77000, 70000, 7), week, "a strong week"},
+		{"flat week", steps(7, 7, 76000, 70000, 7), week, ""},
+		{"running week per day", steps(5, 5, 55000, 70000, 7), week, "a strong week"},
+		{"four recorded", steps(4, 7, 99000, 70000, 7), week, ""},
+		{"missing days last week", steps(7, 7, 73500, 50000, 5), week, ""},
+		{"five days last week", steps(7, 7, 77000, 50000, 5), week, "a strong week"},
+		{"four days last week", steps(7, 7, 99000, 40000, 4), week, ""},
 		{"no last week", func(in *Input) { in.Week = &WeekSteps{Recorded: 7, Elapsed: 7, Steps: 9} }, week, ""},
-		{"empty last week", steps(7, 7, 99000, 0), week, ""},
+		{"empty last week", steps(7, 7, 99000, 0, 7), week, ""},
 	})
 }
 
@@ -265,7 +268,8 @@ func TestSleepLines(t *testing.T) {
 		{"late wins", woke(60, 30, 500), morning, "late night"},
 		{"early wins", woke(59, 10, 500), morning, "up early"},
 		{"hit", woke(59, 9, 480), morning, "plan hit"},
-		{"short", woke(0, 0, 479), morning, "a little short"},
+		{"an hour short", woke(0, 0, 420), morning, "a little short"},
+		{"more than an hour short", woke(0, 0, 419), morning, ""},
 		{"no plan", func(*Input) {}, morning, ""},
 
 		{"learning", planned(13, "06:30"), plan, "learning you"},

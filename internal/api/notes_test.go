@@ -9,6 +9,7 @@ import (
 
 	"github.com/Anshuman115/heliolytics/internal/auth"
 	"github.com/Anshuman115/heliolytics/internal/health"
+	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
 func getNotes(t *testing.T, handler http.Handler, target string) *httptest.ResponseRecorder {
@@ -125,5 +126,87 @@ func TestNotesEmptyFutureAndInvalidDay(t *testing.T) {
 		if code := errorCode(t, recorder); code != "invalid_date" {
 			t.Fatalf("%s code = %q", target, code)
 		}
+	}
+}
+
+// TestNotesFollowTheTrendRoutes seeds the year of days before 30 November.
+func TestNotesFollowTheTrendRoutes(t *testing.T) {
+	handler, st := checkInsMux(t)
+	seedSession(t, st, "notes-trends")
+	seed(t, st, `INSERT INTO strap_readiness
+		(scored_at, strap_updated_at, tz_quarter_hours, status, sleep_hrv_ms, sleep_rhr_bpm, insight_id,
+		 algorithm_major, algorithm_minor, score, tail, session_id, observed_at)
+		SELECT day AT TIME ZONE 'Asia/Kolkata', 1, 22, 0, 60, 55, 1, 4, 3,
+			CASE WHEN day < '2026-06-01' THEN 60 ELSE 80 END,
+			decode(repeat('00', 22), 'hex'), 'notes-trends', day AT TIME ZONE 'Asia/Kolkata'
+		FROM generate_series('2025-12-01'::timestamp, '2026-11-30', '1 day') AS day`)
+	// Low single readings with high daily averages, as the trend pages show them.
+	seed(t, st, `INSERT INTO daily_metrics (day_key, spo2_avg, spo2_min)
+		SELECT day::date, 98, 88 FROM generate_series('2026-06-01'::timestamp, '2026-11-30', '1 day') AS day`)
+
+	body := notesOf(t, handler, "2026-11-30")
+	for slot, want := range map[string]string{
+		"trends.trends-recovery.y":  "a rising year",
+		"trends.trends-recovery.6m": "holding steady",
+		"trends.trends-spo2.w":      "all in range",
+		"trends.trends-spo2.m":      "steady oxygen",
+		"trends.trends-spo2.6m":     "no dips",
+		"trends.trends-spo2.day":    "",
+	} {
+		if got := body.Notes[slot]; got != want {
+			t.Errorf("%s = %q, want %q", slot, got, want)
+		}
+	}
+}
+
+func TestStrongWeekNeedsEnoughDaysLastWeek(t *testing.T) {
+	const slot = "today.your-week.week-story-page"
+	// 29 November is a Sunday, the last day of a week from Monday.
+	for name, tc := range map[string]struct {
+		lastWeekFrom string
+		steps        int
+		want         string
+	}{
+		"five days, the same pace": {"2026-11-18", 10000, ""},
+		"five days, a faster pace": {"2026-11-18", 11000, "a strong week"},
+		"four days":                {"2026-11-19", 20000, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler, st := checkInsMux(t)
+			seed(t, st, `INSERT INTO daily_metrics (day_key, steps)
+				SELECT day::date, CASE WHEN day < '2026-11-23' THEN 10000 ELSE $2::int END
+				FROM generate_series($1::timestamp, '2026-11-29', '1 day') AS day`, tc.lastWeekFrom, tc.steps)
+			if got := notesOf(t, handler, "2026-11-29").Notes[slot]; got != tc.want {
+				t.Fatalf("%s = %q, want %q", slot, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNextPlanWake(t *testing.T) {
+	everyDay := store.SleepPlan{WakeWeekday: "06:30", WakeWeekend: "08:00", DaysMask: "1111111"}
+	workdays, never, fridays := everyDay, everyDay, everyDay
+	workdays.DaysMask, never.DaysMask, fridays.DaysMask = "1111100", "0000000", "0000100"
+	friday := time.Date(2026, time.December, 25, 0, 0, 0, 0, health.IST)
+	for name, tc := range map[string]struct {
+		plan store.SleepPlan
+		now  time.Time
+		want string
+	}{
+		"still ahead today":       {everyDay, friday.Add(6*time.Hour + 29*time.Minute), "06:30"},
+		"passed, weekend is next": {everyDay, friday.Add(6*time.Hour + 30*time.Minute), "08:00"},
+		"passed, weekend off":     {workdays, friday.Add(20 * time.Hour), "06:30"},
+		"a week away":             {fridays, friday.Add(20 * time.Hour), "06:30"},
+		"no days":                 {never, friday, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := ""
+			if wake, ok := nextPlanWake(&tc.plan, tc.now); ok {
+				got = formatClock(wake)
+			}
+			if got != tc.want {
+				t.Fatalf("next wake = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
