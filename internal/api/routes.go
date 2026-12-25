@@ -218,10 +218,10 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	checkIns := &checkInsHandler{st: st, now: now}
 	workouts := &workoutsHandler{st: st, now: now}
 	workoutPlans := &workoutPlansHandler{st: st, now: now}
-	notes := &notesHandler{st: st, now: now}
 	sleepPlan := &sleepPlanHandler{st: st, now: now}
 	stepsDay := &stepsHandler{st: st, now: now}
 	yourNormal := &yourNormalHandler{st: st, now: now}
+	notes := &notesHandler{st: st, now: now, metrics: metrics, normal: yourNormal, steps: stepsDay, sleepPlan: sleepPlan}
 	version := versionResponse{Product: "heliolytics", Version: optionalString(cfg.Version), APIVersion: apiVersion,
 		Commit: optionalString(cfg.Commit), BuiltAt: optionalString(cfg.BuiltAt)}
 	policy := middleware.IPPolicy{TrustProxy: cfg.TrustProxy, Trusted: cfg.TrustedProxyCIDRs}

@@ -200,7 +200,7 @@ func awakeAfterOnset(stages []health.SleepStagePoint) *int {
 	}
 	var total time.Duration
 	for _, stage := range stages[onset:] {
-		if stage.Type == 7 {
+		if stage.Type == stageAwake {
 			total += stage.End.Sub(stage.Start)
 		}
 	}

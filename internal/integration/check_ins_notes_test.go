@@ -132,11 +132,10 @@ func TestCheckInsRouteLifecycleAndValidation(t *testing.T) {
 	}
 }
 
-func TestNotesRouteSeededSlotsAndEmptyDay(t *testing.T) {
+func TestNotesRouteWorkedOutAndEmptyDay(t *testing.T) {
 	s := newStack(t)
-	execute(t, s, `INSERT INTO notes (day_key, slot, text) VALUES
-		('2026-11-30', 'today.today', 'you today'),
-		('2026-11-30', 'health-metrics.steps', 'a short walk helps')`)
+	execute(t, s, `INSERT INTO notes (day_key, slot, text) VALUES ('2026-11-30', 'today.today', 'you today')`)
+	execute(t, s, `INSERT INTO daily_metrics (day_key, stress_avg, workout_count) VALUES ('2026-11-30', 30, 1)`)
 
 	rec := s.get(t, dashboardClient, "/api/notes", "date=2026-11-30")
 	if rec.Code != http.StatusOK {
@@ -149,9 +148,10 @@ func TestNotesRouteSeededSlotsAndEmptyDay(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode notes: %v", err)
 	}
-	if body.DayKey != "2026-11-30" || len(body.Notes) != 2 ||
-		body.Notes["today.today"] != "you today" ||
-		body.Notes["health-metrics.steps"] != "a short walk helps" {
+	if body.DayKey != "2026-11-30" || len(body.Notes) != 3 ||
+		body.Notes["day-details.stress"] != "calm day" ||
+		body.Notes["trends.trends-stress.day"] != "calm day" ||
+		body.Notes["trends.trends-calories.day"] != "one session logged" {
 		t.Fatalf("notes = %+v", body)
 	}
 

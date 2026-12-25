@@ -249,7 +249,20 @@ A `PUT /api/profile` that changes `birthDate`, `sex`, `heightCm`, `weightKg` or 
 
 `PUT /api/check-ins/{date}` accepts `{"score":N}` where `N` is a JSON integer from 1 to 5. Any other score, wrong type, missing or extra key gets 400 `invalid_body`. A malformed or missing date gets 400 `invalid_date`. Success returns 204. The server sets `answeredAt` on the first save and when the score changes; repeating the same score keeps the stored `answeredAt`. A rejected write changes nothing.
 
-`GET /api/notes?date=YYYY-MM-DD` serves one IST day, today when `date` is absent, and validates `date` like check-ins. It returns `dayKey` and `notes`, an object keyed by slot with the text line. A day without notes returns `notes` as `{}`. There is no write route; rows come from import and are copied by rebuild.
+`GET /api/notes?date=YYYY-MM-DD` serves one IST day, today when `date` is absent, and validates `date` like check-ins. It returns `dayKey` and `notes`, an object keyed by slot with the text line. The server works the lines out on each request from the values the other routes serve, and stores nothing. A slot whose values are missing has no key, a day without lines returns `notes` as `{}`, and a source that cannot be read only leaves its own lines out.
+
+Slots:
+
+| Slot | Line about |
+|---|---|
+| `today.today`, `today.related-rows`, `today.your-week.week-story-page` | The day, its HRV night and the running week |
+| `day-details.body`, `.day`, `.stress`, `.t3-recovery`, `.t4-night` | Overnight signals out of range, load, stress, recovery and wakes |
+| `health-metrics.breathing-disturbances`, `.distance`, `.night-vitals`, `.on-your-feet`, `.regularity`, `.steps`, `.time-to-recover.hours-left` | The matching screen |
+| `sleep.morning-summary`, `.sleep-plan`, `.wake-buzz`, `.adjust-sleep.02-nap-trim`, `.what-shaped-the-score.00-time-asleep-staying-asleep-rated` | The night, its plan, a day's only nap and the sleep score factors |
+| `trends.<row>.<period>` | A trend row such as `trends-hrv` for `day`, `w`, `m`, `6m` or `y` |
+| `workouts.summary.<activityId>` | One activity of the day |
+
+A week needs 4 recorded days and a month 20. `6m` compares the last 90 days with the 90 before, and `y` the last 13 weeks with the first 13; each part needs 14 recorded days.
 
 ## Workout plans
 
