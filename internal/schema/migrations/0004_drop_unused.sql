@@ -51,7 +51,9 @@ ALTER TABLE workout_observations
   DROP COLUMN sport_subtype, DROP COLUMN total_duration_s,
   DROP COLUMN anaerobic_te, DROP COLUMN training_load;
 
-ALTER TABLE phone_workouts DROP COLUMN effort, DROP COLUMN laps, DROP COLUMN updated_at;
+ALTER TABLE phone_workouts
+  DROP COLUMN effort, DROP COLUMN laps, DROP COLUMN updated_at,
+  DROP COLUMN plan, DROP COLUMN events, DROP COLUMN peak_hr_by_round;
 ALTER TABLE activity_edits DROP COLUMN strap_copy_kept, DROP COLUMN updated_at;
 ALTER TABLE sleep_edits DROP COLUMN updated_at;
 
@@ -60,4 +62,5 @@ ALTER TABLE daily_energy DROP COLUMN minutes_with_data;
 ALTER TABLE coverage DROP COLUMN updated_at;
 ALTER TABLE transfer_cursors DROP COLUMN updated_at;
 ALTER TABLE profile DROP COLUMN updated_at;
+ALTER TABLE sleep_plan DROP COLUMN updated_at;
 ALTER TABLE habit_age_weeks DROP COLUMN updated_at;

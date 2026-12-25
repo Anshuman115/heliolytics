@@ -13,98 +13,35 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
-type activitySetResponse struct {
-	N        *int     `json:"n"`
-	Reps     *int     `json:"reps"`
-	Kg       *float64 `json:"kg"`
-	At       *string  `json:"at"`
-	Exercise *string  `json:"exercise"`
-	Done     *bool    `json:"done"`
-	RestSec  *int     `json:"restSec"`
-}
-
-type activityRoundResponse struct {
-	Round       int  `json:"round"`
-	Bpm         int  `json:"bpm"`
-	RestDropBpm *int `json:"restDropBpm"`
-}
-
 type activityDetailResponse struct {
-	ID                  string                  `json:"id"`
-	Kind                string                  `json:"kind"`
-	DayKey              string                  `json:"dayKey"`
-	StartedAt           string                  `json:"startedAt"`
-	EndedAt             string                  `json:"endedAt"`
-	OriginalStart       string                  `json:"originalStart"`
-	OriginalEnd         string                  `json:"originalEnd"`
-	DurationSec         int                     `json:"durationSec"`
-	SportType           int                     `json:"sportType"`
-	SportName           string                  `json:"sportName"`
-	SportID             *string                 `json:"sportId"`
-	DistanceM           *int                    `json:"distanceM"`
-	Calories            *int                    `json:"calories"`
-	AvgHr               *int                    `json:"avgHr"`
-	MaxHr               *int                    `json:"maxHr"`
-	MinHr               *int                    `json:"minHr"`
-	Steps               *int                    `json:"steps"`
-	HasDetail           bool                    `json:"hasDetail"`
-	Source              string                  `json:"source"`
-	CaloriesEstimated   bool                    `json:"caloriesEstimated"`
-	Zones               []activitydetail.Zone   `json:"zones"`
-	Splits              []activitydetail.Split  `json:"splits"`
-	Sets                []activitySetResponse   `json:"sets"`
-	Rounds              []activityRoundResponse `json:"rounds"`
-	TrainingLoad        *float64                `json:"trainingLoad"`
-	TrainingEffect      *float64                `json:"trainingEffect"`
-	RecoveryHours       *int                    `json:"recoveryHours"`
-	HrDropBpm           *int                    `json:"hrDropBpm"`
-	LoadUsual           *float64                `json:"loadUsual"`
-	CompareToLast       *activitydetail.Compare `json:"compareToLast"`
-	WeekSessions        int                     `json:"weekSessions"`
-	Vo2Max              *float64                `json:"vo2Max"`
-	ElevationGainM      *int                    `json:"elevationGainM"`
-	IntensityLabel      *string                 `json:"intensityLabel"`
-	LoadLabel           *string                 `json:"loadLabel"`
-	TrainingEffectLabel *string                 `json:"trainingEffectLabel"`
-	HrDropLabel         *string                 `json:"hrDropLabel"`
-	AvgRestLabel        *string                 `json:"avgRestLabel"`
-	WorkSec             *int                    `json:"workSec"`
-	RestSec             *int                    `json:"restSec"`
-	BreathRpm           *float64                `json:"breathRpm"`
-	MindfulWeek         *activityMindfulWeek    `json:"mindfulWeek"`
-	AvgRestSec          *int                    `json:"avgRestSec"`
-	AvgRestDropBpm      *int                    `json:"avgRestDropBpm"`
-}
-
-type activityMindfulWeek struct {
-	Done  *int `json:"done"`
-	Total *int `json:"total"`
-}
-
-type phonePlanPayload struct {
-	Exercise *string `json:"exercise"`
-}
-
-type phoneEventPayload struct {
-	Type string     `json:"type"`
-	N    *int       `json:"n"`
-	Reps *int       `json:"reps"`
-	Kg   *float64   `json:"kg"`
-	At   *time.Time `json:"at"`
-}
-
-type phonePeakPayload struct {
-	Round int `json:"round"`
-	Bpm   int `json:"bpm"`
-}
-
-type phoneDetailParts struct {
-	exercise *string
-	events   []phoneEventPayload
-	sets     []activitySetResponse
-	lifts    []activitydetail.LiftSet
-	rounds   []activityRoundResponse
-	pauses   []health.Pause
+	ID                string                  `json:"id"`
+	Kind              string                  `json:"kind"`
+	DayKey            string                  `json:"dayKey"`
+	StartedAt         string                  `json:"startedAt"`
+	EndedAt           string                  `json:"endedAt"`
+	OriginalStart     string                  `json:"originalStart"`
+	OriginalEnd       string                  `json:"originalEnd"`
+	DurationSec       int                     `json:"durationSec"`
+	SportType         int                     `json:"sportType"`
+	SportName         string                  `json:"sportName"`
+	SportID           *string                 `json:"sportId"`
+	DistanceM         *int                    `json:"distanceM"`
+	Calories          *int                    `json:"calories"`
+	AvgHr             *int                    `json:"avgHr"`
+	MaxHr             *int                    `json:"maxHr"`
+	MinHr             *int                    `json:"minHr"`
+	Steps             *int                    `json:"steps"`
+	HasDetail         bool                    `json:"hasDetail"`
+	Source            string                  `json:"source"`
+	CaloriesEstimated bool                    `json:"caloriesEstimated"`
+	Zones             []activitydetail.Zone   `json:"zones"`
+	Splits            []activitydetail.Split  `json:"splits"`
+	TrainingLoad      *float64                `json:"trainingLoad"`
+	TrainingEffect    *float64                `json:"trainingEffect"`
+	RecoveryHours     *int                    `json:"recoveryHours"`
+	HrDropBpm         *int                    `json:"hrDropBpm"`
+	LoadUsual         *float64                `json:"loadUsual"`
+	CompareToLast     *activitydetail.Compare `json:"compareToLast"`
 }
 
 func (h *metricsHandler) activityDetail(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +87,7 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 	}
 	startedAt := served.Row.StartedAt.UTC()
 	endedAt := served.Row.EndedAt.UTC()
-	parts, err := parsePhoneDetail(workout)
+	pauses, err := decodePauses(workout.Pauses)
 	if err != nil {
 		writeStoreFailure(w, "activity_detail", err, "")
 		return
@@ -176,12 +113,6 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 		return
 	}
 	trainingLoad, loadUsual := loads.figures(served.ID, startedAt, loadSamples)
-	sportID := workout.SportID
-	weekSessions, err := h.activityWeekSessions(ctx, startedAt, &sportID, 0)
-	if err != nil {
-		writeStoreFailure(w, "activity_detail", err, "")
-		return
-	}
 	dayKey := health.DayOf(startedAt).Format(health.DateLayout)
 	duration, err := served.DurationSec()
 	if err != nil {
@@ -195,23 +126,18 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if previous != nil {
-		_, previousLifts, err := parsePhoneEvents(previous.Events)
-		if err != nil {
-			writeStoreFailure(w, "activity_detail", err, "")
-			return
-		}
 		compare = activitydetail.CompareWorkouts(
 			activitydetail.WorkoutCompare{
 				ID: served.ID, DayKey: dayKey, DurationSec: duration,
-				DistanceM: workout.DistanceM, AvgHR: served.Row.AvgHR, Sets: parts.lifts,
+				DistanceM: workout.DistanceM, AvgHR: served.Row.AvgHR,
 			},
 			activitydetail.WorkoutCompare{
 				ID: previous.ID, DayKey: health.DayOf(previous.StartedAt).Format(health.DateLayout),
 				DurationSec: previous.DurationSec,
-				DistanceM:   previous.DistanceM, AvgHR: previous.AvgHR, Sets: previousLifts,
+				DistanceM:   previous.DistanceM, AvgHR: previous.AvgHR,
 			})
 	}
-	splits := activitydetail.Splits(splitSamples, parts.pauses, startedAt, endedAt, maxHrBpm, zoneStarts(profile))
+	splits := activitydetail.Splits(splitSamples, pauses, startedAt, endedAt, maxHrBpm, zoneStarts(profile))
 	figures, err := h.st.WorkoutRecovery(ctx, served)
 	if err != nil {
 		writeStoreFailure(w, "activity_detail", err, "")
@@ -227,7 +153,7 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 	}
 	calories, estimated := served.Row.Calories, false
 	if calories == nil {
-		calories, estimated = phoneWorkoutKcal(profile, zoneSamples, parts.pauses, startedAt, endedAt), true
+		calories, estimated = phoneWorkoutKcal(profile, zoneSamples, pauses, startedAt, endedAt), true
 	}
 	response := activityDetailResponse{
 		ID: served.ID, Kind: health.KindWorkout, DayKey: dayKey,
@@ -242,12 +168,9 @@ func (h *metricsHandler) servePhoneDetail(w http.ResponseWriter, r *http.Request
 		Calories:      calories,
 		Zones:         activitydetail.Zones(zoneSamples, maxHrBpm, zoneStarts(profile)),
 		Splits:        splits,
-		Sets:          parts.sets,
-		Rounds:        parts.rounds,
 		TrainingLoad:  trainingLoad,
 		LoadUsual:     loadUsual,
 		CompareToLast: compare,
-		WeekSessions:  weekSessions,
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -334,11 +257,6 @@ func (h *metricsHandler) serveStrapDetail(w http.ResponseWriter, r *http.Request
 		return
 	}
 	trainingLoad, loadUsual := loads.figures(served.ID, startedAt, loadSamples)
-	weekSessions, err := h.activityWeekSessions(ctx, startedAt, nil, row.SportType)
-	if err != nil {
-		writeStoreFailure(w, "activity_detail", err, "")
-		return
-	}
 	dayKey := health.DayOf(startedAt).Format(health.DateLayout)
 	duration, err := served.DurationSec()
 	if err != nil {
@@ -398,7 +316,6 @@ func (h *metricsHandler) serveStrapDetail(w http.ResponseWriter, r *http.Request
 		HrDropBpm:         figures.HRDropBpm,
 		LoadUsual:         loadUsual,
 		CompareToLast:     compare,
-		WeekSessions:      weekSessions,
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -435,31 +352,20 @@ func (h *metricsHandler) serveManualDetail(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	trainingLoad, loadUsual := loads.figures(served.ID, startedAt, samples)
-	weekSessions := 0
 	var compare *activitydetail.Compare
 	if served.SportID != nil {
-		weekSessions, err = h.activityWeekSessions(ctx, startedAt, served.SportID, 0)
-		if err != nil {
-			writeStoreFailure(w, "activity_detail", err, "")
-			return
-		}
 		previous, err := h.st.LatestSportWorkoutBefore(ctx, *served.SportID, startedAt)
 		if err != nil {
 			writeStoreFailure(w, "activity_detail", err, "")
 			return
 		}
 		if previous != nil {
-			_, previousLifts, err := parsePhoneEvents(previous.Events)
-			if err != nil {
-				writeStoreFailure(w, "activity_detail", err, "")
-				return
-			}
 			compare = activitydetail.CompareWorkouts(
 				activitydetail.WorkoutCompare{ID: served.ID, DayKey: dayKey, DurationSec: duration, AvgHR: served.Row.AvgHR},
 				activitydetail.WorkoutCompare{
 					ID: previous.ID, DayKey: health.DayOf(previous.StartedAt).Format(health.DateLayout),
 					DurationSec: previous.DurationSec,
-					DistanceM:   previous.DistanceM, AvgHR: previous.AvgHR, Sets: previousLifts,
+					DistanceM:   previous.DistanceM, AvgHR: previous.AvgHR,
 				})
 		}
 	}
@@ -473,7 +379,7 @@ func (h *metricsHandler) serveManualDetail(w http.ResponseWriter, r *http.Reques
 		Zones:         activitydetail.MinuteZones(zoneSamples, maxHrBpm, zoneStarts(profile)),
 		TrainingLoad:  trainingLoad,
 		LoadUsual:     loadUsual,
-		CompareToLast: compare, WeekSessions: weekSessions,
+		CompareToLast: compare,
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -496,92 +402,11 @@ func activityTrainingEffect(value *float64) *float64 {
 	return &rounded
 }
 
-func parsePhoneEvents(raw []byte) ([]phoneEventPayload, []activitydetail.LiftSet, error) {
+func decodePauses(raw []byte) ([]health.Pause, error) {
 	if len(raw) == 0 {
-		return nil, nil, nil
+		return nil, nil
 	}
-	var events []phoneEventPayload
-	if err := json.Unmarshal(raw, &events); err != nil {
-		return nil, nil, err
-	}
-	var lifts []activitydetail.LiftSet
-	for _, event := range events {
-		if event.Type == "set" {
-			lifts = append(lifts, activitydetail.LiftSet{Kg: event.Kg, Reps: event.Reps})
-		}
-	}
-	return events, lifts, nil
-}
-
-func parsePhoneDetail(workout *store.PhoneWorkout) (phoneDetailParts, error) {
-	var out phoneDetailParts
-	if len(workout.Plan) > 0 {
-		var plan phonePlanPayload
-		if err := json.Unmarshal(workout.Plan, &plan); err != nil {
-			return out, err
-		}
-		out.exercise = plan.Exercise
-	}
-	events, lifts, err := parsePhoneEvents(workout.Events)
-	if err != nil {
-		return out, err
-	}
-	out.events = events
-	out.lifts = lifts
-	for _, event := range events {
-		if event.Type != "set" {
-			continue
-		}
-		set := activitySetResponse{
-			N: event.N, Reps: event.Reps, Kg: event.Kg, Exercise: out.exercise,
-		}
-		if event.At != nil {
-			at := formatInstant(*event.At)
-			set.At = &at
-		}
-		out.sets = append(out.sets, set)
-	}
-	if len(workout.PeakHRByRound) > 0 {
-		var peaks []phonePeakPayload
-		if err := json.Unmarshal(workout.PeakHRByRound, &peaks); err != nil {
-			return out, err
-		}
-		for _, peak := range peaks {
-			out.rounds = append(out.rounds, activityRoundResponse{Round: peak.Round, Bpm: peak.Bpm})
-		}
-	}
-	if len(workout.Pauses) > 0 {
-		if err := json.Unmarshal(workout.Pauses, &out.pauses); err != nil {
-			return out, err
-		}
-	}
-	return out, nil
-}
-
-func (h *metricsHandler) activityWeekSessions(ctx context.Context, startedAt time.Time,
-	phoneSportID *string, sportType int) (int, error) {
-	day := health.DayOf(startedAt)
-	offset := (int(day.Weekday()) + 6) % 7
-	monday := day.AddDate(0, 0, -offset)
-	sunday := monday.AddDate(0, 0, 6)
-	activities, err := h.st.ListActivities(ctx, formatDay(monday), formatDay(sunday))
-	if err != nil {
-		return 0, err
-	}
-	count := 0
-	for _, activity := range activities {
-		if activity.Row.Kind != health.KindWorkout {
-			continue
-		}
-		if phoneSportID != nil {
-			if activity.SportID != nil && *activity.SportID == *phoneSportID {
-				count++
-			}
-			continue
-		}
-		if activity.SportID == nil && activity.Row.SportType == sportType {
-			count++
-		}
-	}
-	return count, nil
+	var pauses []health.Pause
+	err := json.Unmarshal(raw, &pauses)
+	return pauses, err
 }

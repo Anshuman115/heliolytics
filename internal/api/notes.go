@@ -518,15 +518,10 @@ func (h *notesHandler) noteActivity(ctx context.Context, served store.ServedActi
 		if err != nil || workout == nil {
 			return out, false, err
 		}
-		parts, err := parsePhoneDetail(workout)
+		pauses, err = decodePauses(workout.Pauses)
 		if err != nil {
 			return out, false, err
 		}
-		out.Sets = len(parts.sets)
-		for _, round := range parts.rounds {
-			out.Rounds = append(out.Rounds, notes.Round{Number: round.Round, PeakBPM: round.Bpm})
-		}
-		pauses = parts.pauses
 		zoneSamples, _, track, err = h.metrics.phoneSamples(ctx, served, workout)
 		if err != nil {
 			return out, false, err

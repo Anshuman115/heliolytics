@@ -232,23 +232,20 @@ type PaiScore struct {
 }
 
 type PhoneWorkout struct {
-	ClientID      string             `json:"client_id"`
-	ID            string             `json:"id"`
-	SportID       string             `json:"sport_id"`
-	SportFamily   pgtype.Text        `json:"sport_family"`
-	State         string             `json:"state"`
-	StartedAt     pgtype.Timestamptz `json:"started_at"`
-	EndedAt       pgtype.Timestamptz `json:"ended_at"`
-	DistanceM     pgtype.Int4        `json:"distance_m"`
-	PaceSecPerKm  pgtype.Int4        `json:"pace_sec_per_km"`
-	ElapsedSec    pgtype.Int4        `json:"elapsed_sec"`
-	Steps         pgtype.Int4        `json:"steps"`
-	Plan          []byte             `json:"plan"`
-	Events        []byte             `json:"events"`
-	PeakHrByRound []byte             `json:"peak_hr_by_round"`
-	Pauses        []byte             `json:"pauses"`
-	RequestHash   []byte             `json:"request_hash"`
-	DayKey        pgtype.Date        `json:"day_key"`
+	ClientID     string             `json:"client_id"`
+	ID           string             `json:"id"`
+	SportID      string             `json:"sport_id"`
+	SportFamily  pgtype.Text        `json:"sport_family"`
+	State        string             `json:"state"`
+	StartedAt    pgtype.Timestamptz `json:"started_at"`
+	EndedAt      pgtype.Timestamptz `json:"ended_at"`
+	DistanceM    pgtype.Int4        `json:"distance_m"`
+	PaceSecPerKm pgtype.Int4        `json:"pace_sec_per_km"`
+	ElapsedSec   pgtype.Int4        `json:"elapsed_sec"`
+	Steps        pgtype.Int4        `json:"steps"`
+	Pauses       []byte             `json:"pauses"`
+	RequestHash  []byte             `json:"request_hash"`
+	DayKey       pgtype.Date        `json:"day_key"`
 }
 
 type PhoneWorkoutSample struct {
@@ -352,12 +349,11 @@ type SleepOxygenNight struct {
 }
 
 type SleepPlan struct {
-	Singleton       bool               `json:"singleton"`
-	WakeWeekday     string             `json:"wake_weekday"`
-	WakeWeekend     string             `json:"wake_weekend"`
-	DaysMask        string             `json:"days_mask"`
-	WindDownLeadMin pgtype.Int4        `json:"wind_down_lead_min"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	Singleton       bool        `json:"singleton"`
+	WakeWeekday     string      `json:"wake_weekday"`
+	WakeWeekend     string      `json:"wake_weekend"`
+	DaysMask        string      `json:"days_mask"`
+	WindDownLeadMin pgtype.Int4 `json:"wind_down_lead_min"`
 }
 
 type SleepSession struct {

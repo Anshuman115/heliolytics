@@ -69,7 +69,6 @@ type ActivityMetric struct {
 	ID          string
 	SportID     *string
 	DistanceM   *float64
-	Sets        *int
 }
 
 type CompactDay struct {
@@ -268,7 +267,6 @@ func (a ServedActivity) Metric() (ActivityMetric, error) {
 		Row:         a.Row,
 		ID:          a.ID,
 		SportID:     a.SportID,
-		Sets:        a.Sets,
 	}
 	if a.DistanceM != nil {
 		metric.DistanceM = new(float64(*a.DistanceM))
@@ -282,20 +280,4 @@ func activityIDOf(kind string, startedAt time.Time) string {
 		prefix = "u"
 	}
 	return prefix + strconv.FormatInt(startedAt.Unix(), 10)
-}
-
-func setEventCount(events []byte) *int {
-	var entries []struct {
-		Type string `json:"type"`
-	}
-	if err := json.Unmarshal(events, &entries); err != nil {
-		return nil
-	}
-	count := 0
-	for _, entry := range entries {
-		if entry.Type == "set" {
-			count++
-		}
-	}
-	return &count
 }

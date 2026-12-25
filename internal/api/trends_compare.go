@@ -70,7 +70,6 @@ type compareResponse struct {
 	Metrics           []string     `json:"metrics"`
 	SharedDays        int          `json:"sharedDays"`
 	MovedTogetherDays int          `json:"movedTogetherDays"`
-	Link              *string      `json:"link"`
 	Series            []compareDay `json:"series"`
 }
 
@@ -163,7 +162,6 @@ func (h *metricsHandler) compare(w http.ResponseWriter, r *http.Request) {
 		Metrics:           []string{ids[0], ids[1]},
 		SharedDays:        sharedDays,
 		MovedTogetherDays: togetherDays,
-		Link:              nil,
 		Series:            series,
 	})
 }

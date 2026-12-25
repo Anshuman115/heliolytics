@@ -50,7 +50,7 @@ func TestProfileEmptyReadsAndAuthScopes(t *testing.T) {
 		}
 
 		zones := getJSONMap(t, s, client, "/api/hr-zones")
-		if len(zones) != 6 || zones["maxHrBpm"] != 190.0 || zones["source"] != "fallback" ||
+		if len(zones) != 5 || zones["maxHrBpm"] != 190.0 || zones["source"] != "fallback" ||
 			zones["profileRevision"] != 0.0 || zones["modelVersion"] != "maxhr-1" {
 			t.Fatalf("empty hr-zones (%s) = %v, want fallback 190 at revision 0", client, zones)
 		}

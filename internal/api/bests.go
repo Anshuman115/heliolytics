@@ -17,7 +17,6 @@ type bestResponse struct {
 	Unit       string  `json:"unit"`
 	DayKey     string  `json:"dayKey"`
 	ActivityID *string `json:"activityId"`
-	Label      *string `json:"label"`
 }
 
 type bestsResponse struct {
@@ -38,19 +37,12 @@ func (h *metricsHandler) personalBests(ctx context.Context) ([]bestResponse, err
 	if err != nil {
 		return nil, err
 	}
-	out := make([]bestResponse, 0, 6)
+	out := make([]bestResponse, 0, 5)
 	runBests, err := h.runBests(ctx, served)
 	if err != nil {
 		return nil, err
 	}
 	out = append(out, runBests...)
-	lift, err := h.heaviestLift(ctx, served)
-	if err != nil {
-		return nil, err
-	}
-	if lift != nil {
-		out = append(out, *lift)
-	}
 	day, steps, found, err := h.st.MostSteps(ctx)
 	if err != nil {
 		return nil, err
@@ -116,34 +108,4 @@ func (h *metricsHandler) runBests(ctx context.Context, served []store.ServedActi
 		}
 	}
 	return out, nil
-}
-
-// heaviestLift expects served oldest first, so the earlier lift keeps a tie.
-func (h *metricsHandler) heaviestLift(ctx context.Context, served []store.ServedActivity) (*bestResponse, error) {
-	var best *bestResponse
-	for _, a := range served {
-		_, lifts, err := parsePhoneEvents(a.Events)
-		if err != nil {
-			return nil, err
-		}
-		for _, lift := range lifts {
-			if lift.Kg != nil && *lift.Kg > 0 && lift.Reps != nil && *lift.Reps > 0 &&
-				(best == nil || *lift.Kg > best.Value) {
-				best = servedBest("heaviestLift", *lift.Kg, "kg", a)
-			}
-		}
-	}
-	if best == nil {
-		return nil, nil
-	}
-	workout, err := h.st.GetFinishedPhoneWorkoutByID(ctx, *best.ActivityID)
-	if err != nil || workout == nil {
-		return best, err
-	}
-	parts, err := parsePhoneDetail(workout)
-	if err != nil {
-		return nil, err
-	}
-	best.Label = parts.exercise
-	return best, nil
 }

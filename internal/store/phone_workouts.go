@@ -25,42 +25,36 @@ type PhoneWorkoutSample struct {
 }
 
 type PhoneWorkout struct {
-	ClientID      string
-	ID            string
-	SportID       string
-	SportFamily   *string
-	State         string
-	StartedAt     time.Time
-	EndedAt       *time.Time
-	DistanceM     *int
-	PaceSecPerKm  *int
-	ElapsedSec    *int
-	Steps         *int
-	Plan          []byte
-	Events        []byte
-	PeakHRByRound []byte
-	Pauses        []byte
-	RequestHash   [32]byte
-	Samples       []PhoneWorkoutSample
+	ClientID     string
+	ID           string
+	SportID      string
+	SportFamily  *string
+	State        string
+	StartedAt    time.Time
+	EndedAt      *time.Time
+	DistanceM    *int
+	PaceSecPerKm *int
+	ElapsedSec   *int
+	Steps        *int
+	Pauses       []byte
+	RequestHash  [32]byte
+	Samples      []PhoneWorkoutSample
 }
 
 type PhoneWorkoutWrite struct {
-	ClientID      string
-	SportID       string
-	SportFamily   *string
-	State         string
-	StartedAt     time.Time
-	EndedAt       *time.Time
-	DistanceM     *int
-	PaceSecPerKm  *int
-	ElapsedSec    *int
-	Steps         *int
-	Plan          []byte
-	Events        []byte
-	PeakHRByRound []byte
-	Pauses        []byte
-	RequestHash   [32]byte
-	Samples       []PhoneWorkoutSample
+	ClientID     string
+	SportID      string
+	SportFamily  *string
+	State        string
+	StartedAt    time.Time
+	EndedAt      *time.Time
+	DistanceM    *int
+	PaceSecPerKm *int
+	ElapsedSec   *int
+	Steps        *int
+	Pauses       []byte
+	RequestHash  [32]byte
+	Samples      []PhoneWorkoutSample
 }
 
 type PhoneWorkoutSave struct {
@@ -116,22 +110,19 @@ func getPhoneWorkout(ctx context.Context, q *db.Queries, clientID string) (*Phon
 
 func phoneWorkoutOf(row db.PhoneWorkout, sampleRows []db.ListPhoneWorkoutSamplesRow) PhoneWorkout {
 	workout := PhoneWorkout{
-		ClientID:      row.ClientID,
-		ID:            row.ID,
-		SportID:       row.SportID,
-		SportFamily:   textVal(row.SportFamily),
-		State:         row.State,
-		StartedAt:     row.StartedAt.Time.UTC(),
-		EndedAt:       tsTime(row.EndedAt),
-		DistanceM:     int4Val(row.DistanceM),
-		PaceSecPerKm:  int4Val(row.PaceSecPerKm),
-		ElapsedSec:    int4Val(row.ElapsedSec),
-		Steps:         int4Val(row.Steps),
-		Plan:          nullableJSON(row.Plan),
-		Events:        jsonPayload(row.Events),
-		PeakHRByRound: jsonPayload(row.PeakHrByRound),
-		Pauses:        jsonPayload(row.Pauses),
-		Samples:       make([]PhoneWorkoutSample, 0, len(sampleRows)),
+		ClientID:     row.ClientID,
+		ID:           row.ID,
+		SportID:      row.SportID,
+		SportFamily:  textVal(row.SportFamily),
+		State:        row.State,
+		StartedAt:    row.StartedAt.Time.UTC(),
+		EndedAt:      tsTime(row.EndedAt),
+		DistanceM:    int4Val(row.DistanceM),
+		PaceSecPerKm: int4Val(row.PaceSecPerKm),
+		ElapsedSec:   int4Val(row.ElapsedSec),
+		Steps:        int4Val(row.Steps),
+		Pauses:       jsonPayload(row.Pauses),
+		Samples:      make([]PhoneWorkoutSample, 0, len(sampleRows)),
 	}
 	copy(workout.RequestHash[:], row.RequestHash)
 	for _, sample := range sampleRows {
@@ -148,19 +139,11 @@ func phoneWorkoutOf(row db.PhoneWorkout, sampleRows []db.ListPhoneWorkoutSamples
 	return workout
 }
 
-func nullableJSON(raw []byte) []byte {
-	if len(raw) == 0 {
-		return nil
-	}
-	return append([]byte(nil), raw...)
-}
-
 func jsonPayload(raw []byte) []byte {
-	payload := nullableJSON(raw)
-	if payload == nil {
+	if len(raw) == 0 {
 		return []byte("[]")
 	}
-	return payload
+	return append([]byte(nil), raw...)
 }
 
 func float8Val(v pgtype.Float8) *float64 {
@@ -171,27 +154,20 @@ func float8Val(v pgtype.Float8) *float64 {
 }
 
 func phoneWorkoutParams(w PhoneWorkout) db.UpsertPhoneWorkoutParams {
-	plan := pgtype.Text{}
-	if len(w.Plan) > 0 {
-		plan = pgtype.Text{String: string(w.Plan), Valid: true}
-	}
 	return db.UpsertPhoneWorkoutParams{
-		ClientID:      w.ClientID,
-		ID:            w.ID,
-		SportID:       w.SportID,
-		SportFamily:   textPtr(w.SportFamily),
-		State:         w.State,
-		StartedAt:     tsAt(w.StartedAt),
-		EndedAt:       tsPtr(w.EndedAt),
-		DistanceM:     int4Ptr(w.DistanceM),
-		PaceSecPerKm:  int4Ptr(w.PaceSecPerKm),
-		ElapsedSec:    int4Ptr(w.ElapsedSec),
-		Steps:         int4Ptr(w.Steps),
-		Plan:          plan,
-		Events:        jsonArray(w.Events),
-		PeakHrByRound: jsonArray(w.PeakHRByRound),
-		Pauses:        jsonArray(w.Pauses),
-		RequestHash:   append([]byte(nil), w.RequestHash[:]...),
+		ClientID:     w.ClientID,
+		ID:           w.ID,
+		SportID:      w.SportID,
+		SportFamily:  textPtr(w.SportFamily),
+		State:        w.State,
+		StartedAt:    tsAt(w.StartedAt),
+		EndedAt:      tsPtr(w.EndedAt),
+		DistanceM:    int4Ptr(w.DistanceM),
+		PaceSecPerKm: int4Ptr(w.PaceSecPerKm),
+		ElapsedSec:   int4Ptr(w.ElapsedSec),
+		Steps:        int4Ptr(w.Steps),
+		Pauses:       jsonArray(w.Pauses),
+		RequestHash:  append([]byte(nil), w.RequestHash[:]...),
 	}
 }
 
@@ -216,23 +192,20 @@ func (t *Tx) SavePhoneWorkout(ctx context.Context, in PhoneWorkoutWrite) (PhoneW
 		}
 	}
 	workout := PhoneWorkout{
-		ClientID:      in.ClientID,
-		ID:            phoneWorkoutID(in.ClientID),
-		SportID:       in.SportID,
-		SportFamily:   in.SportFamily,
-		State:         in.State,
-		StartedAt:     normInstant(in.StartedAt),
-		EndedAt:       normOptionalInstant(in.EndedAt),
-		DistanceM:     in.DistanceM,
-		PaceSecPerKm:  in.PaceSecPerKm,
-		ElapsedSec:    in.ElapsedSec,
-		Steps:         in.Steps,
-		Plan:          in.Plan,
-		Events:        jsonArray(in.Events),
-		PeakHRByRound: jsonArray(in.PeakHRByRound),
-		Pauses:        jsonArray(in.Pauses),
-		RequestHash:   in.RequestHash,
-		Samples:       make([]PhoneWorkoutSample, 0, len(in.Samples)),
+		ClientID:     in.ClientID,
+		ID:           phoneWorkoutID(in.ClientID),
+		SportID:      in.SportID,
+		SportFamily:  in.SportFamily,
+		State:        in.State,
+		StartedAt:    normInstant(in.StartedAt),
+		EndedAt:      normOptionalInstant(in.EndedAt),
+		DistanceM:    in.DistanceM,
+		PaceSecPerKm: in.PaceSecPerKm,
+		ElapsedSec:   in.ElapsedSec,
+		Steps:        in.Steps,
+		Pauses:       jsonArray(in.Pauses),
+		RequestHash:  in.RequestHash,
+		Samples:      make([]PhoneWorkoutSample, 0, len(in.Samples)),
 	}
 	if existing != nil {
 		workout.ID = existing.ID

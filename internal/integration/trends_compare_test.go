@@ -41,7 +41,6 @@ type compareBody struct {
 	Metrics           []string         `json:"metrics"`
 	SharedDays        int              `json:"sharedDays"`
 	MovedTogetherDays int              `json:"movedTogetherDays"`
-	Link              *string          `json:"link"`
 	Series            []compareDayBody `json:"series"`
 }
 
@@ -366,16 +365,6 @@ func TestCompareRouteContract(t *testing.T) {
 			body.Metrics[0] != "sleepScore" || body.Metrics[1] != "hrv" {
 			t.Fatalf("compare header = %+v", body)
 		}
-		if body.Link != nil {
-			t.Fatalf("link = %q, want null", *body.Link)
-		}
-		var decoded map[string]json.RawMessage
-		if err := json.Unmarshal(*raw, &decoded); err != nil {
-			t.Fatalf("decode raw: %v", err)
-		}
-		if string(decoded["link"]) != "null" {
-			t.Fatalf("link raw = %s, want null", decoded["link"])
-		}
 		if body.SharedDays != 2 || body.MovedTogetherDays != 1 {
 			t.Fatalf("shared=%d together=%d, want 2/1", body.SharedDays, body.MovedTogetherDays)
 		}
@@ -414,7 +403,7 @@ func TestCompareRouteContract(t *testing.T) {
 		}
 		if body.Range != "month" || len(body.Metrics) != 2 || body.Metrics[0] != "hrv" ||
 			body.Metrics[1] != "readiness" || body.SharedDays != 0 || body.MovedTogetherDays != 0 ||
-			body.Link != nil || len(body.Series) != 0 {
+			len(body.Series) != 0 {
 			t.Fatalf("empty compare = %+v", body)
 		}
 	})
