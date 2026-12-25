@@ -39,6 +39,7 @@ The files in `internal/schema/migrations` are compiled into the server. The `mig
 | `workout_observations` | Every workout candidate that a session submitted |
 | `pai_scores` | Device PAI score with its record time and the part keys that supplied it |
 | `pai_records` | Every decoded PAI record by time, with the supplying part keys; flagged copies stay beside valid ones |
+| `strap_readiness` | `ch0049_08` strap scores, one eligible row per IST day (latest strap update); flagged copies stay per session. Never feeds `daily_metrics` |
 | `daily_metrics` | One row for each supported day, written by the rollup |
 | `coverage` | One watermark for each measured type |
 | `transfer_cursors` | One confirmed next START for each accepted part key |
@@ -49,10 +50,16 @@ The files in `internal/schema/migrations` are compiled into the server. The `mig
 | `live_activity_snapshots` | Decoded live-activity replies and pushes, one row per probe entry, keyed by session and entry index |
 | `strap_auth_info` | Decoded auth-info replies: status, fixed fields, an optional bound-app list and tail flags |
 | `strap_connection_size` | Decoded connection-size replies |
+| `habit_days` | Per-day inputs of VO2 max and Habit Age: worn minutes as one bit each, steps of a day worn 600 minutes, the lowest 30-minute heart rate of the main sleep and its RMSSD count |
+| `habit_age_weeks` | The Habit Age reply saved for each Sunday |
 | `server_settings` | One row: the password hash and the server ID |
 | `devices` | Signed-in devices: name, client kind, token hash and last use |
 
 The sample tables are hypertables on `sampled_at` with 90-day chunks. A policy compresses chunks older than 30 days. Compression is segmented by `source` for heart rate and SpO2 only. The other tables are not hypertables and are not compressed.
+
+## Habit inputs and saved weeks
+
+Each upload, sleep edit or workout edit rewrites the `habit_days` rows of the days it changed and the nights that began on them. At start the server fills every stored day that has no row in the background, newest first, one day per transaction; it goes on after a restart. Each of these edits and the end of the fill also save the current Sunday in `habit_age_weeks`, or removes it when the estimate is withheld. An earlier Sunday stays as it was shown, except when an upload adds history to its window or the rules change: `model_version` names the rules of a saved week, and a week saved under other rules is computed again at start. A rebuild recomputes every saved Sunday.
 
 ## Nullability and value limits
 

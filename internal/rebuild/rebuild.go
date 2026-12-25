@@ -86,6 +86,10 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 		if err != nil {
 			return err
 		}
+		habitWeeks, err := src.ListHabitWeekDays(ctx)
+		if err != nil {
+			return err
+		}
 		phoneWorkouts, err := src.ListPhoneWorkouts(ctx)
 		if err != nil {
 			return err
@@ -189,7 +193,15 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 					return err
 				}
 			}
-			return replay(ctx, src, dst, log, append(phoneDays, activityDays...))
+			if err := replay(ctx, src, dst, log, append(phoneDays, activityDays...)); err != nil {
+				return err
+			}
+			for _, asOf := range habitWeeks {
+				if err := dst.SaveHabitWeek(ctx, asOf); err != nil {
+					return err
+				}
+			}
+			return nil
 		})
 	})
 }

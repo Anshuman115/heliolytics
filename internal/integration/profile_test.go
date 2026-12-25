@@ -39,6 +39,7 @@ func TestProfileEmptyReadsAndAuthScopes(t *testing.T) {
 			"units", "timeFormat", "weekStart", "activityLevel",
 			"onBetaBlockers", "pregnant",
 			"sleepNeedMin", "sleepNeedSource", "sleepNeedAgeRangeMin", "sleepNeedAgeRangeMax",
+			"bodyConfirmedAt", "activityAnsweredAt",
 		}
 		if len(prof) != len(wantKeys) {
 			t.Fatalf("GET /api/profile (%s) keys = %d, want %d: %v", client, len(prof), len(wantKeys), prof)
@@ -182,6 +183,42 @@ func TestProfilePartialUpdatesExplicitClearsAndHRZones(t *testing.T) {
 	zones = getJSONMap(t, s, appClient, "/api/hr-zones")
 	if zones["maxHrBpm"] != 190.0 || zones["source"] != "fallback" {
 		t.Fatalf("no-birthDate hr-zones = %v, want (190, fallback)", zones)
+	}
+}
+
+func TestProfileConfirmationDates(t *testing.T) {
+	s := newStack(t)
+	put := func(body string) map[string]any {
+		t.Helper()
+		resp := putProfileReq(t, s, appClient, body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("PUT %s status = %d", body, resp.StatusCode)
+		}
+		return getJSONMap(t, s, appClient, "/api/profile")
+	}
+	if got := put(`{"name":"A"}`); got["bodyConfirmedAt"] != nil || got["activityAnsweredAt"] != nil {
+		t.Fatalf("name only = %v", got)
+	}
+	if got := put(`{"weightKg":70,"heightCm":170}`); got["bodyConfirmedAt"] == nil || got["activityAnsweredAt"] != nil {
+		t.Fatalf("body = %v", got)
+	}
+	if got := put(`{"activityLevel":"none"}`); got["activityAnsweredAt"] == nil {
+		t.Fatalf("answer = %v", got)
+	}
+	old := "2026-01-02T03:04:05Z"
+	if _, err := s.sql.Exec(t.Context(),
+		`UPDATE profile SET body_confirmed_at = $1::text::timestamptz, activity_answered_at = $1::text::timestamptz`, old); err != nil {
+		t.Fatal(err)
+	}
+	if got := put(`{"name":"B"}`); got["bodyConfirmedAt"] != old || got["activityAnsweredAt"] != old {
+		t.Fatalf("a name change moved a date: %v", got)
+	}
+	if got := put(`{"weightKg":70}`); got["bodyConfirmedAt"] == old || got["activityAnsweredAt"] != old {
+		t.Fatalf("same weight again = %v", got)
+	}
+	if got := put(`{"activityLevel":null}`); got["activityAnsweredAt"] != nil {
+		t.Fatalf("cleared answer = %v", got)
 	}
 }
 

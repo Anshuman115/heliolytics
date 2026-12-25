@@ -265,6 +265,12 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 			http.MethodPatch:  {protected: true, maxBody: maxActivityEditBody, prepare: prepareActivityEdit, handler: http.HandlerFunc(metrics.patchActivity)},
 			http.MethodDelete: {protected: true, handler: http.HandlerFunc(metrics.deleteActivity)},
 		},
+		"/api/activities/{id}/route": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.activityRoute)},
+		},
+		"/api/activities/{id}/route.gpx": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.activityRouteGPX)},
+		},
 		"/api/activities/{id}/restore": {
 			http.MethodPost: {protected: true, handler: http.HandlerFunc(metrics.restoreActivity)},
 		},
@@ -314,6 +320,9 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/api/distance": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.distance)},
 		},
+		"/api/bests": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.bests)},
+		},
 		"/api/your-normal": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(yourNormal.get)},
 		},
@@ -348,6 +357,12 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		},
 		"/api/regularity": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.regularity)},
+		},
+		"/api/vo2max": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.vo2max)},
+		},
+		"/api/habit-age": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.habitAge)},
 		},
 		"/api/ingest": {
 			http.MethodPost: {protected: true, maxBody: maxIngestLargeBody, prepare: upload.prepare, handler: http.HandlerFunc(upload.serve)},

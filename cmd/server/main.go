@@ -18,6 +18,7 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/api"
 	"github.com/Anshuman115/heliolytics/internal/config"
 	"github.com/Anshuman115/heliolytics/internal/ingest"
+	"github.com/Anshuman115/heliolytics/internal/rollup"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
@@ -27,6 +28,7 @@ var version, commit, builtAt string
 const (
 	healthcheckTimeout = 2 * time.Second
 	shutdownTimeout    = 30 * time.Second
+	fillRetryAfter     = time.Minute
 
 	readHeaderTimeout = 5 * time.Second
 	readTimeout       = config.MaxRequestTimeout + 5*time.Second
@@ -102,6 +104,8 @@ func serve(ctx context.Context, cfg config.Config, logger *log.Logger) int {
 	}
 	logger.Printf("api listening on %s", listener.Addr())
 
+	go fillHabits(ctx, st, logger)
+
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(listener) }()
 
@@ -122,6 +126,24 @@ func serve(ctx context.Context, cfg config.Config, logger *log.Logger) int {
 		cancel()
 	}
 	return exit
+}
+
+func fillHabits(ctx context.Context, st *store.Store, logger *log.Logger) {
+	for {
+		filled, err := rollup.FillHabits(ctx, st)
+		if filled > 0 {
+			logger.Printf("habit inputs: filled %d days", filled)
+		}
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		logger.Printf("habit inputs: %v", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(fillRetryAfter):
+		}
+	}
 }
 
 func newHandler(st *store.Store, cfg config.Config) http.Handler {

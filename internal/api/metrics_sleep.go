@@ -72,8 +72,7 @@ func mainSleepMetric(metrics []store.SleepMetric) *store.SleepMetric {
 		if metric.Row.IsNap {
 			continue
 		}
-		if main == nil || metric.Row.TotalMins > main.Row.TotalMins ||
-			(metric.Row.TotalMins == main.Row.TotalMins && metric.Row.StartedAt.Before(main.Row.StartedAt)) {
+		if main == nil || health.LongerSleep(metric.Row, main.Row) {
 			main = metric
 		}
 	}

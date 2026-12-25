@@ -82,6 +82,7 @@ var applicationTables = []string{
 	"battery_readings", "battery_module_info", "live_activity_snapshots",
 	"strap_auth_info", "strap_connection_size",
 	"daily_resting_hr", "daily_max_hr", "workout_effects",
+	"habit_days", "habit_age_weeks", "strap_readiness",
 }
 
 var absentTables = []string{

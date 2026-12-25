@@ -58,6 +58,9 @@ UNION ALL SELECT EXISTS (SELECT 1 FROM phone_workouts) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM phone_workout_samples) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM manual_workouts) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM activity_edits) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM habit_days) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM habit_age_weeks) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM strap_readiness) AS present
 `
 
 func (q *Queries) AnyApplicationRows(ctx context.Context) ([]bool, error) {

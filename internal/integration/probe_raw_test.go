@@ -177,7 +177,7 @@ func TestProbeMixedPartReplayMatchesLive(t *testing.T) {
 	catalog := probeCursorCatalog(t, "2026-06-22T06:00:00Z", "2026-06-22T06:00:00Z", istWallClock(at))
 	blobs := map[string][]byte{
 		"probe": probe, "0x01": activityMinute(83, 17), "0x5A": {0x5a, 0x01},
-		"ch0049_08": {9, 1, 0},
+		"ch0049_0c": {9, 1, 0},
 	}
 	sibling := s.uploadOK(t, sessionPart(t, "probe-mixed", at, at.Add(time.Hour)), catalog, blobs)
 	if p := sibling.Types["probe"]; !sibling.Complete || p.Status != "accepted" || p.Rows != 10 || len(p.Warnings) != 0 {
@@ -186,7 +186,7 @@ func TestProbeMixedPartReplayMatchesLive(t *testing.T) {
 	if extra := sibling.Types["0x5A"]; extra.Status != "raw_only" {
 		t.Fatalf("unknown part: %+v", extra)
 	}
-	if channel := sibling.Types["ch0049_08"]; channel.Status != "raw_only" {
+	if channel := sibling.Types["ch0049_0c"]; channel.Status != "raw_only" {
 		t.Fatalf("channel part: %+v", channel)
 	}
 

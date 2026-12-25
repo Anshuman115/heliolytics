@@ -11,6 +11,29 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const latestValidVO2Before = `-- name: LatestValidVO2Before :one
+SELECT coalesce(to_timestamp(nullif(greatest(end_time, 0), 0)::double precision), effect_time)::timestamptz AS ended_at,
+       last_valid_vo2max
+FROM workout_effects
+WHERE NOT out_of_range
+  AND last_valid_vo2max > 0
+  AND coalesce(to_timestamp(nullif(greatest(end_time, 0), 0)::double precision), effect_time) < $1::timestamptz
+ORDER BY ended_at DESC
+LIMIT 1
+`
+
+type LatestValidVO2BeforeRow struct {
+	EndedAt         pgtype.Timestamptz `json:"ended_at"`
+	LastValidVo2max pgtype.Int8        `json:"last_valid_vo2max"`
+}
+
+func (q *Queries) LatestValidVO2Before(ctx context.Context, beforeAt pgtype.Timestamptz) (LatestValidVO2BeforeRow, error) {
+	row := q.db.QueryRow(ctx, latestValidVO2Before, beforeAt)
+	var i LatestValidVO2BeforeRow
+	err := row.Scan(&i.EndedAt, &i.LastValidVo2max)
+	return i, err
+}
+
 const listRecoveryEffectsBetween = `-- name: ListRecoveryEffectsBetween :many
 SELECT effect_time, recovery_min, end_time
 FROM workout_effects
@@ -79,6 +102,46 @@ func (q *Queries) ListRecoveryEffectsFrom(ctx context.Context, fromAt pgtype.Tim
 	for rows.Next() {
 		var i ListRecoveryEffectsFromRow
 		if err := rows.Scan(&i.EffectTime, &i.RecoveryMin, &i.EndTime); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVO2EffectsBetween = `-- name: ListVO2EffectsBetween :many
+SELECT coalesce(to_timestamp(nullif(greatest(end_time, 0), 0)::double precision), effect_time)::timestamptz AS ended_at,
+       vo2max
+FROM workout_effects
+WHERE NOT out_of_range
+  AND coalesce(to_timestamp(nullif(greatest(end_time, 0), 0)::double precision), effect_time)
+      BETWEEN $1::timestamptz AND $2::timestamptz
+ORDER BY ended_at
+`
+
+type ListVO2EffectsBetweenParams struct {
+	FromAt pgtype.Timestamptz `json:"from_at"`
+	ToAt   pgtype.Timestamptz `json:"to_at"`
+}
+
+type ListVO2EffectsBetweenRow struct {
+	EndedAt pgtype.Timestamptz `json:"ended_at"`
+	Vo2max  pgtype.Float4      `json:"vo2max"`
+}
+
+func (q *Queries) ListVO2EffectsBetween(ctx context.Context, arg ListVO2EffectsBetweenParams) ([]ListVO2EffectsBetweenRow, error) {
+	rows, err := q.db.Query(ctx, listVO2EffectsBetween, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListVO2EffectsBetweenRow{}
+	for rows.Next() {
+		var i ListVO2EffectsBetweenRow
+		if err := rows.Scan(&i.EndedAt, &i.Vo2max); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -248,6 +248,9 @@ func ParseBlobs(catalog Catalog, blobs map[string][]byte, window Window) (Parsed
 		adapt(&out, health.TypeWorkoutEffect, func(raw []byte) ([]health.WorkoutEffect, TypeResult, error) {
 			return parseWorkoutEffects(raw, catalog, window)
 		}, assign(&obs.WorkoutEffects)),
+		adapt(&out, health.TypeStrapReadiness, func(raw []byte) ([]health.StrapReadiness, TypeResult, error) {
+			return parseStrapReadiness(raw, catalog, window)
+		}, assign(&obs.StrapReadiness)),
 		{health.TypeBreathing, func(raw []byte) error {
 			nights, events, result, err := parseBreathing(raw, catalog, window)
 			if err != nil {

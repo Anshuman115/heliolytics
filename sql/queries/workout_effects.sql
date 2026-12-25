@@ -77,3 +77,22 @@ WHERE NOT out_of_range
   AND to_timestamp(end_time::double precision) >= sqlc.arg(from_at)::timestamptz
   AND to_timestamp(end_time::double precision) <= sqlc.arg(to_at)::timestamptz
 ORDER BY end_time ASC;
+
+-- name: ListVO2EffectsBetween :many
+SELECT coalesce(to_timestamp(nullif(greatest(end_time, 0), 0)::double precision), effect_time)::timestamptz AS ended_at,
+       vo2max
+FROM workout_effects
+WHERE NOT out_of_range
+  AND coalesce(to_timestamp(nullif(greatest(end_time, 0), 0)::double precision), effect_time)
+      BETWEEN sqlc.arg(from_at)::timestamptz AND sqlc.arg(to_at)::timestamptz
+ORDER BY ended_at;
+
+-- name: LatestValidVO2Before :one
+SELECT coalesce(to_timestamp(nullif(greatest(end_time, 0), 0)::double precision), effect_time)::timestamptz AS ended_at,
+       last_valid_vo2max
+FROM workout_effects
+WHERE NOT out_of_range
+  AND last_valid_vo2max > 0
+  AND coalesce(to_timestamp(nullif(greatest(end_time, 0), 0)::double precision), effect_time) < sqlc.arg(before_at)::timestamptz
+ORDER BY ended_at DESC
+LIMIT 1;
