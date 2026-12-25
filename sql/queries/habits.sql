@@ -35,14 +35,13 @@ VALUES (sqlc.arg(as_of), sqlc.arg(model_version), sqlc.arg(evidence), sqlc.arg(r
 ON CONFLICT (as_of) DO UPDATE SET
   model_version = EXCLUDED.model_version,
   evidence = EXCLUDED.evidence,
-  reply = EXCLUDED.reply,
-  updated_at = clock_timestamp();
+  reply = EXCLUDED.reply;
 
 -- name: DeleteHabitAgeWeek :exec
 DELETE FROM habit_age_weeks WHERE as_of = sqlc.arg(as_of);
 
 -- name: GetHabitAgeWeek :one
-SELECT as_of, evidence, reply
+SELECT evidence, reply
 FROM habit_age_weeks
 WHERE as_of = sqlc.arg(as_of) AND model_version = sqlc.arg(model_version);
 

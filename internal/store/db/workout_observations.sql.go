@@ -14,15 +14,11 @@ import (
 const insertWorkoutObservations = `-- name: InsertWorkoutObservations :exec
 INSERT INTO workout_observations (session_id, started_at, kind, ended_at,
   sport_type, sport_name, calories, avg_hr, max_hr, min_hr, steps, has_detail,
-  observed_at, track_id, sport_subtype, exercise_duration_s, total_duration_s,
-  aerobic_te, anaerobic_te, training_load, vo2max_raw)
+  observed_at, track_id, exercise_duration_s, aerobic_te, vo2max_raw)
 SELECT v.session_id, v.started_at, 'workout', v.ended_at, v.sport_type,
        v.sport_name, v.calories::smallint, v.avg_hr::smallint, v.max_hr::smallint,
        v.min_hr::smallint, v.steps::int, v.has_detail, v.observed_at,
-       v.track_id::bigint, v.sport_subtype::smallint,
-       v.exercise_duration_s::int, v.total_duration_s::int,
-       v.aerobic_te::real, v.anaerobic_te::real, v.training_load::bigint,
-       v.vo2max_raw::bigint
+       v.track_id::bigint, v.exercise_duration_s::int, v.aerobic_te::real, v.vo2max_raw::bigint
 FROM ROWS FROM (
   unnest($1::text[]),
   unnest($2::timestamptz[]),
@@ -39,15 +35,11 @@ FROM ROWS FROM (
   unnest($13::numeric[]),
   unnest($14::numeric[]),
   unnest($15::numeric[]),
-  unnest($16::numeric[]),
-  unnest($17::numeric[]),
-  unnest($18::numeric[]),
-  unnest($19::numeric[]),
-  unnest($20::numeric[])
+  unnest($16::numeric[])
 ) AS v(session_id, started_at, ended_at, sport_type, sport_name, calories,
        avg_hr, max_hr, min_hr, steps, has_detail, observed_at, track_id,
-       sport_subtype, exercise_duration_s, total_duration_s, aerobic_te,
-       anaerobic_te, training_load, vo2max_raw)
+       exercise_duration_s, aerobic_te,
+       vo2max_raw)
 ON CONFLICT (session_id, started_at) DO NOTHING
 `
 
@@ -65,12 +57,8 @@ type InsertWorkoutObservationsParams struct {
 	HasDetail         []bool               `json:"has_detail"`
 	ObservedAt        []pgtype.Timestamptz `json:"observed_at"`
 	TrackID           []pgtype.Numeric     `json:"track_id"`
-	SportSubtype      []pgtype.Numeric     `json:"sport_subtype"`
 	ExerciseDurationS []pgtype.Numeric     `json:"exercise_duration_s"`
-	TotalDurationS    []pgtype.Numeric     `json:"total_duration_s"`
 	AerobicTe         []pgtype.Numeric     `json:"aerobic_te"`
-	AnaerobicTe       []pgtype.Numeric     `json:"anaerobic_te"`
-	TrainingLoad      []pgtype.Numeric     `json:"training_load"`
 	Vo2maxRaw         []pgtype.Numeric     `json:"vo2max_raw"`
 }
 
@@ -89,19 +77,15 @@ func (q *Queries) InsertWorkoutObservations(ctx context.Context, arg InsertWorko
 		arg.HasDetail,
 		arg.ObservedAt,
 		arg.TrackID,
-		arg.SportSubtype,
 		arg.ExerciseDurationS,
-		arg.TotalDurationS,
 		arg.AerobicTe,
-		arg.AnaerobicTe,
-		arg.TrainingLoad,
 		arg.Vo2maxRaw,
 	)
 	return err
 }
 
 const listWorkoutObservationsBySession = `-- name: ListWorkoutObservationsBySession :many
-SELECT workout_observations.started_at, workout_observations.kind, workout_observations.ended_at, workout_observations.sport_type, workout_observations.sport_name, workout_observations.calories, workout_observations.avg_hr, workout_observations.max_hr, workout_observations.min_hr, workout_observations.steps, workout_observations.track_id, workout_observations.sport_subtype, workout_observations.exercise_duration_s, workout_observations.total_duration_s, workout_observations.aerobic_te, workout_observations.anaerobic_te, workout_observations.training_load, workout_observations.vo2max_raw, workout_observations.has_detail, workout_observations.observed_at, workout_observations.session_id, workout_observations.day_key
+SELECT workout_observations.started_at, workout_observations.kind, workout_observations.ended_at, workout_observations.sport_type, workout_observations.sport_name, workout_observations.calories, workout_observations.avg_hr, workout_observations.max_hr, workout_observations.min_hr, workout_observations.steps, workout_observations.track_id, workout_observations.exercise_duration_s, workout_observations.aerobic_te, workout_observations.vo2max_raw, workout_observations.has_detail, workout_observations.observed_at, workout_observations.session_id, workout_observations.day_key
 FROM workout_observations
 WHERE session_id = $1
 ORDER BY started_at ASC
@@ -132,12 +116,8 @@ func (q *Queries) ListWorkoutObservationsBySession(ctx context.Context, sessionI
 			&i.WorkoutObservation.MinHr,
 			&i.WorkoutObservation.Steps,
 			&i.WorkoutObservation.TrackID,
-			&i.WorkoutObservation.SportSubtype,
 			&i.WorkoutObservation.ExerciseDurationS,
-			&i.WorkoutObservation.TotalDurationS,
 			&i.WorkoutObservation.AerobicTe,
-			&i.WorkoutObservation.AnaerobicTe,
-			&i.WorkoutObservation.TrainingLoad,
 			&i.WorkoutObservation.Vo2maxRaw,
 			&i.WorkoutObservation.HasDetail,
 			&i.WorkoutObservation.ObservedAt,
@@ -155,7 +135,7 @@ func (q *Queries) ListWorkoutObservationsBySession(ctx context.Context, sessionI
 }
 
 const listWorkoutObservationsOverlapping = `-- name: ListWorkoutObservationsOverlapping :many
-SELECT workout_observations.started_at, workout_observations.kind, workout_observations.ended_at, workout_observations.sport_type, workout_observations.sport_name, workout_observations.calories, workout_observations.avg_hr, workout_observations.max_hr, workout_observations.min_hr, workout_observations.steps, workout_observations.track_id, workout_observations.sport_subtype, workout_observations.exercise_duration_s, workout_observations.total_duration_s, workout_observations.aerobic_te, workout_observations.anaerobic_te, workout_observations.training_load, workout_observations.vo2max_raw, workout_observations.has_detail, workout_observations.observed_at, workout_observations.session_id, workout_observations.day_key
+SELECT workout_observations.started_at, workout_observations.kind, workout_observations.ended_at, workout_observations.sport_type, workout_observations.sport_name, workout_observations.calories, workout_observations.avg_hr, workout_observations.max_hr, workout_observations.min_hr, workout_observations.steps, workout_observations.track_id, workout_observations.exercise_duration_s, workout_observations.aerobic_te, workout_observations.vo2max_raw, workout_observations.has_detail, workout_observations.observed_at, workout_observations.session_id, workout_observations.day_key
 FROM workout_observations
 WHERE started_at < $1 AND ended_at > $2
 ORDER BY started_at ASC
@@ -191,12 +171,8 @@ func (q *Queries) ListWorkoutObservationsOverlapping(ctx context.Context, arg Li
 			&i.WorkoutObservation.MinHr,
 			&i.WorkoutObservation.Steps,
 			&i.WorkoutObservation.TrackID,
-			&i.WorkoutObservation.SportSubtype,
 			&i.WorkoutObservation.ExerciseDurationS,
-			&i.WorkoutObservation.TotalDurationS,
 			&i.WorkoutObservation.AerobicTe,
-			&i.WorkoutObservation.AnaerobicTe,
-			&i.WorkoutObservation.TrainingLoad,
 			&i.WorkoutObservation.Vo2maxRaw,
 			&i.WorkoutObservation.HasDetail,
 			&i.WorkoutObservation.ObservedAt,

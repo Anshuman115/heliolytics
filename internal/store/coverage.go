@@ -113,7 +113,7 @@ func maxCanonicalAt(ctx context.Context, q *db.Queries, typeCode string, session
 		}
 		return latestOf(timePtr(steps), timePtr(heartRate)), nil
 	case health.TypeRecoveryHR:
-		// 0x46 has no timeline rows; the legacy measured key stays null.
+		// 0x46 is raw only; the app still needs its key, so it stays null.
 		return nil, nil
 	case health.TypeWorkout:
 		at, err = q.MaxWorkoutEndAt(ctx, db.MaxWorkoutEndAtParams{SessionID: sessionID})

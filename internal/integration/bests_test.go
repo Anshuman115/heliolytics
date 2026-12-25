@@ -47,7 +47,7 @@ func putBestsWorkout(t *testing.T, s *stack, clientID, sport string, start time.
 		"clientId": clientID, "sportId": sport, "state": "finished",
 		"startedAt": formatUTC(start), "endedAt": formatUTC(start.Add(time.Duration(seconds) * time.Second)),
 		"plan":   map[string]any{"sets": 1, "reps": 5, "restSec": 60, "exercise": "Squat"},
-		"events": events, "peakHrByRound": []any{}, "laps": []any{}, "pauses": []any{}, "samples": samples,
+		"events": events, "peakHrByRound": []any{}, "pauses": []any{}, "samples": samples,
 	}
 	if metres > 0 {
 		fields["distanceM"] = metres

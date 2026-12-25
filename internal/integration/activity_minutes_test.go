@@ -40,12 +40,12 @@ func TestActivityMinutesSignedUploadAndReplay(t *testing.T) {
 		t.Fatalf("initial upload incomplete: %+v", first)
 	}
 	wantInitial := []string{
-		"7306000005000000:3:true:false", "70020a4807000000:0:false:false",
-		"7e0301180d010203:14:true:false", "7600004600000000:6:true:false",
-		"6000004600000000:0:false:false", "5000004600000000:0:false:false",
-		"4000004600000000:0:false:false", "ffffffffffffffff:15:false:true",
+		"7306000005000000:true:false", "70020a4807000000:false:false",
+		"7e0301180d010203:true:false", "7600004600000000:true:false",
+		"6000004600000000:false:false", "5000004600000000:false:false",
+		"4000004600000000:false:false", "ffffffffffffffff:false:true",
 	}
-	if got := s.queryStrings(t, `SELECT concat_ws(':', encode(raw_record,'hex'), mode, off_wrist::text, blank::text)
+	if got := s.queryStrings(t, `SELECT concat_ws(':', encode(raw_record,'hex'), off_wrist::text, blank::text)
 		FROM activity_minutes ORDER BY sampled_at`); !slices.Equal(got, wantInitial) {
 		t.Fatalf("decoded minutes = %v, want %v", got, wantInitial)
 	}

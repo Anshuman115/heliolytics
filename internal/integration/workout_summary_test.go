@@ -74,10 +74,9 @@ func TestWorkoutSummaryDurationSourcesThroughIngest(t *testing.T) {
   to_char(started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') || '|' ||
   to_char(ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') || '|' ||
   coalesce(exercise_duration_s::text, 'null') || '|' ||
-  coalesce(total_duration_s::text, 'null') || '|' ||
   coalesce(steps::text, 'null') || '|' ||
   track_id::text
-FROM activities WHERE kind = 'workout'`); got != "2026-10-16T09:04:00Z|2026-10-16T09:19:00Z|null|900|null|1792141440" {
+FROM activities WHERE kind = 'workout'`); got != "2026-10-16T09:04:00Z|2026-10-16T09:19:00Z|null|null|1792141440" {
 			t.Fatalf("stored workout = %s", got)
 		}
 	})
@@ -111,21 +110,19 @@ func TestRealFixtureWorkoutSummaryColumnsServeSameWorkout(t *testing.T) {
 	s.uploadOK(t, realSession(t), realCatalog(t), realBlobs(t))
 
 	if got := s.queryText(t, `SELECT
-  track_id::text || '|' || sport_subtype::text || '|' ||
-  exercise_duration_s::text || '|' || total_duration_s::text || '|' ||
-  training_load::text || '|' || coalesce(vo2max_raw::text, 'null') || '|' ||
+  track_id::text || '|' ||
+  exercise_duration_s::text || '|' ||
+  coalesce(vo2max_raw::text, 'null') || '|' ||
   coalesce(steps::text, 'null')
-FROM workout_observations`); got != "1782094816|6|5383|5383|63|null|null" {
+FROM workout_observations`); got != "1782094816|5383|null|null" {
 		t.Fatalf("workout_observations summary = %s", got)
 	}
 	if got := s.queryText(t, `SELECT
-  track_id::text || '|' || sport_subtype::text || '|' ||
-  exercise_duration_s::text || '|' || total_duration_s::text || '|' ||
-  training_load::text || '|' ||
+  track_id::text || '|' ||
+  exercise_duration_s::text || '|' ||
   (aerobic_te = 3.4::real)::text || '|' ||
-  (anaerobic_te = 1.5::real)::text || '|' ||
   (vo2max_raw IS NULL)::text || '|' || (steps IS NULL)::text
-FROM activities WHERE kind = 'workout'`); got != "1782094816|6|5383|5383|63|true|true|true|true" {
+FROM activities WHERE kind = 'workout'`); got != "1782094816|5383|true|true|true" {
 		t.Fatalf("activities summary = %s", got)
 	}
 

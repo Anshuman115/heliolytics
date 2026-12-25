@@ -19,7 +19,6 @@ type probeEntry struct {
 	Kind       string
 	ReceivedAt time.Time
 	Bytes      []byte
-	Endpoint   *int
 	offset     int
 }
 
@@ -36,7 +35,6 @@ type probeWireEntry struct {
 	Kind       string `json:"kind"`
 	ReceivedAt string `json:"receivedAt"`
 	Hex        string `json:"hex"`
-	Endpoint   *int   `json:"endpoint"`
 }
 
 // parseProbe reads the probe JSON array in file order. A structural error
@@ -82,7 +80,6 @@ func parseProbe(raw []byte) ([]probeEntry, TypeResult, error) {
 			Kind:       item.Kind,
 			ReceivedAt: receivedAt,
 			Bytes:      payload,
-			Endpoint:   item.Endpoint,
 			offset:     offset,
 		})
 	}
@@ -94,5 +91,5 @@ func parseProbe(raw []byte) ([]probeEntry, TypeResult, error) {
 		return nil, TypeResult{}, newError(ErrCodeMalformedProbe, health.TypeProbe, int(decoder.InputOffset()),
 			"probe part has trailing content")
 	}
-	return entries, newResult(len(entries), 0, nil), nil
+	return entries, newResult(len(entries), 0), nil
 }

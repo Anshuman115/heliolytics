@@ -92,9 +92,9 @@ func TestSDNNRangeFlaggedRowsAndSeries(t *testing.T) {
 	}
 
 	for _, target := range []*stack{s, replayIntoFreshDB(t, s)} {
-		want := fmt.Sprintf("%d:22:3973:false,%d:22:99:true,%d:-20:40001:true",
+		want := fmt.Sprintf("%d:3973:false,%d:99:true,%d:40001:true",
 			at.Unix(), at.Add(time.Minute).Unix(), at.Add(2*time.Minute).Unix())
-		got := target.queryText(t, `SELECT string_agg(extract(epoch FROM sampled_at)::bigint || ':' || tz_quarter_hours || ':' || sdnn_centi_ms || ':' || out_of_range, ',' ORDER BY sampled_at) FROM sdnn_samples`)
+		got := target.queryText(t, `SELECT string_agg(extract(epoch FROM sampled_at)::bigint || ':' || sdnn_centi_ms || ':' || out_of_range, ',' ORDER BY sampled_at) FROM sdnn_samples`)
 		if got != want {
 			t.Fatalf("stored = %s, want %s", got, want)
 		}
@@ -208,8 +208,8 @@ func TestSDNNBandAndPageFragment(t *testing.T) {
 		insert := func(offset, centi int) {
 			when := target.AddDate(0, 0, -offset).Add(2 * time.Hour)
 			if _, err := s.sql.Exec(t.Context(), `INSERT INTO sdnn_samples
-				(sampled_at, tz_quarter_hours, sdnn_centi_ms, session_id, observed_at)
-				VALUES ($1, 22, $2, 'sdnn-band', $1)`, when, centi); err != nil {
+				(sampled_at, sdnn_centi_ms, session_id, observed_at)
+				VALUES ($1, $2, 'sdnn-band', $1)`, when, centi); err != nil {
 				t.Fatalf("seed sdnn: %v", err)
 			}
 		}

@@ -77,10 +77,8 @@ func TestParseStrapReadinessFields(t *testing.T) {
 	}
 	row := rows[0]
 	if !row.ScoredAt.Equal(day) || health.DayOf(row.ScoredAt).Format(health.DateLayout) != "2026-10-16" ||
-		row.StrapUpdatedAt != 7 || row.TZQuarterHours != 16 || row.Status != 4 ||
-		row.SleepHRVMs != 62 || row.SleepRHRBpm != 66 || row.InsightID != 1 ||
-		row.AlgorithmMajor != 4 || row.AlgorithmMinor != 3 || row.Score != 91 ||
-		row.Physical != nil || row.Mental != nil || *row.HRVScore != 89 || *row.SkinTempScore != 100 ||
+		row.StrapUpdatedAt != 7 || row.SleepHRVMs != 62 || row.SleepRHRBpm != 66 ||
+		row.Score != 91 || *row.HRVScore != 89 || *row.SkinTempScore != 100 ||
 		*row.RestingHRScore != 86 || *row.BreathingScore != 100 || row.OutOfRange {
 		t.Fatalf("row = %+v", row)
 	}

@@ -17,10 +17,10 @@ func TestSdnnSamplesRoundTripAndFlaggedRows(t *testing.T) {
 	observedAt := day.Add(12 * time.Hour)
 
 	rows := []health.SDNNSample{
-		{At: day.Add(time.Hour), TZQuarterHours: 22, SDNNCentiMS: 3000},
-		{At: day.Add(2 * time.Hour), TZQuarterHours: -20, SDNNCentiMS: 5000},
-		{At: day.Add(3 * time.Hour), TZQuarterHours: 22, SDNNCentiMS: 99, OutOfRange: true},
-		{At: day.Add(4 * time.Hour), TZQuarterHours: 22, SDNNCentiMS: 40001, OutOfRange: true},
+		{At: day.Add(time.Hour), SDNNCentiMS: 3000},
+		{At: day.Add(2 * time.Hour), SDNNCentiMS: 5000},
+		{At: day.Add(3 * time.Hour), SDNNCentiMS: 99, OutOfRange: true},
+		{At: day.Add(4 * time.Hour), SDNNCentiMS: 40001, OutOfRange: true},
 	}
 	mut, err := func() (Mutation, error) {
 		var out Mutation
@@ -37,9 +37,9 @@ func TestSdnnSamplesRoundTripAndFlaggedRows(t *testing.T) {
 	if !mut.Changed {
 		t.Fatal("new eligible SDNN sample did not report a change")
 	}
-	wantEligible := fmt.Sprintf("%d:22:3000:false,%d:-20:5000:false",
+	wantEligible := fmt.Sprintf("%d:3000:false,%d:5000:false",
 		day.Add(time.Hour).Unix(), day.Add(2*time.Hour).Unix())
-	if got := scalarString(t, st, `SELECT string_agg(extract(epoch FROM sampled_at)::bigint || ':' || tz_quarter_hours || ':' || sdnn_centi_ms || ':' || out_of_range, ',' ORDER BY sampled_at) FROM sdnn_samples WHERE NOT out_of_range`); got != wantEligible {
+	if got := scalarString(t, st, `SELECT string_agg(extract(epoch FROM sampled_at)::bigint || ':' || sdnn_centi_ms || ':' || out_of_range, ',' ORDER BY sampled_at) FROM sdnn_samples WHERE NOT out_of_range`); got != wantEligible {
 		t.Fatalf("eligible rows = %s, want %s", got, wantEligible)
 	}
 	if got := scalarInt(t, st, `SELECT count(*) FROM sdnn_samples WHERE out_of_range`); got != 2 {
@@ -47,9 +47,6 @@ func TestSdnnSamplesRoundTripAndFlaggedRows(t *testing.T) {
 	}
 	if got := scalarInt(t, st, `SELECT sdnn_centi_ms::int FROM sdnn_samples WHERE sampled_at = $1`, day.Add(4*time.Hour)); got != 40001 {
 		t.Fatalf("flagged raw value = %d, want 40001", got)
-	}
-	if got := scalarInt(t, st, `SELECT tz_quarter_hours FROM sdnn_samples WHERE sampled_at = $1`, day.Add(2*time.Hour)); got != -20 {
-		t.Fatalf("signed timezone = %d, want -20", got)
 	}
 
 	days, err := st.ListSdnnDays(context.Background(), "2026-10-01", "2026-10-01")

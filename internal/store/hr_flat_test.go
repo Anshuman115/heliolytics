@@ -42,8 +42,8 @@ func TestHRFlatSourceValidationAndTimezone(t *testing.T) {
 	// The same values are valid for 0x02 at the edges of its own range.
 	mustTx(t, st, func(tx *Tx) error {
 		_, err := writeTable(ctx, tx, heartRateTable, []health.HeartRateSample{
-			{At: at, Source: health.TypeHRManual, BPM: 25, TZQuarterHours: 22},
-			{At: at.Add(time.Second), Source: health.TypeHRManual, BPM: 250, TZQuarterHours: -20},
+			{At: at, Source: health.TypeHRManual, BPM: 25},
+			{At: at.Add(time.Second), Source: health.TypeHRManual, BPM: 250},
 			{At: at, Source: health.TypeHRFlatOlder, BPM: 30},
 			{At: at, Source: health.TypeHRFlat, BPM: 220},
 		}, "flat-check", at)
@@ -54,17 +54,17 @@ func TestHRFlatSourceValidationAndTimezone(t *testing.T) {
 		t.Fatalf("ListHighResolutionHeartRate: %v", err)
 	}
 	want := []health.HeartRateSample{
-		{At: at, Source: health.TypeHRManual, BPM: 25, TZQuarterHours: 22},
+		{At: at, Source: health.TypeHRManual, BPM: 25},
 		{At: at, Source: health.TypeHRFlatOlder, BPM: 30},
 		{At: at, Source: health.TypeHRFlat, BPM: 220},
-		{At: at.Add(time.Second), Source: health.TypeHRManual, BPM: 250, TZQuarterHours: -20},
+		{At: at.Add(time.Second), Source: health.TypeHRManual, BPM: 250},
 	}
 	if len(rows) != len(want) {
 		t.Fatalf("high resolution rows = %+v, want %+v", rows, want)
 	}
 	for i := range want {
 		if !rows[i].At.Equal(want[i].At) || rows[i].Source != want[i].Source ||
-			rows[i].BPM != want[i].BPM || rows[i].TZQuarterHours != want[i].TZQuarterHours {
+			rows[i].BPM != want[i].BPM {
 			t.Fatalf("row[%d] = %+v, want %+v", i, rows[i], want[i])
 		}
 	}

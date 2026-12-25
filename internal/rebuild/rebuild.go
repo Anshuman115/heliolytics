@@ -103,10 +103,6 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 			phoneWorkouts[i].Samples = samplesByClient[phoneWorkouts[i].ClientID]
 			phoneDays = append(phoneDays, store.PhoneWorkoutDays(phoneWorkouts[i])...)
 		}
-		workoutPlans, err := src.ListWorkoutPlans(ctx)
-		if err != nil {
-			return err
-		}
 		manualWorkouts, err := src.ListManualWorkouts(ctx)
 		if err != nil {
 			return err
@@ -166,11 +162,6 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 					return err
 				}
 				if err := dst.ReplacePhoneWorkoutSamples(ctx, workout.ClientID, workout.Samples); err != nil {
-					return err
-				}
-			}
-			for _, plan := range workoutPlans {
-				if err := dst.PutWorkoutPlanRow(ctx, plan); err != nil {
 					return err
 				}
 			}

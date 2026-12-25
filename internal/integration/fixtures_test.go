@@ -50,15 +50,14 @@ var fixtureCodes = []string{
 var appTables = []string{
 	"sync_sessions", "ingest_results", "raw_blobs",
 	"heart_rate_samples", "step_samples", "activity_detail_minutes", "temperature_samples", "hrv_samples", "sdnn_samples", "workout_effects",
-	"sleep_oxygen_nights", "sleep_oxygen_events",
+	"sleep_oxygen_nights",
 	"stress_samples", "resp_samples", "spo2_samples",
 	"sleep_sessions", "activities", "sleep_observations", "workout_observations",
-	"pai_scores", "pai_records", "workout_recovery_hr", "workout_hr_samples", "coverage", "transfer_cursors", "daily_metrics", "daily_energy", "profile",
-	"goals", "check_ins", "notes", "sleep_edits", "sleep_plan",
-	"phone_workouts", "phone_workout_samples", "workout_plans",
+	"pai_scores", "pai_records", "workout_hr_samples", "coverage", "transfer_cursors", "daily_metrics", "daily_energy", "profile",
+	"goals", "check_ins", "sleep_edits", "sleep_plan",
+	"phone_workouts", "phone_workout_samples",
 	"manual_workouts", "activity_edits",
-	"battery_readings", "battery_module_info", "live_activity_snapshots",
-	"strap_auth_info", "strap_connection_size",
+	"battery_readings",
 	"habit_days", "habit_age_weeks", "strap_readiness",
 }
 
@@ -278,9 +277,15 @@ func (s *stack) daily(t *testing.T, day string) store.DayMetric {
 	return rows[0]
 }
 
+// dayVersion changes whenever the day's row is written.
+func (s *stack) dayVersion(t *testing.T, day string) string {
+	t.Helper()
+	return s.queryText(t, `SELECT xmin::text FROM daily_metrics WHERE day_key = $1`, day)
+}
+
 func (s *stack) dailyRows(t *testing.T) string {
 	t.Helper()
-	return s.queryText(t, `SELECT coalesce(jsonb_agg(to_jsonb(d) - 'updated_at' ORDER BY day_key), '[]')::text FROM daily_metrics d`)
+	return s.queryText(t, `SELECT coalesce(jsonb_agg(to_jsonb(d) ORDER BY day_key), '[]')::text FROM daily_metrics d`)
 }
 
 func (s *stack) dailyKeys(t *testing.T) []string {

@@ -15,15 +15,15 @@ func TestBatteryHistoryOrdersPointsAndExcludesFlagged(t *testing.T) {
 			VALUES ($1, '02:00:00:00:00:01', '2026-10-01T00:00:00Z', '2026-10-10T00:00:00Z', '{"chunked":[]}'::jsonb)`, id)
 	}
 	seed(t, st, `INSERT INTO battery_readings
-		(session_id, entry_index, received_at, source, flags, level, charge_state,
-		 last_full_charge_at, battery_life_min, charge_time_min, raw, observed_at)
+		(session_id, entry_index, received_at, level, charge_state,
+		 last_full_charge_at, battery_life_min, charge_time_min)
 		VALUES
-		('battery-a', 0, '2026-10-05T02:00:00Z', 'reply', 5, 93, 0,
-		 '2026-10-05T01:00:00Z', 600, 40, '\x040500', '2026-10-05T03:00:00Z'),
-		('battery-b', 0, '2026-10-06T02:00:00Z', 'push', 1, 84, 0,
-		 NULL, NULL, NULL, '\x050184', '2026-10-06T03:00:00Z'),
-		('battery-c', 0, '2026-10-08T02:00:00Z', 'reply', 1, 120, 0,
-		 NULL, NULL, NULL, '\x040178', '2026-10-08T03:00:00Z')`)
+		('battery-a', 0, '2026-10-05T02:00:00Z', 93, 0,
+		 '2026-10-05T01:00:00Z', 600, 40),
+		('battery-b', 0, '2026-10-06T02:00:00Z', 84, 0,
+		 NULL, NULL, NULL),
+		('battery-c', 0, '2026-10-08T02:00:00Z', 120, 0,
+		 NULL, NULL, NULL)`)
 
 	mux := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	req := httptest.NewRequest(http.MethodGet, "/api/battery-history?from=2026-10-04&to=2026-10-10", nil)

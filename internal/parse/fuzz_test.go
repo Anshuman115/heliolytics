@@ -89,9 +89,6 @@ func FuzzParseBlobs(f *testing.F) {
 			if row.Pct < health.MinSpO2Pct || row.Pct > health.MaxSpO2Pct {
 				t.Fatalf("%s SpO2 outside the domain: %d", code, row.Pct)
 			}
-			if row.Mode != "auto" && row.Mode != "manual" {
-				t.Fatalf("%s SpO2 mode = %q", code, row.Mode)
-			}
 		}
 		for _, row := range batch.Observations.Sleep {
 			if !row.EndedAt.After(row.StartedAt) {

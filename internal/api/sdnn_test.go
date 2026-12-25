@@ -47,8 +47,8 @@ func getSignedJSON(t *testing.T, handler http.Handler, target string, out any) {
 
 func seedSDNNSample(t *testing.T, st *store.Store, session string, at time.Time, centi int, flagged bool) {
 	t.Helper()
-	seed(t, st, `INSERT INTO sdnn_samples (sampled_at, tz_quarter_hours, sdnn_centi_ms, session_id, observed_at, out_of_range)
-		VALUES ($1, 22, $2, $3, $1, $4)`, at, centi, session, flagged)
+	seed(t, st, `INSERT INTO sdnn_samples (sampled_at, sdnn_centi_ms, session_id, observed_at, out_of_range)
+		VALUES ($1, $2, $3, $1, $4)`, at, centi, session, flagged)
 }
 
 func TestDailyMetricsSdnnSummaryAndWindow(t *testing.T) {

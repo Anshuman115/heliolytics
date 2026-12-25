@@ -8,7 +8,7 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 - `databaseIdentitySQL` in `internal/store/replay.go` reads the rebuild identity from `public.rebuild_database_identity()`.
 - `internal/testutil` creates, drops and inspects disposable test databases. This includes the `pg_control_system()` query in `internal/testutil/disposable`.
 
-The files in `internal/schema/migrations` are compiled into the server. The `migrate` command runs each new file once, in order, each in its own transaction, and records it in `schema_versions`. Never edit a released file: add the next number. `0001_initial.sql` creates the extensions, tables, indexes, constraints, the `canonical_day_keys` and `heart_rate_minute_mean` views, the identity function and the grants. `0003_strap_copy_kept.sql` marks the phone workouts deleted before copies were joined, so that their strap copy stays listed.
+The files in `internal/schema/migrations` are compiled into the server. The `migrate` command runs each new file once, in order, each in its own transaction, and records it in `schema_versions`. Never edit a released file: add the next number. `0001_initial.sql` creates the extensions, tables, indexes, constraints, the identity function and the grants. `0004_drop_unused.sql` deletes the tables, views and columns that nothing reads, with their data; the raw uploads stay.
 
 ## Tables
 
@@ -17,28 +17,27 @@ The files in `internal/schema/migrations` are compiled into the server. The `mig
 | `sync_sessions` | The upload envelope: device, start, end, battery, catalog JSON |
 | `ingest_results` | The original response for each committed upload, preserved across rebuilds |
 | `raw_blobs` | The exact bytes of each session and type, with SHA-256 |
-| `heart_rate_samples` | Heart rate keyed by instant and source: `0x01` and manual `0x02` (25 to 250 bpm); `0x4C`, `0x55` and `0x57` (30 to 220 bpm). Only `0x02` stores `tz_quarter_hours`. |
+| `heart_rate_samples` | Heart rate keyed by instant and source: `0x01` and manual `0x02` (25 to 250 bpm); `0x4C`, `0x55` and `0x57` (30 to 220 bpm). |
 | `daily_resting_hr` | Strap `0x3A` readings; latest eligible value (30 to 120 bpm) per IST day |
 | `daily_max_hr` | Strap `0x3D` readings; highest eligible value (30 to 220 bpm) per IST day |
-| `workout_effects` | `0x3B` workout effects keyed by `effect_time`: named columns for the sent fields, `fields` JSONB for every field number and occurrence, IST `day_key` and `out_of_range` |
+| `workout_effects` | `0x3B` workout effects keyed by `effect_time`: recovery minutes, end time, the two VO2 max values and `out_of_range` |
 | `step_samples` | Steps per minute, including a measured zero |
-| `activity_minutes` | All eight `0x01` bytes, low-nibble mode, off-wrist, blank and temporal validity; wear evidence requires `NOT blank AND NOT out_of_range` |
-| `activity_detail_minutes` | `0x58` minute fields: version, distance type, floors, run, fat-burn, stand, walk, sit, steps, raw calories, distance in cm, blank and temporal validity; served floors require `NOT blank AND NOT out_of_range` |
+| `activity_minutes` | All eight `0x01` bytes, off-wrist, blank and temporal validity; wear evidence requires `NOT blank AND NOT out_of_range` |
+| `activity_detail_minutes` | `0x58` minute fields: version, floors, run, stand, walk, sit, distance in cm, blank and temporal validity; served floors require `NOT blank AND NOT out_of_range` |
 | `workout_hr_samples` | `0x06` per-second workout heart rate keyed by track id and second, with nullable `workout_started_at` link, raw bpm, out-of-range flag and provenance; only linked eligible rows are served |
 | `temperature_samples` | Celsius with two decimals and the on-wrist flag |
 | `hrv_samples` | RMSSD in milliseconds |
-| `sdnn_samples` | SDNN in raw 0.01 ms (`sdnn_centi_ms`, served 1 to 400 ms) with the signed quarter-hour timezone |
-| `sleep_oxygen_nights` | `0x4A` header fields keyed by `belong_time`, with out-of-range flag and sleep-day key |
-| `sleep_oxygen_events` | All 240 `0x4A` slots per night, keyed by `belong_time` and slot |
+| `sdnn_samples` | SDNN in raw 0.01 ms (`sdnn_centi_ms`, served 1 to 400 ms) |
+| `sleep_oxygen_nights` | `0x4A` event count keyed by `belong_time`, with out-of-range flag and sleep-day key |
 | `stress_samples` | Stress spots (`0x12`) and minute scores (`0x13`), keyed by instant and source; flagged rows are retained separately per session. Only eligible minute scores feed the daily average and coverage. |
 | `resp_samples` | Breaths per minute |
-| `spo2_samples` | `0x25` SpO2 with auto or manual mode |
+| `spo2_samples` | `0x25` SpO2, automatic and manual |
 | `sleep_sessions` | Canonical sleep winners, with the day key and the stages |
 | `activities` | Canonical workouts and auto activities, keyed by start and kind; `has_detail` comes from a linked non-empty `0x06` page |
 | `sleep_observations` | Every sleep candidate that a session submitted |
 | `workout_observations` | Every workout candidate that a session submitted |
 | `pai_scores` | Device PAI score with its record time and the part keys that supplied it |
-| `pai_records` | Every decoded PAI record by time, with the supplying part keys; flagged copies stay beside valid ones |
+| `pai_records` | The strap's maximum heart rate from each PAI record, by record time; flagged copies stay beside valid ones |
 | `strap_readiness` | `ch0049_08` strap scores, one eligible row per IST day (latest strap update); flagged copies stay per session. The day's readiness; joined on read, not copied to `daily_metrics` |
 | `daily_metrics` | One row for each supported day, written by the rollup |
 | `coverage` | One watermark for each measured type |
@@ -46,10 +45,6 @@ The files in `internal/schema/migrations` are compiled into the server. The `mig
 | `profile` | The single profile row: core fields, display preferences, extras, sleep need and max HR override |
 | `goals` | The five saved targets in one row, absent until the first save |
 | `battery_readings` | Decoded strap battery replies and pushes, one row per probe entry |
-| `battery_module_info` | Decoded strap battery module version replies |
-| `live_activity_snapshots` | Decoded live-activity replies and pushes, one row per probe entry, keyed by session and entry index |
-| `strap_auth_info` | Decoded auth-info replies: status, fixed fields, an optional bound-app list and tail flags |
-| `strap_connection_size` | Decoded connection-size replies |
 | `habit_days` | Per-day inputs of VO2 max and Habit Age: worn minutes as one bit each, steps of a day worn 600 minutes, the lowest 30-minute heart rate of the main sleep and its RMSSD count |
 | `habit_age_weeks` | The Habit Age reply saved for each Sunday |
 | `server_settings` | One row: the password hash and the server ID |
@@ -63,11 +58,11 @@ Each upload, sleep edit or workout edit rewrites the `habit_days` rows of the da
 
 ## Nullability and value limits
 
-NULL means missing, never zero. The sample tables keep out-of-range readings separately from eligible values at the same instant. A flagged reading cannot replace a valid one, even if it arrives later. Measurements, coverage and `canonical_day_keys` exclude flagged samples. A measured zero stays zero. The `daily_metrics` counts are NOT NULL; averages, minimums and scores stay nullable.
+NULL means missing, never zero. The sample tables keep out-of-range readings separately from eligible values at the same instant. A flagged reading cannot replace a valid one, even if it arrives later. Measurements, coverage and supported days exclude flagged samples. A measured zero stays zero. The `daily_metrics` counts are NOT NULL; averages, minimums and scores stay nullable.
 
-The store also checks values before it writes. For example, activity steps in `workout_observations` and auto `activities` must be from 0 to 2147483647 (`health.MaxSteps`, the INT column maximum). `sport_subtype` must fit a signed 16-bit integer, and `exercise_duration_s` and `total_duration_s` must fit a signed 32-bit integer. A value outside a limit returns an `InvalidRowError`.
+The store also checks values before it writes. For example, activity steps in `workout_observations` and auto `activities` must be from 0 to 2147483647 (`health.MaxSteps`, the INT column maximum). `exercise_duration_s` must fit a signed 32-bit integer. A value outside a limit returns an `InvalidRowError`.
 
-`activities` and `workout_observations` store the nullable `0x05` summary columns `track_id`, `sport_subtype`, `exercise_duration_s`, `total_duration_s`, `aerobic_te`, `anaerobic_te`, `training_load` and `vo2max_raw`. Missing fields stay null, never zero; values are stored as sent. Auto activities leave these columns null.
+`activities` and `workout_observations` store the nullable `0x05` summary columns `track_id`, `exercise_duration_s`, `aerobic_te` and `vo2max_raw`. Missing fields stay null, never zero; values are stored as sent. Auto activities leave these columns null.
 
 ## Session and raw envelopes
 
@@ -102,9 +97,9 @@ Each canonical write returns a `Mutation`. It holds the affected IST days, the o
 
 ## Daily domain
 
-The `canonical_day_keys` view unions the day keys of the sample tables that support daily values (`0x01` only from `heart_rate_samples`), `sleep_sessions`, `activities` and `pai_scores`. The application code does not query it. The schema tests check it.
+A day is supported when an eligible row of a sample table that feeds daily values (`0x01` only from `heart_rate_samples`), `sleep_sessions`, `activities` or `pai_scores` falls on it.
 
-The `heart_rate_minute_mean` view aggregates eligible non-spot heart rate per UTC minute and source, truncating the mean to whole bpm. The minute input for calorie and intensity calculations takes the first available source: `0x57`, `0x4C`, `0x55`, then `0x01`, leaving missing minutes empty. Only `0x01` heart rate rows trigger legacy daily rollups, drive auto-activity detection, appear in the existing HR endpoints, or support `canonical_day_keys`.
+The minute means aggregate eligible non-spot heart rate per UTC minute and source, truncating the mean to whole bpm. The minute input for calorie and intensity calculations takes the first available source: `0x57`, `0x4C`, `0x55`, then `0x01`, leaving missing minutes empty. Only `0x01` heart rate rows trigger legacy daily rollups, drive auto-activity detection, appear in the existing HR endpoints, or support a day.
 
 The `ListCanonicalDayKeys` query checks each day with `sampled_at` bounds, so TimescaleDB can skip unrelated chunks. `Tx.ListCanonicalDayKeys` returns the supported subset of the days you pass in. `Tx.NormalizeDailyDomain` deletes the `daily_metrics` rows of unsupported days in that set. It fails if a supported day has no computed row. Raw sessions, the profile, coverage and losing candidates never support a day.
 
@@ -137,6 +132,6 @@ Rebuild copies the saved profile and goals before replaying uploads. It is test-
 
 ## Grants
 
-The schema grants the application role `SELECT, INSERT, UPDATE` on the sample tables, `sleep_sessions`, `activities`, `pai_scores`, `pai_records`, `daily_metrics`, `coverage`, `transfer_cursors`, `profile`, `goals` and `devices`. It grants `SELECT, INSERT` on `sync_sessions`, `ingest_results`, `raw_blobs`, `sleep_observations` and `workout_observations`. It grants only `SELECT` on `server_settings`. It grants `DELETE` only on `devices`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The role can only select from `canonical_day_keys` and `heart_rate_minute_mean`, and it cannot call the identity function.
+The schema grants the application role `SELECT, INSERT, UPDATE` on the sample tables, `sleep_sessions`, `activities`, `pai_scores`, `pai_records`, `daily_metrics`, `coverage`, `transfer_cursors`, `profile`, `goals` and `devices`. It grants `SELECT, INSERT` on `sync_sessions`, `ingest_results`, `raw_blobs`, `sleep_observations` and `workout_observations`. It grants only `SELECT` on `server_settings`. It grants `DELETE` only on `devices`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The role cannot call the identity function.
 
 The grants run only when the `heliolytics_app` role exists, so a test database without that role still initializes. `migrate` creates the role with `APP_DB_PASSWORD` before it runs the files.

@@ -492,12 +492,8 @@ var workoutTable = candidateTable[health.ActivityRow]{
 			ObservedAt:        tsAt(w.observedAt),
 			SessionID:         w.sessionID,
 			TrackID:           int8Ptr(w.row.TrackID),
-			SportSubtype:      int2Ptr(w.row.SportSubtype),
 			ExerciseDurationS: int4Ptr(w.row.ExerciseDurationS),
-			TotalDurationS:    int4Ptr(w.row.TotalDurationS),
 			AerobicTe:         float4Ptr(w.row.AerobicTE),
-			AnaerobicTe:       float4Ptr(w.row.AnaerobicTE),
-			TrainingLoad:      int8Ptr(w.row.TrainingLoad),
 			Vo2maxRaw:         int8Ptr(w.row.VO2MaxRaw),
 		})
 	},

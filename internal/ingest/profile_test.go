@@ -164,7 +164,7 @@ func TestUpdateProfilePreferencesPreserveCoreAndKeepLoad(t *testing.T) {
 	if err != nil || len(after) != 1 {
 		t.Fatalf("after days = %+v, err=%v", after, err)
 	}
-	if !after[0].UpdatedAt.Equal(before[0].UpdatedAt) || *after[0].TrainingLoad != *before[0].TrainingLoad {
+	if *after[0].TrainingLoad != *before[0].TrainingLoad {
 		t.Fatalf("preferences/maxHr unexpectedly recomputed daily_metrics: before=%+v after=%+v", before[0], after[0])
 	}
 

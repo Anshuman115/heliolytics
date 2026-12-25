@@ -20,30 +20,9 @@ FROM profile
 WHERE singleton
 `
 
-type SelectProfileRow struct {
-	Singleton          bool               `json:"singleton"`
-	Name               pgtype.Text        `json:"name"`
-	BirthDate          pgtype.Date        `json:"birth_date"`
-	Sex                pgtype.Text        `json:"sex"`
-	HeightCm           pgtype.Numeric     `json:"height_cm"`
-	WeightKg           pgtype.Numeric     `json:"weight_kg"`
-	Units              pgtype.Text        `json:"units"`
-	TimeFormat         pgtype.Text        `json:"time_format"`
-	WeekStart          pgtype.Text        `json:"week_start"`
-	ActivityLevel      pgtype.Text        `json:"activity_level"`
-	OnBetaBlockers     pgtype.Bool        `json:"on_beta_blockers"`
-	Pregnant           pgtype.Bool        `json:"pregnant"`
-	SleepNeedMin       pgtype.Int2        `json:"sleep_need_min"`
-	MaxHr              pgtype.Int2        `json:"max_hr"`
-	ZoneStartsPct      []int16            `json:"zone_starts_pct"`
-	Revision           int64              `json:"revision"`
-	BodyConfirmedAt    pgtype.Timestamptz `json:"body_confirmed_at"`
-	ActivityAnsweredAt pgtype.Timestamptz `json:"activity_answered_at"`
-}
-
-func (q *Queries) SelectProfile(ctx context.Context) (SelectProfileRow, error) {
+func (q *Queries) SelectProfile(ctx context.Context) (Profile, error) {
 	row := q.db.QueryRow(ctx, selectProfile)
-	var i SelectProfileRow
+	var i Profile
 	err := row.Scan(
 		&i.Singleton,
 		&i.Name,
@@ -80,7 +59,7 @@ const upsertProfile = `-- name: UpsertProfile :exec
 INSERT INTO profile (
   singleton, name, birth_date, sex, height_cm, weight_kg,
   units, time_format, week_start, activity_level,
-  on_beta_blockers, pregnant, sleep_need_min, max_hr, zone_starts_pct, revision, updated_at,
+  on_beta_blockers, pregnant, sleep_need_min, max_hr, zone_starts_pct, revision,
   body_confirmed_at, activity_answered_at
 )
 VALUES (
@@ -88,7 +67,7 @@ VALUES (
   $4, $5,
   $6, $7, $8, $9,
   $10, $11, $12, $13,
-  $14, 1, clock_timestamp(),
+  $14, 1,
   $15, $16
 )
 ON CONFLICT (singleton) DO UPDATE SET
@@ -108,8 +87,7 @@ ON CONFLICT (singleton) DO UPDATE SET
   zone_starts_pct = EXCLUDED.zone_starts_pct,
   body_confirmed_at = EXCLUDED.body_confirmed_at,
   activity_answered_at = EXCLUDED.activity_answered_at,
-  revision = profile.revision + 1,
-  updated_at = clock_timestamp()
+  revision = profile.revision + 1
 `
 
 type UpsertProfileParams struct {

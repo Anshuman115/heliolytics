@@ -13,7 +13,7 @@ import (
 
 const listStrapReadiness = `-- name: ListStrapReadiness :many
 SELECT day_key, score, sleep_hrv_ms, sleep_rhr_bpm, hrv_score, skin_temp_score,
-       resting_hr_score, breathing_score, observed_at
+       resting_hr_score, breathing_score
 FROM strap_readiness
 WHERE NOT out_of_range
   AND day_key BETWEEN $1::date AND $2::date
@@ -26,15 +26,14 @@ type ListStrapReadinessParams struct {
 }
 
 type ListStrapReadinessRow struct {
-	DayKey         pgtype.Date        `json:"day_key"`
-	Score          int16              `json:"score"`
-	SleepHrvMs     int16              `json:"sleep_hrv_ms"`
-	SleepRhrBpm    int16              `json:"sleep_rhr_bpm"`
-	HrvScore       pgtype.Int2        `json:"hrv_score"`
-	SkinTempScore  pgtype.Int2        `json:"skin_temp_score"`
-	RestingHrScore pgtype.Int2        `json:"resting_hr_score"`
-	BreathingScore pgtype.Int2        `json:"breathing_score"`
-	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
+	DayKey         pgtype.Date `json:"day_key"`
+	Score          int16       `json:"score"`
+	SleepHrvMs     int16       `json:"sleep_hrv_ms"`
+	SleepRhrBpm    int16       `json:"sleep_rhr_bpm"`
+	HrvScore       pgtype.Int2 `json:"hrv_score"`
+	SkinTempScore  pgtype.Int2 `json:"skin_temp_score"`
+	RestingHrScore pgtype.Int2 `json:"resting_hr_score"`
+	BreathingScore pgtype.Int2 `json:"breathing_score"`
 }
 
 func (q *Queries) ListStrapReadiness(ctx context.Context, arg ListStrapReadinessParams) ([]ListStrapReadinessRow, error) {
@@ -55,7 +54,6 @@ func (q *Queries) ListStrapReadiness(ctx context.Context, arg ListStrapReadiness
 			&i.SkinTempScore,
 			&i.RestingHrScore,
 			&i.BreathingScore,
-			&i.ObservedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -69,34 +67,24 @@ func (q *Queries) ListStrapReadiness(ctx context.Context, arg ListStrapReadiness
 
 const upsertStrapReadiness = `-- name: UpsertStrapReadiness :exec
 INSERT INTO strap_readiness (
-  scored_at, strap_updated_at, tz_quarter_hours, status, sleep_hrv_ms, sleep_rhr_bpm,
-  insight_id, algorithm_major, algorithm_minor, score, physical, mental, hrv_score,
-  skin_temp_score, resting_hr_score, breathing_score, tail, out_of_range, session_id, observed_at)
+  scored_at, strap_updated_at, sleep_hrv_ms, sleep_rhr_bpm, score, hrv_score,
+  skin_temp_score, resting_hr_score, breathing_score, out_of_range, session_id, observed_at)
 VALUES (
-  $1, $2, $3, $4,
-  $5, $6, $7, $8,
-  $9, $10, $11, $12,
-  $13, $14, $15,
-  $16, $17, $18, $19,
-  $20)
+  $1, $2, $3,
+  $4, $5, $6,
+  $7, $8,
+  $9, $10, $11,
+  $12)
 ON CONFLICT (day_key, flag_key) DO UPDATE SET
   scored_at = EXCLUDED.scored_at,
   strap_updated_at = EXCLUDED.strap_updated_at,
-  tz_quarter_hours = EXCLUDED.tz_quarter_hours,
-  status = EXCLUDED.status,
   sleep_hrv_ms = EXCLUDED.sleep_hrv_ms,
   sleep_rhr_bpm = EXCLUDED.sleep_rhr_bpm,
-  insight_id = EXCLUDED.insight_id,
-  algorithm_major = EXCLUDED.algorithm_major,
-  algorithm_minor = EXCLUDED.algorithm_minor,
   score = EXCLUDED.score,
-  physical = EXCLUDED.physical,
-  mental = EXCLUDED.mental,
   hrv_score = EXCLUDED.hrv_score,
   skin_temp_score = EXCLUDED.skin_temp_score,
   resting_hr_score = EXCLUDED.resting_hr_score,
   breathing_score = EXCLUDED.breathing_score,
-  tail = EXCLUDED.tail,
   session_id = EXCLUDED.session_id,
   observed_at = EXCLUDED.observed_at
 WHERE NOT strap_readiness.out_of_range
@@ -107,21 +95,13 @@ WHERE NOT strap_readiness.out_of_range
 type UpsertStrapReadinessParams struct {
 	ScoredAt       pgtype.Timestamptz `json:"scored_at"`
 	StrapUpdatedAt int64              `json:"strap_updated_at"`
-	TzQuarterHours int16              `json:"tz_quarter_hours"`
-	Status         int16              `json:"status"`
 	SleepHrvMs     int16              `json:"sleep_hrv_ms"`
 	SleepRhrBpm    int16              `json:"sleep_rhr_bpm"`
-	InsightID      int16              `json:"insight_id"`
-	AlgorithmMajor int16              `json:"algorithm_major"`
-	AlgorithmMinor int16              `json:"algorithm_minor"`
 	Score          int16              `json:"score"`
-	Physical       pgtype.Int2        `json:"physical"`
-	Mental         pgtype.Int2        `json:"mental"`
 	HrvScore       pgtype.Int2        `json:"hrv_score"`
 	SkinTempScore  pgtype.Int2        `json:"skin_temp_score"`
 	RestingHrScore pgtype.Int2        `json:"resting_hr_score"`
 	BreathingScore pgtype.Int2        `json:"breathing_score"`
-	Tail           []byte             `json:"tail"`
 	OutOfRange     bool               `json:"out_of_range"`
 	SessionID      string             `json:"session_id"`
 	ObservedAt     pgtype.Timestamptz `json:"observed_at"`
@@ -131,21 +111,13 @@ func (q *Queries) UpsertStrapReadiness(ctx context.Context, arg UpsertStrapReadi
 	_, err := q.db.Exec(ctx, upsertStrapReadiness,
 		arg.ScoredAt,
 		arg.StrapUpdatedAt,
-		arg.TzQuarterHours,
-		arg.Status,
 		arg.SleepHrvMs,
 		arg.SleepRhrBpm,
-		arg.InsightID,
-		arg.AlgorithmMajor,
-		arg.AlgorithmMinor,
 		arg.Score,
-		arg.Physical,
-		arg.Mental,
 		arg.HrvScore,
 		arg.SkinTempScore,
 		arg.RestingHrScore,
 		arg.BreathingScore,
-		arg.Tail,
 		arg.OutOfRange,
 		arg.SessionID,
 		arg.ObservedAt,

@@ -58,7 +58,6 @@ func (a ServedActivity) DurationSec() (int, error) {
 
 // ActivityID is a parsed activity wire id.
 type ActivityID struct {
-	ID     string
 	Origin string
 	Kind   string
 	Unix   int64
@@ -76,7 +75,7 @@ func ParseActivityID(id string) (ActivityID, bool) {
 		if strings.HasPrefix(id, "man_") {
 			origin = ActivityOriginManual
 		}
-		return ActivityID{ID: id, Origin: origin, Kind: health.KindWorkout}, true
+		return ActivityID{Origin: origin, Kind: health.KindWorkout}, true
 	}
 	if len(id) < 2 || (id[0] != 'w' && id[0] != 'u') {
 		return ActivityID{}, false
@@ -89,7 +88,7 @@ func ParseActivityID(id string) (ActivityID, bool) {
 	if id[0] == 'u' {
 		kind = health.KindAuto
 	}
-	return ActivityID{ID: id, Origin: ActivityOriginStrap, Kind: kind, Unix: seconds}, true
+	return ActivityID{Origin: ActivityOriginStrap, Kind: kind, Unix: seconds}, true
 }
 
 type phoneActivitySource struct {

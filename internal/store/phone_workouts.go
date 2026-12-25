@@ -36,14 +36,11 @@ type PhoneWorkout struct {
 	PaceSecPerKm  *int
 	ElapsedSec    *int
 	Steps         *int
-	Effort        *int
 	Plan          []byte
 	Events        []byte
 	PeakHRByRound []byte
-	Laps          []byte
 	Pauses        []byte
 	RequestHash   [32]byte
-	UpdatedAt     time.Time
 	Samples       []PhoneWorkoutSample
 }
 
@@ -58,11 +55,9 @@ type PhoneWorkoutWrite struct {
 	PaceSecPerKm  *int
 	ElapsedSec    *int
 	Steps         *int
-	Effort        *int
 	Plan          []byte
 	Events        []byte
 	PeakHRByRound []byte
-	Laps          []byte
 	Pauses        []byte
 	RequestHash   [32]byte
 	Samples       []PhoneWorkoutSample
@@ -132,13 +127,10 @@ func phoneWorkoutOf(row db.PhoneWorkout, sampleRows []db.ListPhoneWorkoutSamples
 		PaceSecPerKm:  int4Val(row.PaceSecPerKm),
 		ElapsedSec:    int4Val(row.ElapsedSec),
 		Steps:         int4Val(row.Steps),
-		Effort:        int4Val(row.Effort),
 		Plan:          nullableJSON(row.Plan),
 		Events:        jsonPayload(row.Events),
 		PeakHRByRound: jsonPayload(row.PeakHrByRound),
-		Laps:          jsonPayload(row.Laps),
 		Pauses:        jsonPayload(row.Pauses),
-		UpdatedAt:     row.UpdatedAt.Time.UTC(),
 		Samples:       make([]PhoneWorkoutSample, 0, len(sampleRows)),
 	}
 	copy(workout.RequestHash[:], row.RequestHash)
@@ -195,14 +187,11 @@ func phoneWorkoutParams(w PhoneWorkout) db.UpsertPhoneWorkoutParams {
 		PaceSecPerKm:  int4Ptr(w.PaceSecPerKm),
 		ElapsedSec:    int4Ptr(w.ElapsedSec),
 		Steps:         int4Ptr(w.Steps),
-		Effort:        int4Ptr(w.Effort),
 		Plan:          plan,
 		Events:        jsonArray(w.Events),
 		PeakHrByRound: jsonArray(w.PeakHRByRound),
-		Laps:          jsonArray(w.Laps),
 		Pauses:        jsonArray(w.Pauses),
 		RequestHash:   append([]byte(nil), w.RequestHash[:]...),
-		UpdatedAt:     tsAt(w.UpdatedAt),
 	}
 }
 
@@ -213,7 +202,7 @@ func jsonArray(raw []byte) []byte {
 	return raw
 }
 
-func (t *Tx) SavePhoneWorkout(ctx context.Context, in PhoneWorkoutWrite, now time.Time) (PhoneWorkoutSave, error) {
+func (t *Tx) SavePhoneWorkout(ctx context.Context, in PhoneWorkoutWrite) (PhoneWorkoutSave, error) {
 	existing, err := getPhoneWorkout(ctx, t.q, in.ClientID)
 	if err != nil {
 		return PhoneWorkoutSave{}, err
@@ -238,14 +227,11 @@ func (t *Tx) SavePhoneWorkout(ctx context.Context, in PhoneWorkoutWrite, now tim
 		PaceSecPerKm:  in.PaceSecPerKm,
 		ElapsedSec:    in.ElapsedSec,
 		Steps:         in.Steps,
-		Effort:        in.Effort,
 		Plan:          in.Plan,
 		Events:        jsonArray(in.Events),
 		PeakHRByRound: jsonArray(in.PeakHRByRound),
-		Laps:          jsonArray(in.Laps),
 		Pauses:        jsonArray(in.Pauses),
 		RequestHash:   in.RequestHash,
-		UpdatedAt:     normInstant(now),
 		Samples:       make([]PhoneWorkoutSample, 0, len(in.Samples)),
 	}
 	if existing != nil {
@@ -379,7 +365,6 @@ func (t *Tx) ListAllPhoneWorkoutSamples(ctx context.Context) ([]PhoneWorkoutSamp
 }
 
 func (t *Tx) PutPhoneWorkoutRow(ctx context.Context, w PhoneWorkout) error {
-	w.UpdatedAt = normInstant(w.UpdatedAt)
 	w.StartedAt = normInstant(w.StartedAt)
 	return t.q.UpsertPhoneWorkout(ctx, phoneWorkoutParams(w))
 }

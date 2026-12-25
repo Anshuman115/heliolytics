@@ -24,26 +24,22 @@ FROM sleep_edits
 WHERE deleted_at IS NOT NULL AND deleted_at > sqlc.arg(cutoff)::timestamptz;
 
 -- name: SetSleepEditBounds :exec
-INSERT INTO sleep_edits (id, edited_start, edited_end, deleted_at, updated_at)
+INSERT INTO sleep_edits (id, edited_start, edited_end, deleted_at)
 VALUES (sqlc.arg(id)::text, sqlc.arg(edited_start)::timestamptz, sqlc.arg(edited_end)::timestamptz,
-        NULL, sqlc.arg(updated_at)::timestamptz)
+        NULL)
 ON CONFLICT (id) DO UPDATE SET
   edited_start = EXCLUDED.edited_start,
-  edited_end = EXCLUDED.edited_end,
-  updated_at = EXCLUDED.updated_at;
+  edited_end = EXCLUDED.edited_end;
 
 -- name: MarkSleepDeleted :exec
-INSERT INTO sleep_edits (id, edited_start, edited_end, deleted_at, updated_at)
-VALUES (sqlc.arg(id)::text, NULL, NULL, sqlc.arg(deleted_at)::timestamptz,
-        sqlc.arg(updated_at)::timestamptz)
+INSERT INTO sleep_edits (id, edited_start, edited_end, deleted_at)
+VALUES (sqlc.arg(id)::text, NULL, NULL, sqlc.arg(deleted_at)::timestamptz)
 ON CONFLICT (id) DO UPDATE SET
-  deleted_at = EXCLUDED.deleted_at,
-  updated_at = EXCLUDED.updated_at;
+  deleted_at = EXCLUDED.deleted_at;
 
 -- name: ClearSleepDeleted :exec
 UPDATE sleep_edits
-SET deleted_at = NULL,
-    updated_at = sqlc.arg(updated_at)::timestamptz
+SET deleted_at = NULL
 WHERE id = sqlc.arg(id)::text;
 
 -- name: DeleteSleepEdit :exec
@@ -51,11 +47,10 @@ DELETE FROM sleep_edits
 WHERE id = sqlc.arg(id)::text;
 
 -- name: PutSleepEditRow :exec
-INSERT INTO sleep_edits (id, edited_start, edited_end, deleted_at, updated_at)
+INSERT INTO sleep_edits (id, edited_start, edited_end, deleted_at)
 VALUES (sqlc.arg(id)::text, sqlc.arg(edited_start)::timestamptz, sqlc.arg(edited_end)::timestamptz,
-        sqlc.arg(deleted_at)::timestamptz, sqlc.arg(updated_at)::timestamptz)
+        sqlc.arg(deleted_at)::timestamptz)
 ON CONFLICT (id) DO UPDATE SET
   edited_start = EXCLUDED.edited_start,
   edited_end = EXCLUDED.edited_end,
-  deleted_at = EXCLUDED.deleted_at,
-  updated_at = EXCLUDED.updated_at;
+  deleted_at = EXCLUDED.deleted_at;

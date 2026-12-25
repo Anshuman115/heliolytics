@@ -70,7 +70,7 @@ func TestFlaggedSamplesAreStoredAndHiddenFromServedReads(t *testing.T) {
 			},
 			func() (Mutation, error) {
 				return writeTable(ctx, tx, spo2Table, []health.SpO2Sample{{
-					At: at, Source: health.TypeSpO2, Mode: health.SpO2ModeAuto, Pct: 60, OutOfRange: true,
+					At: at, Source: health.TypeSpO2, Pct: 60, OutOfRange: true,
 				}}, "flagged", at)
 			},
 			func() (Mutation, error) {
@@ -178,7 +178,7 @@ func TestUnflaggedOutOfRangeSamplesAreRejected(t *testing.T) {
 		}},
 		{"spo2", func(tx *Tx) (Mutation, error) {
 			return writeTable(ctx, tx, spo2Table, []health.SpO2Sample{{
-				At: at, Source: health.TypeSpO2, Mode: health.SpO2ModeAuto, Pct: 60,
+				At: at, Source: health.TypeSpO2, Pct: 60,
 			}}, "unflagged", at)
 		}},
 	}
@@ -228,10 +228,6 @@ func TestFlaggedSamplesDoNotSupportDays(t *testing.T) {
 	supported := mustTxSupported(t, st, []time.Time{day, far})
 	if len(supported) != 1 || supported[0].Format(health.DateLayout) != day.Format(health.DateLayout) {
 		t.Fatalf("supported days = %v, want only %s", supported, day.Format(health.DateLayout))
-	}
-	if got := scalarInt(t, st, `SELECT count(*) FROM canonical_day_keys WHERE day_key = $1`,
-		far.Format(health.DateLayout)); got != 0 {
-		t.Errorf("canonical_day_keys has %d rows for the flagged day, want 0", got)
 	}
 }
 

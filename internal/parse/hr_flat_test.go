@@ -71,8 +71,8 @@ func TestHRFlatDocumentedVectors(t *testing.T) {
 		t.Fatalf("manual rows %+v, result %+v, err %v", manual, result, err)
 	}
 	want := []health.HeartRateSample{
-		{At: at, Source: health.TypeHRManual, BPM: 72, TZQuarterHours: 22},
-		{At: at.Add(time.Second), Source: health.TypeHRManual, BPM: 70, TZQuarterHours: -20},
+		{At: at, Source: health.TypeHRManual, BPM: 72},
+		{At: at.Add(time.Second), Source: health.TypeHRManual, BPM: 70},
 		{At: at.Add(2 * time.Second), Source: health.TypeHRManual, BPM: 29},
 	}
 	if !slices.Equal(manual, want) {

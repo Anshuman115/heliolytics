@@ -1,14 +1,7 @@
 -- name: InsertBatteryReading :exec
 INSERT INTO battery_readings (
-    session_id, entry_index, received_at, source, flags, level, charge_state,
-    last_full_charge_at, last_charge_at, last_charge_level, battery_life_min,
-    charge_time_min, raw, observed_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-ON CONFLICT (session_id, entry_index) DO NOTHING;
-
--- name: InsertBatteryModuleInfo :exec
-INSERT INTO battery_module_info (
-    session_id, entry_index, received_at, version, trickle_charge, solar_charge, raw, observed_at
+    session_id, entry_index, received_at, level, charge_state,
+    last_full_charge_at, battery_life_min, charge_time_min
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (session_id, entry_index) DO NOTHING;
 

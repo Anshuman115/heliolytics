@@ -12,11 +12,10 @@ import (
 )
 
 const advanceTransferCursor = `-- name: AdvanceTransferCursor :exec
-INSERT INTO transfer_cursors (part_key, next_start, updated_at)
-VALUES ($1, $2, clock_timestamp())
+INSERT INTO transfer_cursors (part_key, next_start)
+VALUES ($1, $2)
 ON CONFLICT (part_key) DO UPDATE SET
-  next_start = EXCLUDED.next_start,
-  updated_at = clock_timestamp()
+  next_start = EXCLUDED.next_start
 WHERE transfer_cursors.next_start < EXCLUDED.next_start
 `
 
@@ -34,20 +33,15 @@ const listTransferCursors = `-- name: ListTransferCursors :many
 SELECT part_key, next_start FROM transfer_cursors ORDER BY part_key COLLATE "C"
 `
 
-type ListTransferCursorsRow struct {
-	PartKey   string             `json:"part_key"`
-	NextStart pgtype.Timestamptz `json:"next_start"`
-}
-
-func (q *Queries) ListTransferCursors(ctx context.Context) ([]ListTransferCursorsRow, error) {
+func (q *Queries) ListTransferCursors(ctx context.Context) ([]TransferCursor, error) {
 	rows, err := q.db.Query(ctx, listTransferCursors)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListTransferCursorsRow{}
+	items := []TransferCursor{}
 	for rows.Next() {
-		var i ListTransferCursorsRow
+		var i TransferCursor
 		if err := rows.Scan(&i.PartKey, &i.NextStart); err != nil {
 			return nil, err
 		}

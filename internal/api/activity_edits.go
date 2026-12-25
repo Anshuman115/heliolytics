@@ -164,7 +164,7 @@ func (h *metricsHandler) createActivity(w http.ResponseWriter, r *http.Request) 
 		SportID:   payload.sportID,
 		StartedAt: payload.start,
 		EndedAt:   payload.end,
-	}, now); err != nil {
+	}); err != nil {
 		writeActivityFailure(w, "/api/activities", err)
 		return
 	}
@@ -188,7 +188,7 @@ func (h *metricsHandler) createActivity(w http.ResponseWriter, r *http.Request) 
 func (h *metricsHandler) patchActivity(w http.ResponseWriter, r *http.Request) {
 	payload := middleware.Payload(r).(activityEditPayload)
 	if err := ingest.UpdateActivity(r.Context(), h.st, pathParam(r, "id"),
-		payload.start, payload.end, h.now()); err != nil {
+		payload.start, payload.end); err != nil {
 		writeActivityFailure(w, "/api/activities/{id}", err)
 		return
 	}
@@ -204,7 +204,7 @@ func (h *metricsHandler) deleteActivity(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *metricsHandler) restoreActivity(w http.ResponseWriter, r *http.Request) {
-	if err := ingest.RestoreActivity(r.Context(), h.st, pathParam(r, "id"), h.now()); err != nil {
+	if err := ingest.RestoreActivity(r.Context(), h.st, pathParam(r, "id")); err != nil {
 		writeActivityFailure(w, "/api/activities/{id}/restore", err)
 		return
 	}
@@ -212,7 +212,7 @@ func (h *metricsHandler) restoreActivity(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *metricsHandler) keepActivity(w http.ResponseWriter, r *http.Request) {
-	if err := ingest.KeepActivity(r.Context(), h.st, pathParam(r, "id"), h.now()); err != nil {
+	if err := ingest.KeepActivity(r.Context(), h.st, pathParam(r, "id")); err != nil {
 		writeActivityFailure(w, "/api/activities/{id}/keep", err)
 		return
 	}

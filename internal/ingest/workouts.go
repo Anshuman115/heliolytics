@@ -2,17 +2,16 @@ package ingest
 
 import (
 	"context"
-	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
 // SavePhoneWorkout stores a snapshot and reruns affected finished days in the
 // same transaction.
-func SavePhoneWorkout(ctx context.Context, st *store.Store, in store.PhoneWorkoutWrite, now time.Time) (store.PhoneWorkout, error) {
+func SavePhoneWorkout(ctx context.Context, st *store.Store, in store.PhoneWorkoutWrite) (store.PhoneWorkout, error) {
 	var saved store.PhoneWorkout
 	err := st.WithTx(ctx, func(tx *store.Tx) error {
-		result, err := tx.SavePhoneWorkout(ctx, in, now)
+		result, err := tx.SavePhoneWorkout(ctx, in)
 		if err != nil {
 			return err
 		}

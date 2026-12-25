@@ -55,12 +55,6 @@ func TestParseProbeReturnsEntriesInOrder(t *testing.T) {
 			t.Errorf("entry %d bytes = %x, want %x", i, entry.Bytes, wantBytes[i])
 		}
 	}
-	if entries[6].Endpoint == nil || *entries[6].Endpoint != 41 {
-		t.Fatalf("entry 6 endpoint = %v, want 41", entries[6].Endpoint)
-	}
-	if entries[0].Endpoint != nil {
-		t.Fatalf("entry 0 endpoint = %v, want absent", *entries[0].Endpoint)
-	}
 	if result.Status != statusAccepted || result.Rows != len(wantKinds) || len(result.Warnings) != 0 {
 		t.Fatalf("result = %+v, want accepted with %d rows and no warnings", result, len(wantKinds))
 	}

@@ -163,7 +163,7 @@ func writeDailyEnergy(ctx context.Context, tx *store.Tx, days, deleted []time.Ti
 			})
 		}
 		for _, day := range days {
-			res := EnergyForDay(EnergyDayInput{
+			total := EnergyForDay(EnergyDayInput{
 				Day:             day,
 				WeightKg:        profile.WeightKg,
 				HeightCm:        profile.HeightCm,
@@ -179,9 +179,8 @@ func writeDailyEnergy(ctx context.Context, tx *store.Tx, days, deleted []time.Ti
 				ServedRestingHR: energyInputs.ServedRestingHR,
 			})
 			update := store.EnergyUpdate{DayKey: day}
-			if res != nil {
-				update.TotalKcal = new(res.TotalKcal)
-				update.MinutesWithData = new(res.MinutesWithData)
+			if total != nil {
+				update.TotalKcal = new(health.RoundHalfUp(*total))
 			}
 			updates = append(updates, update)
 		}

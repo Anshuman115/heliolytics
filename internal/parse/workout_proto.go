@@ -12,7 +12,6 @@ type workoutSummary struct {
 	trackID           *int64
 	durationSec       int64
 	sportType         int
-	sportSubtype      *int
 	exerciseDurationS *int
 	totalDurationS    *int
 	calories          *int
@@ -21,8 +20,6 @@ type workoutSummary struct {
 	minHR             *int
 	steps             *int
 	aerobicTE         *float64
-	anaerobicTE       *float64
-	trainingLoad      *int64
 	vo2MaxRaw         *int64
 }
 
@@ -75,7 +72,7 @@ func decodeWorkoutSummary(blob []byte, offset int) (*workoutSummary, int, error)
 		durationSec = int64(exerciseDuration)
 	}
 
-	sport, subtype, err := workoutSport(fields)
+	sport, err := workoutSport(fields)
 	if err != nil {
 		return nil, 0, newError(ErrCodeInvalidFraming, health.TypeWorkout, offset, "%v", err)
 	}
@@ -121,24 +118,15 @@ func decodeWorkoutSummary(blob []byte, offset int) (*workoutSummary, int, error)
 		return nil, 0, newError(ErrCodeMalformedProtobuf, health.TypeWorkout, offset, "%v", err)
 	}
 
-	var aerobicBits, anaerobicBits uint32
-	var aerobicPresent, anaerobicPresent bool
-	var loadValue, vo2Value uint64
-	var loadPresent, vo2Present bool
+	var aerobicBits uint32
+	var vo2Value uint64
+	var aerobicPresent, vo2Present bool
 	if err := scanNestedFields(fields, 21, func(sub []protoField) {
 		for _, field := range sub {
 			switch field.number {
 			case 4:
 				if field.wire == protoWireFixed32 && len(field.fixed) == 4 {
 					aerobicBits, aerobicPresent = binary.LittleEndian.Uint32(field.fixed), true
-				}
-			case 5:
-				if field.wire == protoWireFixed32 && len(field.fixed) == 4 {
-					anaerobicBits, anaerobicPresent = binary.LittleEndian.Uint32(field.fixed), true
-				}
-			case 6:
-				if field.wire == protoWireVarint {
-					loadValue, loadPresent = field.varint, true
 				}
 			case 7:
 				if field.wire == protoWireVarint {
@@ -173,14 +161,13 @@ func decodeWorkoutSummary(blob []byte, offset int) (*workoutSummary, int, error)
 	}
 
 	summary := &workoutSummary{
-		durationSec:  durationSec,
-		sportType:    sport,
-		sportSubtype: subtype,
-		calories:     calories,
-		avgHR:        avgHR,
-		maxHR:        maxHR,
-		minHR:        minHR,
-		steps:        steps,
+		durationSec: durationSec,
+		sportType:   sport,
+		calories:    calories,
+		avgHR:       avgHR,
+		maxHR:       maxHR,
+		minHR:       minHR,
+		steps:       steps,
 	}
 	if startPresent {
 		value := int64(start)
@@ -199,14 +186,6 @@ func decodeWorkoutSummary(blob []byte, offset int) (*workoutSummary, int, error)
 	if aerobicPresent {
 		value := float64(math.Float32frombits(aerobicBits))
 		summary.aerobicTE = &value
-	}
-	if anaerobicPresent {
-		value := float64(math.Float32frombits(anaerobicBits))
-		summary.anaerobicTE = &value
-	}
-	if loadPresent && loadValue <= math.MaxInt64 {
-		value := int64(loadValue)
-		summary.trainingLoad = &value
 	}
 	if vo2Present {
 		if value := int64(vo2Value); value > 0 {

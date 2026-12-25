@@ -77,7 +77,7 @@ func TestCoverageTracksExactCanonicalMaxima(t *testing.T) {
 			return err
 		}
 		if _, err := tx.writeSpO2(ctx, []health.SpO2Sample{
-			{At: spo2At, Source: "0x25", Mode: "auto", Pct: 97},
+			{At: spo2At, Source: "0x25", Pct: 97},
 		}, sessionID, observedAt); err != nil {
 			return err
 		}

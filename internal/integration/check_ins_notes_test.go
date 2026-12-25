@@ -134,7 +134,6 @@ func TestCheckInsRouteLifecycleAndValidation(t *testing.T) {
 
 func TestNotesRouteWorkedOutAndEmptyDay(t *testing.T) {
 	s := newStack(t)
-	execute(t, s, `INSERT INTO notes (day_key, slot, text) VALUES ('2026-11-30', 'today.today', 'you today')`)
 	execute(t, s, `INSERT INTO daily_metrics (day_key, stress_avg, workout_count) VALUES ('2026-11-30', 30, 1)`)
 
 	rec := s.get(t, dashboardClient, "/api/notes", "date=2026-11-30")

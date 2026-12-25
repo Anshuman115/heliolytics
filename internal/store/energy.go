@@ -21,16 +21,14 @@ type EnergyInputs struct {
 
 // EnergyUpdate stores one derived day; nil total deletes the row.
 type EnergyUpdate struct {
-	DayKey          time.Time
-	TotalKcal       *int
-	MinutesWithData *int
+	DayKey    time.Time
+	TotalKcal *int
 }
 
 // EnergyDay is one stored daily_energy row.
 type EnergyDay struct {
-	DayKey          string
-	TotalKcal       int
-	MinutesWithData int
+	DayKey    string
+	TotalKcal int
 }
 
 func (t *Tx) ReadEnergyInputs(ctx context.Context, fromDay, toDay time.Time) (EnergyInputs, error) {
@@ -146,13 +144,12 @@ func (t *Tx) WriteDailyEnergy(ctx context.Context, rows []EnergyUpdate) error {
 	var deletes []time.Time
 	for _, key := range order {
 		row := byKey[key]
-		if row.TotalKcal == nil || row.MinutesWithData == nil {
+		if row.TotalKcal == nil {
 			deletes = append(deletes, row.DayKey)
 			continue
 		}
 		upserts.DayKey = append(upserts.DayKey, pgDate(row.DayKey))
 		upserts.TotalKcal = append(upserts.TotalKcal, int32(*row.TotalKcal))
-		upserts.MinutesWithData = append(upserts.MinutesWithData, int32(*row.MinutesWithData))
 	}
 	if len(deletes) > 0 {
 		if err := t.q.DeleteDailyEnergy(ctx, pgDates(deletes)); err != nil {
@@ -179,9 +176,8 @@ func (s *Store) ListDailyEnergy(ctx context.Context, from, to string) ([]EnergyD
 	out := make([]EnergyDay, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, EnergyDay{
-			DayKey:          dayKeyOf(r.DayKey),
-			TotalKcal:       int(r.TotalKcal),
-			MinutesWithData: int(r.MinutesWithData),
+			DayKey:    dayKeyOf(r.DayKey),
+			TotalKcal: int(r.TotalKcal),
 		})
 	}
 	return out, nil

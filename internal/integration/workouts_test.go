@@ -54,7 +54,7 @@ func TestPhoneWorkoutUploadLifecycleAndActivityListing(t *testing.T) {
 		"clientId": clientID, "sportId": "run", "sportFamily": "distance",
 		"state": "recording", "startedAt": started,
 		"plan":   map[string]any{"sets": 3, "reps": 10, "restSec": 90, "exercise": "Bench press"},
-		"events": []any{}, "peakHrByRound": []any{}, "laps": []any{}, "pauses": []any{},
+		"events": []any{}, "peakHrByRound": []any{}, "pauses": []any{},
 		"samples": []any{
 			map[string]any{"ts": "2026-12-06T04:30:05Z", "lat": 12.9716, "lng": 77.5946, "accM": 6},
 			map[string]any{"ts": "2026-12-06T04:30:06Z", "hr": 140},
@@ -94,7 +94,7 @@ func TestPhoneWorkoutUploadLifecycleAndActivityListing(t *testing.T) {
 	finishBody := workoutBody(t, map[string]any{
 		"clientId": clientID, "sportId": "run", "sportFamily": "distance",
 		"state": "finished", "startedAt": started, "endedAt": ended,
-		"distanceM": 5000, "paceSecPerKm": 360, "elapsedSec": 1800, "steps": 400, "effort": 7,
+		"distanceM": 5000, "paceSecPerKm": 360, "elapsedSec": 1800, "steps": 400,
 		"plan": map[string]any{"sets": 2, "reps": 8, "restSec": 60, "exercise": "Squat"},
 		"events": []any{
 			map[string]any{"type": "set", "n": 1, "reps": 10, "kg": 40, "durationSec": 48, "at": "2026-12-06T04:40:00Z"},
@@ -102,7 +102,6 @@ func TestPhoneWorkoutUploadLifecycleAndActivityListing(t *testing.T) {
 			map[string]any{"type": "round", "n": 1, "at": "2026-12-06T04:55:00Z"},
 		},
 		"peakHrByRound": []any{map[string]any{"round": 1, "bpm": 162}},
-		"laps":          []any{map[string]any{"n": 1, "at": "2026-12-06T04:40:00Z", "distanceM": 1000}},
 		"pauses":        []any{map[string]any{"startedAt": "2026-12-06T04:45:00Z", "endedAt": "2026-12-06T04:46:00Z"}},
 		"samples": []any{
 			map[string]any{"ts": "2026-12-06T05:00:10Z", "lat": 13.0, "lng": 77.6, "accM": 5, "hr": 150, "distanceM": 5000},
@@ -128,7 +127,7 @@ func TestPhoneWorkoutUploadLifecycleAndActivityListing(t *testing.T) {
 	if s.count(t, "phone_workouts") != 1 || s.queryText(t, `SELECT id FROM phone_workouts WHERE client_id = $1`, clientID) != id {
 		t.Fatal("finish changed workout row or id")
 	}
-	updatedAt := s.queryText(t, `SELECT updated_at::text FROM phone_workouts WHERE client_id = $1`, clientID)
+	updatedAt := s.queryText(t, `SELECT xmin::text FROM phone_workouts WHERE client_id = $1`, clientID)
 
 	rec := s.get(t, dashboardClient, "/api/activities", "from=2026-12-06&to=2026-12-06")
 	if rec.Code != http.StatusOK {
@@ -168,7 +167,7 @@ func TestPhoneWorkoutUploadLifecycleAndActivityListing(t *testing.T) {
 	if !reflect.DeepEqual(staleReply, finishReply) {
 		t.Fatalf("stale progress reply = %+v, want finished replay %+v", staleReply, finishReply)
 	}
-	if got := s.queryText(t, `SELECT distance_m::text || '|' || updated_at::text FROM phone_workouts WHERE client_id = $1`, clientID); got != "5000|"+updatedAt {
+	if got := s.queryText(t, `SELECT distance_m::text || '|' || xmin::text FROM phone_workouts WHERE client_id = $1`, clientID); got != "5000|"+updatedAt {
 		t.Fatalf("stale progress changed row: %s", got)
 	}
 
@@ -176,7 +175,7 @@ func TestPhoneWorkoutUploadLifecycleAndActivityListing(t *testing.T) {
 	if !reflect.DeepEqual(retryReply, finishReply) {
 		t.Fatalf("idempotent retry reply = %+v, want %+v", retryReply, finishReply)
 	}
-	if got := s.queryText(t, `SELECT updated_at::text FROM phone_workouts WHERE client_id = $1`, clientID); got != updatedAt {
+	if got := s.queryText(t, `SELECT xmin::text FROM phone_workouts WHERE client_id = $1`, clientID); got != updatedAt {
 		t.Fatalf("idempotent retry updated row: %s != %s", got, updatedAt)
 	}
 	if s.count(t, "phone_workouts") != 1 || s.queryText(t, `SELECT count(*)::text FROM phone_workout_samples WHERE client_id = $1`, clientID) != "2" {
@@ -195,7 +194,7 @@ func TestPhoneWorkoutUploadRejectsInvalidBodyAndWebKey(t *testing.T) {
 	}
 	startReply := workoutReply(t, s, workoutBody(t, base), clientID)
 	id := startReply["id"].(string)
-	stateBefore := s.queryText(t, `SELECT state || '|' || coalesce(distance_m::text, 'null') || '|' || updated_at::text FROM phone_workouts WHERE client_id = $1`, clientID)
+	stateBefore := s.queryText(t, `SELECT state || '|' || coalesce(distance_m::text, 'null') || '|' || xmin::text FROM phone_workouts WHERE client_id = $1`, clientID)
 
 	mismatch := make(map[string]any)
 	for k, v := range base {
@@ -226,7 +225,7 @@ func TestPhoneWorkoutUploadRejectsInvalidBodyAndWebKey(t *testing.T) {
 			}
 		})
 	}
-	if got := s.queryText(t, `SELECT state || '|' || coalesce(distance_m::text, 'null') || '|' || updated_at::text FROM phone_workouts WHERE client_id = $1`, clientID); got != stateBefore {
+	if got := s.queryText(t, `SELECT state || '|' || coalesce(distance_m::text, 'null') || '|' || xmin::text FROM phone_workouts WHERE client_id = $1`, clientID); got != stateBefore {
 		t.Fatalf("invalid writes changed snapshot: %s != %s", got, stateBefore)
 	}
 	if got := s.queryText(t, `SELECT id FROM phone_workouts WHERE client_id = $1`, clientID); got != id || s.count(t, "phone_workouts") != 1 {
@@ -238,7 +237,7 @@ func TestPhoneWorkoutUploadRejectsInvalidBodyAndWebKey(t *testing.T) {
 	if status != http.StatusForbidden || code != "forbidden" {
 		t.Fatalf("web PUT status=%d code=%q", status, code)
 	}
-	if got := s.queryText(t, `SELECT state || '|' || coalesce(distance_m::text, 'null') || '|' || updated_at::text FROM phone_workouts WHERE client_id = $1`, clientID); got != stateBefore {
+	if got := s.queryText(t, `SELECT state || '|' || coalesce(distance_m::text, 'null') || '|' || xmin::text FROM phone_workouts WHERE client_id = $1`, clientID); got != stateBefore {
 		t.Fatalf("web write changed snapshot: %s", got)
 	}
 

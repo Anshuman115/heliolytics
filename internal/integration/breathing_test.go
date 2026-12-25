@@ -122,18 +122,11 @@ func TestBreathingUploadAndRoute(t *testing.T) {
 		t.Fatal("0x4A must not be a measured coverage key")
 	}
 
-	wantNight := "1782066600:18600:77:98:1:0:4:false:2026-06-22"
+	wantNight := "1782066600:4:false:2026-06-22"
 	for _, target := range []*stack{s, replayIntoFreshDB(t, s)} {
-		if got := target.queryText(t, `SELECT extract(epoch FROM belong_time)::bigint || ':' || valid_time || ':' ||
-			odi_refined || ':' || odi_score || ':' || odi_disp_code || ':' || version || ':' ||
+		if got := target.queryText(t, `SELECT extract(epoch FROM belong_time)::bigint || ':' ||
 			event_count || ':' || out_of_range || ':' || day_key::text FROM sleep_oxygen_nights`); got != wantNight {
 			t.Fatalf("stored night = %s, want %s", got, wantNight)
-		}
-		if got := target.count(t, "sleep_oxygen_events"); got != 240 {
-			t.Fatalf("events = %d, want 240", got)
-		}
-		if got := target.queryText(t, `SELECT od_time || ':' || od_value || ':' || od_duration FROM sleep_oxygen_events WHERE slot = 239`); got != "2239:-239:539" {
-			t.Fatalf("slot 239 = %s", got)
 		}
 		body := decodeBreathingRoute(t, target.get(t, dashboardClient, "/api/breathing", "date=2026-06-22"))
 		if body.DayKey != "2026-06-22" || body.Events == nil || *body.Events != 4 ||
@@ -172,7 +165,7 @@ func TestBreathingUploadAndRoute(t *testing.T) {
 			shared["0x38"] != hex.EncodeToString(valid) {
 			t.Fatalf("raw = %v", shared)
 		}
-		if partial.count(t, "sleep_oxygen_nights") != 0 || partial.count(t, "sleep_oxygen_events") != 0 ||
+		if partial.count(t, "sleep_oxygen_nights") != 0 ||
 			partial.count(t, "resp_samples") != 1 || partial.count(t, "transfer_cursors") != 1 ||
 			partial.countWhere(t, "transfer_cursors", "part_key = '0x38'") != 1 {
 			t.Fatal("rejected type kept rows or cursor, or sibling was lost")

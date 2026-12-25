@@ -39,7 +39,6 @@ func TestProfileEmptyReadsAndAuthScopes(t *testing.T) {
 			"units", "timeFormat", "weekStart", "activityLevel",
 			"onBetaBlockers", "pregnant",
 			"sleepNeedMin", "sleepNeedSource", "sleepNeedAgeRangeMin", "sleepNeedAgeRangeMax",
-			"bodyConfirmedAt", "activityAnsweredAt",
 		}
 		if len(prof) != len(wantKeys) {
 			t.Fatalf("GET /api/profile (%s) keys = %d, want %d: %v", client, len(prof), len(wantKeys), prof)
@@ -188,22 +187,26 @@ func TestProfilePartialUpdatesExplicitClearsAndHRZones(t *testing.T) {
 
 func TestProfileConfirmationDates(t *testing.T) {
 	s := newStack(t)
-	put := func(body string) map[string]any {
+	type dates struct{ body, answer string }
+	put := func(body string) dates {
 		t.Helper()
 		resp := putProfileReq(t, s, appClient, body)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusNoContent {
 			t.Fatalf("PUT %s status = %d", body, resp.StatusCode)
 		}
-		return getJSONMap(t, s, appClient, "/api/profile")
+		column := func(name string) string {
+			return s.queryText(t, `SELECT coalesce(to_char(`+name+` AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '') FROM profile`)
+		}
+		return dates{column("body_confirmed_at"), column("activity_answered_at")}
 	}
-	if got := put(`{"name":"A"}`); got["bodyConfirmedAt"] != nil || got["activityAnsweredAt"] != nil {
+	if got := put(`{"name":"A"}`); got.body != "" || got.answer != "" {
 		t.Fatalf("name only = %v", got)
 	}
-	if got := put(`{"weightKg":70,"heightCm":170}`); got["bodyConfirmedAt"] == nil || got["activityAnsweredAt"] != nil {
+	if got := put(`{"weightKg":70,"heightCm":170}`); got.body == "" || got.answer != "" {
 		t.Fatalf("body = %v", got)
 	}
-	if got := put(`{"activityLevel":"none"}`); got["activityAnsweredAt"] == nil {
+	if got := put(`{"activityLevel":"none"}`); got.answer == "" {
 		t.Fatalf("answer = %v", got)
 	}
 	old := "2026-01-02T03:04:05Z"
@@ -211,13 +214,13 @@ func TestProfileConfirmationDates(t *testing.T) {
 		`UPDATE profile SET body_confirmed_at = $1::text::timestamptz, activity_answered_at = $1::text::timestamptz`, old); err != nil {
 		t.Fatal(err)
 	}
-	if got := put(`{"name":"B"}`); got["bodyConfirmedAt"] != old || got["activityAnsweredAt"] != old {
+	if got := put(`{"name":"B"}`); got.body != old || got.answer != old {
 		t.Fatalf("a name change moved a date: %v", got)
 	}
-	if got := put(`{"weightKg":70}`); got["bodyConfirmedAt"] == old || got["activityAnsweredAt"] != old {
+	if got := put(`{"weightKg":70}`); got.body == old || got.answer != old {
 		t.Fatalf("same weight again = %v", got)
 	}
-	if got := put(`{"activityLevel":null}`); got["activityAnsweredAt"] != nil {
+	if got := put(`{"activityLevel":null}`); got.answer != "" {
 		t.Fatalf("cleared answer = %v", got)
 	}
 }

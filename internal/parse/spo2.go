@@ -9,9 +9,8 @@ import (
 )
 
 const (
-	spo2Stride        = 65
-	spo2SleepStride   = 30
-	spo2ModeAutomatic = 0x80
+	spo2Stride      = 65
+	spo2SleepStride = 30
 
 	warningSpO2SleepPlaceholder = "spo2_sleep_placeholder"
 	warningSpO2SleepUnvalidated = "spo2_sleep_unvalidated"
@@ -28,8 +27,8 @@ var spO2SleepPlaceholder = []byte{
 	0x00, 0x00, 0x00, 0x00,
 }
 
-// parseSpO2 decodes 0x25 optical samples. The low seven bits are the value and
-// bit seven records an automatic measurement.
+// parseSpO2 decodes 0x25 optical samples. The low seven bits are the value; bit
+// seven only marks an automatic measurement.
 func parseSpO2(raw []byte, catalog Catalog, window Window) ([]health.SpO2Sample, TypeResult, error) {
 	entry := findEntry(catalog, health.TypeSpO2)
 	records, err := headeredRecords(health.TypeSpO2, pages(raw, entry), entry, spo2Stride)
@@ -40,16 +39,11 @@ func parseSpO2(raw []byte, catalog Catalog, window Window) ([]health.SpO2Sample,
 	for _, record := range records {
 		epoch := int64(binary.LittleEndian.Uint32(raw[record.off:]))
 		at := epochUTC(epoch)
-		rawValue := raw[record.off+4]
-		pct := int(rawValue & 0x7f)
-		mode := health.SpO2ModeManual
-		if rawValue&spo2ModeAutomatic != 0 {
-			mode = health.SpO2ModeAuto
-		}
+		pct := int(raw[record.off+4] & 0x7f)
 		beyondRound := record.nextRound != nil && at.After(*record.nextRound)
 		flagged := !window.contains(at) || beyondRound || pct < health.MinSpO2Pct || pct > health.MaxSpO2Pct
 		set.put(at, flagged, health.SpO2Sample{
-			At: at, Source: health.TypeSpO2, Mode: mode, Pct: pct, OutOfRange: flagged,
+			At: at, Source: health.TypeSpO2, Pct: pct, OutOfRange: flagged,
 		})
 	}
 	out, result := set.finish(0,

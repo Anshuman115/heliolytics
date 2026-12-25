@@ -83,14 +83,10 @@ func TestHRBlocksUploadIsolationCursorsAndReplay(t *testing.T) {
 			t.Fatalf("legacy HR body = %+v, want only 2026-06-20 with [64]", hrBody)
 		}
 
-		// 0x57-only day (2026-06-21) must not create a daily_metrics row or appear in canonical_day_keys.
+		// 0x57-only day (2026-06-21) must not create a daily_metrics row.
 		if keys := db.dailyKeys(t); !slices.Equal(keys, []string{"2026-06-20"}) {
 			t.Fatalf("daily_metrics keys = %v, want [2026-06-20]", keys)
 		}
-		if canon := db.queryStrings(t, `SELECT day_key::text FROM canonical_day_keys ORDER BY day_key`); !slices.Equal(canon, []string{"2026-06-20"}) {
-			t.Fatalf("canonical_day_keys = %v, want [2026-06-20]", canon)
-		}
-
 		// Minute mean serves both minutes cleanly (day1 mean 81, day2 truncated mean 80).
 		means, err := db.db.ListHeartRateMinuteMean(t.Context(), day1, day2.Add(time.Minute))
 		if err != nil {

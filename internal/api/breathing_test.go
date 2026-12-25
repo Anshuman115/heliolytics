@@ -58,8 +58,8 @@ func seedBreathingSleep(t *testing.T, st *store.Store, session string, day time.
 func seedBreathingNight(t *testing.T, st *store.Store, session string, belong time.Time, events int) {
 	t.Helper()
 	seed(t, st, `INSERT INTO sleep_oxygen_nights
-		(belong_time, valid_time, odi_refined, odi_score, odi_disp_code, version, event_count, session_id, observed_at)
-		VALUES ($1, 18600, 77, 98, 1, 0, $2, $3, $1)`, belong, events, session)
+		(belong_time, event_count, session_id, observed_at)
+		VALUES ($1, $2, $3, $1)`, belong, events, session)
 }
 
 func getBreathing(t *testing.T, handler http.Handler, target string) (*breathingAPIBody, *httptest.ResponseRecorder) {
@@ -169,7 +169,7 @@ func TestBreathingDeletedTrimmedAndMultipleNights(t *testing.T) {
 		seedBreathingSession(t, st, "breathing-api")
 		start := seedBreathingSleep(t, st, "breathing-api", day, 300)
 		id := health.SleepSessionID(health.SleepRow{DayKey: day, StartedAt: start}, false)
-		seed(t, st, `INSERT INTO sleep_edits (id, deleted_at, updated_at) VALUES ($1, now(), now())`, id)
+		seed(t, st, `INSERT INTO sleep_edits (id, deleted_at) VALUES ($1, now())`, id)
 		seedBreathingNight(t, st, "breathing-api", day, 6)
 		body, _ := getBreathing(t, handler, "/api/breathing?date=2026-12-06")
 		if body.Events == nil || *body.Events != 6 || body.PerHour != nil ||
@@ -182,8 +182,8 @@ func TestBreathingDeletedTrimmedAndMultipleNights(t *testing.T) {
 		seedBreathingSession(t, st, "breathing-api")
 		start := seedBreathingSleep(t, st, "breathing-api", day, 300)
 		id := health.SleepSessionID(health.SleepRow{DayKey: day, StartedAt: start}, false)
-		seed(t, st, `INSERT INTO sleep_edits (id, edited_start, edited_end, updated_at)
-			VALUES ($1, $2, $3, now())`, id, start.Add(10*time.Minute), start.Add(290*time.Minute))
+		seed(t, st, `INSERT INTO sleep_edits (id, edited_start, edited_end)
+			VALUES ($1, $2, $3)`, id, start.Add(10*time.Minute), start.Add(290*time.Minute))
 		seedBreathingNight(t, st, "breathing-api", day, 6)
 		body, _ := getBreathing(t, handler, "/api/breathing?date=2026-12-06")
 		if body.Events == nil || *body.Events != 6 || body.PerHour != nil ||

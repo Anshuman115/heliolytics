@@ -25,7 +25,6 @@ type SleepEdit struct {
 	EditedStart *time.Time
 	EditedEnd   *time.Time
 	DeletedAt   *time.Time
-	UpdatedAt   time.Time
 }
 
 type SleepView struct {
@@ -50,7 +49,6 @@ func sleepEditOf(row db.SleepEdit) SleepEdit {
 		EditedStart: tsTime(row.EditedStart),
 		EditedEnd:   tsTime(row.EditedEnd),
 		DeletedAt:   tsTime(row.DeletedAt),
-		UpdatedAt:   row.UpdatedAt.Time,
 	}
 }
 
@@ -322,7 +320,7 @@ func sleepSessionAndEdit(ctx context.Context, q *db.Queries, id string) (health.
 // PutSleepEdit validates and stores the trimmed bounds, or clears the edit
 // when the original bounds are given. It returns the first IST day the
 // strap session touches, so the rollup covers every day it changes.
-func (t *Tx) PutSleepEdit(ctx context.Context, id string, start, end, now time.Time) (time.Time, error) {
+func (t *Tx) PutSleepEdit(ctx context.Context, id string, start, end time.Time) (time.Time, error) {
 	original, edit, err := sleepSessionAndEdit(ctx, t.q, id)
 	if err != nil {
 		return time.Time{}, err
@@ -342,7 +340,6 @@ func (t *Tx) PutSleepEdit(ctx context.Context, id string, start, end, now time.T
 			ID:          id,
 			EditedStart: tsAt(start),
 			EditedEnd:   tsAt(end),
-			UpdatedAt:   tsAt(normInstant(now)),
 		})
 	}
 	if err != nil {
@@ -358,11 +355,9 @@ func (t *Tx) DeleteSleep(ctx context.Context, id string, now time.Time) (time.Ti
 		return time.Time{}, err
 	}
 	if edit == nil || edit.DeletedAt == nil {
-		at := normInstant(now)
 		err = t.q.MarkSleepDeleted(ctx, db.MarkSleepDeletedParams{
 			ID:        id,
-			DeletedAt: tsAt(at),
-			UpdatedAt: tsAt(at),
+			DeletedAt: tsAt(normInstant(now)),
 		})
 		if err != nil {
 			return time.Time{}, err
@@ -387,10 +382,7 @@ func (t *Tx) RestoreSleep(ctx context.Context, id string, now time.Time) (time.T
 	if edit.EditedStart == nil && edit.EditedEnd == nil {
 		err = t.q.DeleteSleepEdit(ctx, id)
 	} else {
-		err = t.q.ClearSleepDeleted(ctx, db.ClearSleepDeletedParams{
-			ID:        id,
-			UpdatedAt: tsAt(now),
-		})
+		err = t.q.ClearSleepDeleted(ctx, id)
 	}
 	if err != nil {
 		return time.Time{}, err
@@ -424,7 +416,6 @@ func (t *Tx) PutSleepEditRow(ctx context.Context, edit SleepEdit) error {
 		EditedStart: tsPtr(edit.EditedStart),
 		EditedEnd:   tsPtr(edit.EditedEnd),
 		DeletedAt:   tsPtr(edit.DeletedAt),
-		UpdatedAt:   tsAt(edit.UpdatedAt),
 	})
 }
 

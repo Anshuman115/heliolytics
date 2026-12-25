@@ -8,14 +8,12 @@
       "status": "accepted",
       "rows": 4218,
       "dropped": 6,
-      "processedThrough": "2026-06-22T16:58:00Z",
       "warnings": []
     },
     "0x05": {
       "status": "accepted",
       "rows": 1,
       "dropped": 0,
-      "processedThrough": "2026-06-22T03:49:59Z",
       "warnings": []
     },
     "0x06": {
@@ -23,14 +21,12 @@
       "rows": 5322,
       "dropped": 0,
       "flagged": 0,
-      "processedThrough": "2026-06-22T03:50:00Z",
       "warnings": []
     },
     "0x0D": {
       "status": "accepted",
       "rows": 2,
       "dropped": 0,
-      "processedThrough": "2026-06-22T17:07:00Z",
       "warnings": []
     },
     "0x13": {
@@ -38,49 +34,42 @@
       "rows": 263,
       "dropped": 0,
       "flagged": 1858,
-      "processedThrough": "2026-06-22T17:05:00Z",
       "warnings": []
     },
     "0x26": {
       "status": "raw_only",
       "rows": 0,
       "dropped": 13,
-      "processedThrough": null,
       "warnings": ["spo2_sleep_placeholder offset=1 count=13"]
     },
     "0x2E": {
       "status": "accepted",
       "rows": 2120,
       "dropped": 0,
-      "processedThrough": "2026-06-22T17:06:00Z",
       "warnings": []
     },
     "0x38": {
       "status": "accepted",
       "rows": 413,
       "dropped": 0,
-      "processedThrough": "2026-06-22T15:59:01Z",
       "warnings": []
     },
     "0x46": {
       "status": "accepted",
       "rows": 1,
       "dropped": 0,
-      "processedThrough": "2026-06-22T02:20:16Z",
       "warnings": []
     },
     "0x48": {
       "status": "accepted",
       "rows": 2,
       "dropped": 0,
-      "processedThrough": "2026-06-22T15:50:00Z",
       "warnings": []
     },
     "0x49": {
       "status": "accepted",
       "rows": 306,
       "dropped": 0,
-      "processedThrough": "2026-06-22T15:58:22Z",
       "warnings": []
     }
   },
@@ -99,14 +88,6 @@
     "last": "2026-06-22T16:58:00Z",
     "day_means": { "2026-06-21": 67.1, "2026-06-22": 67.4 },
     "zepp_backed": true
-  },
-  "continuous_heart_rate": {
-    "rows": 180,
-    "first": "2026-06-22T02:20:16Z",
-    "last": "2026-06-22T02:23:15Z",
-    "first_bpm": 99,
-    "last_bpm": 104,
-    "zepp_backed": false
   },
   "temperature": {
     "first_hundredths_c": 3212,

@@ -153,9 +153,8 @@ func (q *Queries) ListVO2EffectsBetween(ctx context.Context, arg ListVO2EffectsB
 }
 
 const listWorkoutEffectsByKeys = `-- name: ListWorkoutEffectsByKeys :many
-SELECT effect_time, max_hr, recovery_min, optimal_load_min, optimal_load_max,
-       last_valid_vo2max, end_time, epoc, vo2max, aerobic_te, anaerobic_te,
-       weekly_load, monthly_load, fields, session_id, observed_at, out_of_range
+SELECT effect_time, recovery_min, last_valid_vo2max, end_time, vo2max,
+       session_id, observed_at, out_of_range
 FROM workout_effects
 WHERE effect_time = ANY($1::timestamptz[])
   AND (NOT out_of_range OR session_id = $2::text)
@@ -169,19 +168,10 @@ type ListWorkoutEffectsByKeysParams struct {
 
 type ListWorkoutEffectsByKeysRow struct {
 	EffectTime      pgtype.Timestamptz `json:"effect_time"`
-	MaxHr           pgtype.Int8        `json:"max_hr"`
 	RecoveryMin     pgtype.Int8        `json:"recovery_min"`
-	OptimalLoadMin  pgtype.Int8        `json:"optimal_load_min"`
-	OptimalLoadMax  pgtype.Int8        `json:"optimal_load_max"`
 	LastValidVo2max pgtype.Int8        `json:"last_valid_vo2max"`
 	EndTime         pgtype.Int8        `json:"end_time"`
-	Epoc            pgtype.Float4      `json:"epoc"`
 	Vo2max          pgtype.Float4      `json:"vo2max"`
-	AerobicTe       pgtype.Float4      `json:"aerobic_te"`
-	AnaerobicTe     pgtype.Float4      `json:"anaerobic_te"`
-	WeeklyLoad      pgtype.Float4      `json:"weekly_load"`
-	MonthlyLoad     pgtype.Float4      `json:"monthly_load"`
-	Fields          []byte             `json:"fields"`
 	SessionID       string             `json:"session_id"`
 	ObservedAt      pgtype.Timestamptz `json:"observed_at"`
 	OutOfRange      bool               `json:"out_of_range"`
@@ -198,19 +188,10 @@ func (q *Queries) ListWorkoutEffectsByKeys(ctx context.Context, arg ListWorkoutE
 		var i ListWorkoutEffectsByKeysRow
 		if err := rows.Scan(
 			&i.EffectTime,
-			&i.MaxHr,
 			&i.RecoveryMin,
-			&i.OptimalLoadMin,
-			&i.OptimalLoadMax,
 			&i.LastValidVo2max,
 			&i.EndTime,
-			&i.Epoc,
 			&i.Vo2max,
-			&i.AerobicTe,
-			&i.AnaerobicTe,
-			&i.WeeklyLoad,
-			&i.MonthlyLoad,
-			&i.Fields,
 			&i.SessionID,
 			&i.ObservedAt,
 			&i.OutOfRange,
@@ -227,49 +208,24 @@ func (q *Queries) ListWorkoutEffectsByKeys(ctx context.Context, arg ListWorkoutE
 
 const upsertWorkoutEffects = `-- name: UpsertWorkoutEffects :exec
 INSERT INTO workout_effects (
-  effect_time, max_hr, recovery_min, optimal_load_min, optimal_load_max,
-  last_valid_vo2max, end_time, epoc, vo2max, aerobic_te, anaerobic_te,
-  weekly_load, monthly_load, fields, out_of_range, session_id, observed_at
+  effect_time, recovery_min, last_valid_vo2max, end_time, vo2max, out_of_range, session_id, observed_at
 )
-SELECT v.effect_time, v.max_hr::bigint, v.recovery_min::bigint,
-       v.optimal_load_min::bigint, v.optimal_load_max::bigint,
+SELECT v.effect_time, v.recovery_min::bigint,
        v.last_valid_vo2max::bigint, v.end_time::bigint,
-       v.epoc::real, v.vo2max::real, v.aerobic_te::real, v.anaerobic_te::real,
-       v.weekly_load::real, v.monthly_load::real, v.fields::jsonb,
-       v.out_of_range, $1::text, $2::timestamptz
+       v.vo2max::real, v.out_of_range, $1::text, $2::timestamptz
 FROM ROWS FROM (
   unnest($3::timestamptz[]),
   unnest($4::numeric[]),
   unnest($5::numeric[]),
   unnest($6::numeric[]),
   unnest($7::numeric[]),
-  unnest($8::numeric[]),
-  unnest($9::numeric[]),
-  unnest($10::numeric[]),
-  unnest($11::numeric[]),
-  unnest($12::numeric[]),
-  unnest($13::numeric[]),
-  unnest($14::numeric[]),
-  unnest($15::numeric[]),
-  unnest($16::jsonb[]),
-  unnest($17::boolean[])
-) AS v(effect_time, max_hr, recovery_min, optimal_load_min, optimal_load_max,
-       last_valid_vo2max, end_time, epoc, vo2max, aerobic_te, anaerobic_te,
-       weekly_load, monthly_load, fields, out_of_range)
+  unnest($8::boolean[])
+) AS v(effect_time, recovery_min, last_valid_vo2max, end_time, vo2max, out_of_range)
 ON CONFLICT (effect_time, flag_key) DO UPDATE SET
-  max_hr = EXCLUDED.max_hr,
   recovery_min = EXCLUDED.recovery_min,
-  optimal_load_min = EXCLUDED.optimal_load_min,
-  optimal_load_max = EXCLUDED.optimal_load_max,
   last_valid_vo2max = EXCLUDED.last_valid_vo2max,
   end_time = EXCLUDED.end_time,
-  epoc = EXCLUDED.epoc,
   vo2max = EXCLUDED.vo2max,
-  aerobic_te = EXCLUDED.aerobic_te,
-  anaerobic_te = EXCLUDED.anaerobic_te,
-  weekly_load = EXCLUDED.weekly_load,
-  monthly_load = EXCLUDED.monthly_load,
-  fields = EXCLUDED.fields,
   out_of_range = EXCLUDED.out_of_range,
   session_id = EXCLUDED.session_id,
   observed_at = EXCLUDED.observed_at
@@ -282,19 +238,10 @@ type UpsertWorkoutEffectsParams struct {
 	SessionID       string               `json:"session_id"`
 	ObservedAt      pgtype.Timestamptz   `json:"observed_at"`
 	EffectTime      []pgtype.Timestamptz `json:"effect_time"`
-	MaxHr           []pgtype.Numeric     `json:"max_hr"`
 	RecoveryMin     []pgtype.Numeric     `json:"recovery_min"`
-	OptimalLoadMin  []pgtype.Numeric     `json:"optimal_load_min"`
-	OptimalLoadMax  []pgtype.Numeric     `json:"optimal_load_max"`
 	LastValidVo2max []pgtype.Numeric     `json:"last_valid_vo2max"`
 	EndTime         []pgtype.Numeric     `json:"end_time"`
-	Epoc            []pgtype.Numeric     `json:"epoc"`
 	Vo2max          []pgtype.Numeric     `json:"vo2max"`
-	AerobicTe       []pgtype.Numeric     `json:"aerobic_te"`
-	AnaerobicTe     []pgtype.Numeric     `json:"anaerobic_te"`
-	WeeklyLoad      []pgtype.Numeric     `json:"weekly_load"`
-	MonthlyLoad     []pgtype.Numeric     `json:"monthly_load"`
-	Fields          [][]byte             `json:"fields"`
 	OutOfRange      []bool               `json:"out_of_range"`
 }
 
@@ -303,19 +250,10 @@ func (q *Queries) UpsertWorkoutEffects(ctx context.Context, arg UpsertWorkoutEff
 		arg.SessionID,
 		arg.ObservedAt,
 		arg.EffectTime,
-		arg.MaxHr,
 		arg.RecoveryMin,
-		arg.OptimalLoadMin,
-		arg.OptimalLoadMax,
 		arg.LastValidVo2max,
 		arg.EndTime,
-		arg.Epoc,
 		arg.Vo2max,
-		arg.AerobicTe,
-		arg.AnaerobicTe,
-		arg.WeeklyLoad,
-		arg.MonthlyLoad,
-		arg.Fields,
 		arg.OutOfRange,
 	)
 	return err

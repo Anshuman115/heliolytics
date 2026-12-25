@@ -40,7 +40,7 @@ func putPhonePair(t *testing.T, s *stack, start time.Time, hr ...int) string {
 		"clientId": clientID, "sportId": "run", "sportFamily": "distance", "state": "finished",
 		"startedAt": start.Add(700 * time.Millisecond).Format(time.RFC3339Nano),
 		"endedAt":   formatUTC(start.Add(time.Hour)), "distanceM": 8000,
-		"events": []any{}, "peakHrByRound": []any{}, "laps": []any{}, "pauses": []any{}, "samples": samples,
+		"events": []any{}, "peakHrByRound": []any{}, "pauses": []any{}, "samples": samples,
 	}), clientID)
 	id, _ := reply["id"].(string)
 	if id == "" {
@@ -338,7 +338,7 @@ func TestLateStartedPausedWorkoutServesRecovery(t *testing.T) {
 				"clientId": "late_pair", "sportId": "run", "sportFamily": "distance", "state": "finished",
 				"startedAt": formatUTC(tc.start), "distanceM": 0,
 				"endedAt": formatUTC(tc.start.Add(time.Duration(tc.effectSec) * time.Second)),
-				"events":  []any{}, "peakHrByRound": []any{}, "laps": []any{}, "samples": []any{},
+				"events":  []any{}, "peakHrByRound": []any{}, "samples": []any{},
 				"pauses": []any{map[string]any{
 					"startedAt": formatUTC(tc.start.Add(10 * time.Second)),
 					"endedAt":   formatUTC(tc.start.Add(time.Duration(10+tc.effectSec-tc.phoneSec) * time.Second)),
@@ -372,7 +372,7 @@ func TestOnlyAnEarlierEndDropsTheLateRecovery(t *testing.T) {
 		t.Helper()
 		if err := s.db.WithTx(t.Context(), func(tx *store.Tx) error {
 			_, err := tx.PutActivityEdit(t.Context(), id, start.Add(time.Duration(fromSec)*time.Second),
-				start.Add(time.Duration(toSec)*time.Second), start.Add(time.Hour))
+				start.Add(time.Duration(toSec)*time.Second))
 			return err
 		}); err != nil {
 			t.Fatalf("PutActivityEdit: %v", err)

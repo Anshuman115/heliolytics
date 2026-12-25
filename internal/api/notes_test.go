@@ -134,11 +134,10 @@ func TestNotesFollowTheTrendRoutes(t *testing.T) {
 	handler, st := checkInsMux(t)
 	seedSession(t, st, "notes-trends")
 	seed(t, st, `INSERT INTO strap_readiness
-		(scored_at, strap_updated_at, tz_quarter_hours, status, sleep_hrv_ms, sleep_rhr_bpm, insight_id,
-		 algorithm_major, algorithm_minor, score, tail, session_id, observed_at)
-		SELECT day AT TIME ZONE 'Asia/Kolkata', 1, 22, 0, 60, 55, 1, 4, 3,
+		(scored_at, strap_updated_at, sleep_hrv_ms, sleep_rhr_bpm, score, session_id, observed_at)
+		SELECT day AT TIME ZONE 'Asia/Kolkata', 1, 60, 55,
 			CASE WHEN day < '2026-06-01' THEN 60 ELSE 80 END,
-			decode(repeat('00', 22), 'hex'), 'notes-trends', day AT TIME ZONE 'Asia/Kolkata'
+			'notes-trends', day AT TIME ZONE 'Asia/Kolkata'
 		FROM generate_series('2025-12-01'::timestamp, '2026-11-30', '1 day') AS day`)
 	// Low single readings with high daily averages, as the trend pages show them.
 	seed(t, st, `INSERT INTO daily_metrics (day_key, spo2_avg, spo2_min)

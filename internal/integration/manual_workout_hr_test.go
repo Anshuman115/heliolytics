@@ -47,8 +47,8 @@ func TestManualWorkoutServesStrapHeartRate(t *testing.T) {
 
 	prior, created := add(first), add(second)
 	// Adding a workout rolls the day up again, so the resting heart rate comes last.
-	if _, err := s.sql.Exec(t.Context(), `INSERT INTO daily_metrics (day_key, resting_hr, updated_at)
-		VALUES ('2026-12-06', 55, now())
+	if _, err := s.sql.Exec(t.Context(), `INSERT INTO daily_metrics (day_key, resting_hr)
+		VALUES ('2026-12-06', 55)
 		ON CONFLICT (day_key) DO UPDATE SET resting_hr = 55`); err != nil {
 		t.Fatalf("seed resting hr: %v", err)
 	}

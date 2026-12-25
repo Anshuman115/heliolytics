@@ -13,13 +13,8 @@ const (
 	StatusRawOnly  = "raw_only"
 )
 
-func newResult(rows, dropped int, through *time.Time) TypeResult {
-	return TypeResult{
-		Status:           statusAccepted,
-		Rows:             rows,
-		Dropped:          dropped,
-		ProcessedThrough: through,
-	}
+func newResult(rows, dropped int) TypeResult {
+	return TypeResult{Status: statusAccepted, Rows: rows, Dropped: dropped}
 }
 
 // observationSet keeps eligible and flagged observations under separate
@@ -58,26 +53,24 @@ func (s observationSet[T]) sorted(at func(T) time.Time) []T {
 // finish sorts the set and summarizes it in one step.
 func (s observationSet[T]) finish(dropped int, at func(T) time.Time, outOfRange func(T) bool) ([]T, TypeResult) {
 	rows := s.sorted(at)
-	return rows, summarize(rows, dropped, at, outOfRange)
+	return rows, summarize(rows, dropped, outOfRange)
 }
 
-// tally counts eligible and flagged rows and the latest eligible time. A
-// flagged row never advances ProcessedThrough.
-func tally[T any](rows []T, at func(T) time.Time, outOfRange func(T) bool) (eligible, flagged int, through *time.Time) {
+// tally counts eligible and flagged rows.
+func tally[T any](rows []T, outOfRange func(T) bool) (eligible, flagged int) {
 	for _, row := range rows {
 		if outOfRange(row) {
 			flagged++
-			continue
+		} else {
+			eligible++
 		}
-		eligible++
-		through = maxTime(through, at(row))
 	}
-	return eligible, flagged, through
+	return eligible, flagged
 }
 
-func summarize[T any](rows []T, dropped int, at func(T) time.Time, outOfRange func(T) bool) TypeResult {
-	eligible, flagged, through := tally(rows, at, outOfRange)
-	result := newResult(eligible, dropped, through)
+func summarize[T any](rows []T, dropped int, outOfRange func(T) bool) TypeResult {
+	eligible, flagged := tally(rows, outOfRange)
+	result := newResult(eligible, dropped)
 	result.Flagged = flagged
 	return result
 }
@@ -89,20 +82,4 @@ func sortedValues[K comparable, V any](values map[K]V, less func(a, b V) bool) [
 	}
 	sort.Slice(out, func(i, j int) bool { return less(out[i], out[j]) })
 	return out
-}
-
-func latest[V any](rows []V, at func(V) time.Time) *time.Time {
-	var through *time.Time
-	for _, row := range rows {
-		through = maxTime(through, at(row))
-	}
-	return through
-}
-
-func maxTime(current *time.Time, candidate time.Time) *time.Time {
-	if current == nil || candidate.After(*current) {
-		value := candidate
-		return &value
-	}
-	return current
 }

@@ -28,10 +28,10 @@ func TestDailyMetricsKeepsNullsAndZeros(t *testing.T) {
 		(day_key, steps, avg_hr, pai_score, workout_calories, trimp, spo2_n)
 		VALUES ('2026-10-01', 0, NULL, 0, 0, 12.34, 0)`)
 	seed(t, st, `INSERT INTO daily_metrics
-		(day_key, readiness, readiness_components)
-		VALUES ('2026-10-02', 42, '{"status":"scored","score":42,"raw":50,"baselineNights":20,"components":[],"flags":[]}'::jsonb)`)
-	seed(t, st, `INSERT INTO daily_energy (day_key, total_kcal, minutes_with_data)
-		VALUES ('2026-10-02', 1234, 100)`)
+		(day_key, readiness_components)
+		VALUES ('2026-10-02', '{"status":"scored","score":42,"raw":50,"baselineNights":20,"components":[],"flags":[]}'::jsonb)`)
+	seed(t, st, `INSERT INTO daily_energy (day_key, total_kcal)
+		VALUES ('2026-10-02', 1234)`)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/daily-metrics?from=2026-10-01&to=2026-10-03", nil)
 	authorize(req, auth.ClientDashboard)

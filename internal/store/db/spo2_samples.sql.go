@@ -12,7 +12,7 @@ import (
 )
 
 const listSpo2Samples = `-- name: ListSpo2Samples :many
-SELECT sampled_at, source, pct, mode
+SELECT sampled_at, source, pct
 FROM spo2_samples
 WHERE sampled_at >= $1 AND sampled_at < $2
   AND NOT out_of_range
@@ -28,7 +28,6 @@ type ListSpo2SamplesRow struct {
 	SampledAt pgtype.Timestamptz `json:"sampled_at"`
 	Source    string             `json:"source"`
 	Pct       int16              `json:"pct"`
-	Mode      string             `json:"mode"`
 }
 
 func (q *Queries) ListSpo2Samples(ctx context.Context, arg ListSpo2SamplesParams) ([]ListSpo2SamplesRow, error) {
@@ -40,12 +39,7 @@ func (q *Queries) ListSpo2Samples(ctx context.Context, arg ListSpo2SamplesParams
 	items := []ListSpo2SamplesRow{}
 	for rows.Next() {
 		var i ListSpo2SamplesRow
-		if err := rows.Scan(
-			&i.SampledAt,
-			&i.Source,
-			&i.Pct,
-			&i.Mode,
-		); err != nil {
+		if err := rows.Scan(&i.SampledAt, &i.Source, &i.Pct); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -57,7 +51,7 @@ func (q *Queries) ListSpo2Samples(ctx context.Context, arg ListSpo2SamplesParams
 }
 
 const listSpo2SamplesByKeys = `-- name: ListSpo2SamplesByKeys :many
-SELECT sampled_at, source, pct, mode, session_id, observed_at, out_of_range
+SELECT sampled_at, source, pct, session_id, observed_at, out_of_range
 FROM spo2_samples
 WHERE sampled_at = ANY($1::timestamptz[])
   AND source = ANY($2::text[])
@@ -75,7 +69,6 @@ type ListSpo2SamplesByKeysRow struct {
 	SampledAt  pgtype.Timestamptz `json:"sampled_at"`
 	Source     string             `json:"source"`
 	Pct        int16              `json:"pct"`
-	Mode       string             `json:"mode"`
 	SessionID  string             `json:"session_id"`
 	ObservedAt pgtype.Timestamptz `json:"observed_at"`
 	OutOfRange bool               `json:"out_of_range"`
@@ -94,7 +87,6 @@ func (q *Queries) ListSpo2SamplesByKeys(ctx context.Context, arg ListSpo2Samples
 			&i.SampledAt,
 			&i.Source,
 			&i.Pct,
-			&i.Mode,
 			&i.SessionID,
 			&i.ObservedAt,
 			&i.OutOfRange,
@@ -125,18 +117,16 @@ func (q *Queries) MaxSpo2SampleAt(ctx context.Context, sessionID pgtype.Text) (p
 }
 
 const upsertSpo2Samples = `-- name: UpsertSpo2Samples :exec
-INSERT INTO spo2_samples (sampled_at, source, pct, mode, session_id, observed_at, out_of_range)
-SELECT v.sampled_at, v.source, v.pct, v.mode, $1::text, $2::timestamptz, v.out_of_range
+INSERT INTO spo2_samples (sampled_at, source, pct, session_id, observed_at, out_of_range)
+SELECT v.sampled_at, v.source, v.pct, $1::text, $2::timestamptz, v.out_of_range
 FROM ROWS FROM (
   unnest($3::timestamptz[]),
   unnest($4::text[]),
   unnest($5::smallint[]),
-  unnest($6::text[]),
-  unnest($7::boolean[])
-) AS v(sampled_at, source, pct, mode, out_of_range)
+  unnest($6::boolean[])
+) AS v(sampled_at, source, pct, out_of_range)
 ON CONFLICT (sampled_at, source, flag_key) DO UPDATE SET
   pct = EXCLUDED.pct,
-  mode = EXCLUDED.mode,
   session_id = EXCLUDED.session_id,
   observed_at = EXCLUDED.observed_at
 WHERE NOT spo2_samples.out_of_range
@@ -150,7 +140,6 @@ type UpsertSpo2SamplesParams struct {
 	SampledAt  []pgtype.Timestamptz `json:"sampled_at"`
 	Source     []string             `json:"source"`
 	Pct        []int16              `json:"pct"`
-	Mode       []string             `json:"mode"`
 	OutOfRange []bool               `json:"out_of_range"`
 }
 
@@ -161,7 +150,6 @@ func (q *Queries) UpsertSpo2Samples(ctx context.Context, arg UpsertSpo2SamplesPa
 		arg.SampledAt,
 		arg.Source,
 		arg.Pct,
-		arg.Mode,
 		arg.OutOfRange,
 	)
 	return err

@@ -405,7 +405,6 @@ func TestProfileResponseMapping(t *testing.T) {
 			"units", "timeFormat", "weekStart", "activityLevel",
 			"onBetaBlockers", "pregnant",
 			"sleepNeedMin", "sleepNeedSource", "sleepNeedAgeRangeMin", "sleepNeedAgeRangeMax",
-			"bodyConfirmedAt", "activityAnsweredAt",
 		}
 		if len(decoded) != len(wantKeys) {
 			t.Fatalf("keys = %d, want %d: %s", len(decoded), len(wantKeys), raw)
