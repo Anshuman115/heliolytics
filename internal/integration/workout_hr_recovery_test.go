@@ -151,9 +151,9 @@ func assertRecoveryLinked(t *testing.T, s *stack, f recoveryFixture, wantDetail 
 			if len(body.Zones) != 0 {
 				t.Fatalf("detail %s zones = %v, want none", body.ID, body.Zones)
 			}
-			// No 0x3B effect in this fixture, so the recovery figures stay null.
+			// No 0x3B effect and no all-day heart rate in this fixture.
 			if body.RecoveryHours != nil || body.HrDropBpm != nil {
-				t.Fatalf("detail %s recovery = %v/%v, want null without a 0x3B effect",
+				t.Fatalf("detail %s recovery = %v/%v, want null",
 					body.ID, body.RecoveryHours, body.HrDropBpm)
 			}
 			continue
