@@ -22,7 +22,7 @@ The values come from the functions behind `daily-metrics`, `your-normal` and `we
 
 ## Checks before saving
 
-A text is refused when it is empty, longer than 1.5 times its word limit, has a link, or has a number that is not in the input. A rounded value, minutes written as hours and minutes, a clock time of the input and counting words up to twelve are allowed. A percentage never is. The model gets one more try. After a second refusal the server stores no text and does not ask again for the same input.
+A text is refused when it is empty, longer than 1.5 times its word limit, has a link, or has a number that is not in the input. A rounded value, minutes written as hours and minutes, a clock time of the input and counting words up to twelve are allowed. A percentage, or a word such as "twice" or "doubled", never is. The model gets one more try. After a second refusal the server stores no text and does not ask again for the same input.
 
 The check covers numbers only. It cannot tell whether a number is used for the right thing, or whether the advice fits.
 

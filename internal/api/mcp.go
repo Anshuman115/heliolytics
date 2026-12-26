@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"runtime/debug"
 
 	"github.com/Anshuman115/heliolytics/internal/ai"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
@@ -64,7 +65,15 @@ func newMCPHandler(tools []ai.Tool, version string) http.Handler {
 type mcpRequestKey struct{}
 
 func mcpToolHandler(tool ai.Tool) mcp.ToolHandler {
-	return func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	return func(ctx context.Context, request *mcp.CallToolRequest) (result *mcp.CallToolResult, _ error) {
+		// The SDK calls this on its own goroutine, where a panic would end the
+		// server. Its value can hold health data, so only the stack is logged.
+		defer func() {
+			if recover() != nil {
+				log.Printf("panic in route=/mcp tool=%s\n%s", tool.Name, debug.Stack())
+				result = mcpFailure(mcpUnreadable)
+			}
+		}()
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		if parent, ok := ctx.Value(mcpRequestKey{}).(context.Context); ok {
@@ -80,12 +89,14 @@ func mcpToolHandler(tool ai.Tool) mcp.ToolHandler {
 			text, err = json.Marshal(out.Value)
 		}
 		if err != nil {
-			log.Printf("route=/mcp tool=%s error: %v", tool.Name, err)
-			return mcpFailure("The server could not read this data. Try again later."), nil
+			log.Printf("route=/mcp tool=%s error=%s", tool.Name, ai.ErrorKind(err))
+			return mcpFailure(mcpUnreadable), nil
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(text)}}}, nil
 	}
 }
+
+const mcpUnreadable = "The server could not read this data. Try again later."
 
 func mcpFailure(reason string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: reason}}}

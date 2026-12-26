@@ -19,6 +19,9 @@ func refusal(text string, words int, input []byte) string {
 		return "it was too long"
 	case linkPattern.MatchString(text):
 		return "it had a link"
+	case strings.ContainsRune(text, 0):
+		// PostgreSQL cannot store it.
+		return "it had a control character"
 	case !numbersIn(input).cover(text):
 		return "it had a number that is not in the JSON"
 	}
@@ -37,7 +40,7 @@ var (
 	smallWord     = `one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve`
 	wordPattern   = regexp.MustCompile(`(?i)\b(?:(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-](one|two|three|four|five|six|seven|eight|nine))?|(thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen))\b`)
 	countPattern  = regexp.MustCompile(`(?i)\b(` + smallWord + `)([\s-]+(?:hours?|hrs?|minutes?|mins?|points?|steps?|bpm|ms|percent|degrees?|beats?|milliseconds?)\b)`)
-	barredPattern = regexp.MustCompile(`(?i)\b(?:hundreds?|thousands?|millions?|dozens?|percent)\b|%`)
+	barredPattern = regexp.MustCompile(`(?i)\b(?:hundreds?|thousands?|millions?|dozens?|percent|twice|thrice|doubled?|tripled?|halved)\b|%`)
 	numberByWord  = wordValues()
 )
 

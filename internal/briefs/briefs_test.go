@@ -89,9 +89,15 @@ func (m *fakeModel) calls() int {
 type fakeSource struct {
 	model ai.Model
 	err   error
+	panic bool
 }
 
-func (s *fakeSource) Current(context.Context) (ai.Model, error) { return s.model, s.err }
+func (s *fakeSource) Current(context.Context) (ai.Model, error) {
+	if s.panic {
+		panic("hrv 41")
+	}
+	return s.model, s.err
+}
 
 type fakeFacts struct {
 	morning Morning
@@ -346,6 +352,46 @@ func TestNothingIsAskedOrServedWhileOff(t *testing.T) {
 			}
 		})
 	}
+}
+
+// offAfterSave turns AI off as soon as one brief is saved.
+type offAfterSave struct{ *memoryStore }
+
+func (s offAfterSave) PutBrief(ctx context.Context, brief store.Brief) error {
+	err := s.memoryStore.PutBrief(ctx, brief)
+	s.off = true
+	return err
+}
+
+func TestTurningOffBetweenTheBriefsStopsTheSecond(t *testing.T) {
+	r := newRig("Take it easy.")
+	r.now = health.Day(2026, time.December, 7).Add(8 * time.Hour)
+	r.facts.week = Week{RecordedDays: MinWeekDays}
+	r.writer = New(offAfterSave{r.st}, r.source, r.facts, func() time.Time { return r.now })
+	r.pass(t)
+	r.wantCalls(t, 1)
+}
+
+func TestAPanicDoesNotEndTheWriter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig()
+		r.source.panic = true
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { r.writer.Run(ctx); close(done) }()
+		r.writer.Kick()
+		synctest.Wait()
+		if !r.writer.backingOff() {
+			t.Error("a broken brief is tried again at once")
+		}
+		r.source.panic = false
+		r.now = r.now.Add(retryAfter)
+		r.writer.Kick()
+		synctest.Wait()
+		r.wantCalls(t, 1)
+		cancel()
+		<-done
+	})
 }
 
 func TestRunStopsWhileWritingAndSavesNothing(t *testing.T) {

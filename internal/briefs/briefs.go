@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"runtime/debug"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -82,10 +83,22 @@ func (w *Writer) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-w.kick:
-			if err := w.writeDue(ctx); err != nil && ctx.Err() == nil {
-				log.Printf("briefs: %v", err)
-			}
+			w.runOnce(ctx)
 		}
+	}
+}
+
+// runOnce keeps a panic from ending the server. Its value can hold health data,
+// so only the stack is logged.
+func (w *Writer) runOnce(ctx context.Context) {
+	defer func() {
+		if recover() != nil {
+			w.retryAt.Store(w.now().Add(retryAfter).UnixNano())
+			log.Printf("panic in briefs\n%s", debug.Stack())
+		}
+	}()
+	if err := w.writeDue(ctx); err != nil && ctx.Err() == nil {
+		log.Printf("briefs error=%s", ai.ErrorKind(err))
 	}
 }
 
@@ -264,19 +277,20 @@ func (w *Writer) writeDue(ctx context.Context) error {
 	if w.backingOff() {
 		return nil
 	}
-	model, err := w.model(ctx)
-	if isOff(err) {
-		return nil
-	}
-	if isFailure(err) {
-		w.backOff("model", err)
-		return nil
-	}
-	if err != nil {
-		return err
-	}
 	today := health.DayOf(w.now())
 	for _, find := range []func(context.Context, time.Time) (*task, error){w.morningTask, w.weekTask} {
+		// The owner can turn AI off while the first brief is written.
+		model, err := w.model(ctx)
+		if isOff(err) {
+			return nil
+		}
+		if isFailure(err) {
+			w.backOff("model", err)
+			return nil
+		}
+		if err != nil {
+			return err
+		}
 		due, err := find(ctx, today)
 		if err != nil {
 			return err

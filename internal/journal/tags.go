@@ -24,8 +24,10 @@ func CleanTag(raw string) (string, bool) {
 	for strings.Contains(tag, "  ") {
 		tag = strings.ReplaceAll(tag, "  ", " ")
 	}
-	if slices.Contains(FixedTags, tag) {
-		return tag, true
+	// "Late meal" typed by hand is the fixed tag, not a second one beside it.
+	words := strings.FieldsFunc(tag, func(r rune) bool { return r == ' ' || r == '-' || r == '_' })
+	if id := strings.Join(words, "_"); slices.Contains(FixedTags, id) {
+		return id, true
 	}
 	if tag == "" || utf8.RuneCountInString(tag) > MaxTagRunes {
 		return "", false

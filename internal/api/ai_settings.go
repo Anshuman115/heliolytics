@@ -62,10 +62,11 @@ type aiHandler struct {
 	askModel     func(context.Context, ai.Model, ai.Question, ai.Events) (ai.Answer, error)
 	systemPrompt func(today time.Time) string
 
-	runs      *liveRuns
-	runLimit  time.Duration
-	saveEvery time.Duration
-	keepAlive time.Duration
+	runs         *liveRuns
+	runLimit     time.Duration
+	saveEvery    time.Duration
+	keepAlive    time.Duration
+	writeTimeout time.Duration
 
 	settling sync.Mutex
 	settled  bool
@@ -78,6 +79,7 @@ func newAIHandler(st *store.Store, tools []ai.Tool, secrets *secret.Box, chatgpt
 		services: provider.Services, cleanURL: provider.CleanURL, check: provider.Check,
 		listModels: provider.Models, newModel: provider.New, askModel: ai.Ask, systemPrompt: ai.SystemPrompt,
 		runs: newLiveRuns(), runLimit: 5 * time.Minute, saveEvery: 3 * time.Second, keepAlive: 15 * time.Second,
+		writeTimeout: 10 * time.Second,
 	}
 }
 

@@ -118,7 +118,7 @@ func runTool(ctx context.Context, tools []Tool, call ToolCall) (string, *Source)
 	}
 	if err != nil {
 		if ctx.Err() == nil {
-			log.Printf("ai tool=%s error: %v", call.Name, err)
+			log.Printf("ai tool=%s error=%s", call.Name, ErrorKind(err))
 		}
 		return toolError("data not available"), nil
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"runtime/debug"
@@ -19,9 +18,8 @@ import (
 )
 
 const (
-	aiSaveTimeout  = 10 * time.Second
-	aiSaveRetry    = 2 * time.Second
-	aiWriteTimeout = 10 * time.Second
+	aiSaveTimeout = 10 * time.Second
+	aiSaveRetry   = 2 * time.Second
 )
 
 var (
@@ -188,7 +186,7 @@ func (h *aiHandler) answer(run *liveRun, model ai.Model, a store.AIAnswer) {
 
 	code, cause := result.Status, "-"
 	if result.Error != nil {
-		code, cause = *result.Error, errorType(err)
+		code, cause = *result.Error, ai.ErrorKind(err)
 	}
 	log.Printf("ai answer=%s model=%q input_tokens=%d output_tokens=%d duration=%s code=%s cause=%s",
 		run.answerID, model.Name(), result.InputTokens, result.OutputTokens,
@@ -206,18 +204,6 @@ func (h *aiHandler) askSafely(ctx context.Context, run *liveRun, model ai.Model,
 		}
 	}()
 	return h.askModel(ctx, model, q, run.events())
-}
-
-// errorType names the innermost error by its type. Its text could quote a
-// question or an answer.
-func errorType(err error) string {
-	for {
-		inner := errors.Unwrap(err)
-		if inner == nil {
-			return fmt.Sprintf("%T", err)
-		}
-		err = inner
-	}
 }
 
 func aiResultOf(ctx context.Context, answer ai.Answer, err error) store.AIResult {
@@ -302,13 +288,14 @@ func (h *aiHandler) finish(run *liveRun, result store.AIResult) {
 type eventStream struct {
 	w       http.ResponseWriter
 	control *http.ResponseController
+	timeout time.Duration
 }
 
-func openEventStream(w http.ResponseWriter) eventStream {
+func openEventStream(w http.ResponseWriter, timeout time.Duration) eventStream {
 	header := w.Header()
 	header.Set("Content-Type", "text/event-stream")
 	header.Set("X-Accel-Buffering", "no")
-	return eventStream{w: w, control: http.NewResponseController(w)}
+	return eventStream{w: w, control: http.NewResponseController(w), timeout: timeout}
 }
 
 func (s eventStream) send(event string, value any) error {
@@ -322,12 +309,14 @@ func (s eventStream) send(event string, value any) error {
 // write gives a client that stopped reading a short time, so it cannot hold up
 // a shutdown.
 func (s eventStream) write(text string) error {
-	_ = s.control.SetWriteDeadline(time.Now().Add(aiWriteTimeout))
+	s.allowWrite()
 	if _, err := s.w.Write([]byte(text)); err != nil {
 		return err
 	}
 	return s.control.Flush()
 }
+
+func (s eventStream) allowWrite() { _ = s.control.SetWriteDeadline(time.Now().Add(s.timeout)) }
 
 type aiDelta struct {
 	Text string `json:"text"`
@@ -345,7 +334,9 @@ func (h *aiHandler) stream(w http.ResponseWriter, r *http.Request) {
 		writeAIFailure(w, err)
 		return
 	}
-	events := openEventStream(w)
+	events := openEventStream(w, h.writeTimeout)
+	// The server ends the body after this returns, perhaps long after the last event.
+	defer events.allowWrite()
 	if run == nil {
 		if events.send("snapshot", aiMessageResponseOf(message)) == nil {
 			_ = events.send("done", aiMessageResponseOf(message))

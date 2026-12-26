@@ -59,7 +59,7 @@ A question has 1 to 2000 characters. The first one gives the chat its title. A m
 
 The answer runs on the server and does not need the phone. The app can close the stream, sleep and come back. The server saves the text every 3 seconds and at the end. An answer can take 5 minutes.
 
-When the server stops, a running answer ends as `failed` with `ai_interrupted` and keeps its text. After a crash, the first chat request marks the answers that were left running in the same way.
+When the server stops, a running answer ends as `failed` with `ai_interrupted` and keeps its text. After a crash, the next start marks the answers that were left running in the same way.
 
 ### The stream
 
@@ -84,7 +84,7 @@ A comment line comes every 15 seconds. A stream that ends without `done` reached
 | 429 | `ai_daily_limit` | The answers of today are used up |
 | 422 | `ai_bad_address` | The address is not allowed |
 
-The other codes describe the AI service. They come in `checks.code`, in the `error` of an answer, and as 422 from `models`: `ai_unreachable`, `ai_key_rejected`, `ai_no_model`, `ai_no_tools`, `ai_rate_limited`, `ai_no_credit`, `ai_timeout`, `ai_sign_in_needed`, `ai_interrupted` and `ai_failed`.
+The other codes describe the AI service. They come in `checks.code`, in the `error` of an answer, and as 422 from `models`: `ai_unreachable`, `ai_key_rejected`, `ai_model_not_found`, `ai_no_tools`, `ai_rate_limited`, `ai_no_credit`, `ai_timeout`, `ai_sign_in_needed`, `ai_interrupted` and `ai_failed`.
 
 ## Logs
 

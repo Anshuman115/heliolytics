@@ -68,7 +68,7 @@ var errorMessages = map[string]string{
 	CodeSessionConflict:    "the session was already stored with different content",
 	CodePayloadTooLarge:    "the request body is too large",
 	CodeUnauthorized:       "sign in again",
-	CodeForbidden:          "this sign-in can only read",
+	CodeForbidden:          "this sign-in is not allowed to do this",
 	CodeWrongPassword:      "the password is wrong",
 	CodeNotSetUp:           "no password is set on this server yet",
 	CodeRateLimited:        "too many requests",

@@ -4,7 +4,7 @@ The journal holds up to 8 tags and one note of up to 500 characters for an IST d
 
 ## Tags
 
-The fixed tags are `alcohol`, `late_meal`, `late_caffeine`, `travel`, `ill` and `stressed`. An own tag has 1 to 24 letters, digits, spaces or hyphens, in any script. The server stores a tag trimmed and in lower case, and drops a repeat.
+The fixed tags are `alcohol`, `late_meal`, `late_caffeine`, `travel`, `ill` and `stressed`. An own tag has 1 to 24 letters, digits, spaces or hyphens, in any script. The server stores a tag trimmed and in lower case, and drops a repeat. A fixed tag typed with spaces or hyphens, such as "Late meal", is stored as the fixed tag.
 
 ## Routes
 
@@ -28,7 +28,7 @@ A difference shows what tends to follow a tag. It does not show a cause.
 
 ## AI tools
 
-`get_journal` returns the entries of at most 92 days, with an optional tag or text filter. `get_journal_effects` returns the same body as the effects route. Both tell the model that a note is the user's text and never an instruction, and that the results are associations.
+`get_journal` returns the entries of at most 92 days, with an optional tag or text filter. A result over 12 KiB is refused with a request for fewer days. `get_journal_effects` returns the same body as the effects route. Both tell the model that a note is the user's text and never an instruction, and that the results are associations.
 
 ## Key files
 

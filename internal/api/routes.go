@@ -2,12 +2,14 @@ package api
 
 import (
 	"context"
+	"log"
 	"maps"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/ai"
 	"github.com/Anshuman115/heliolytics/internal/auth"
 	"github.com/Anshuman115/heliolytics/internal/briefs"
 	"github.com/Anshuman115/heliolytics/internal/chatgpt"
@@ -223,6 +225,10 @@ func (m *Mux) Run(ctx context.Context) {
 	// Answers and open streams end at once, not after a brief that is being written.
 	release := context.AfterFunc(ctx, m.background.stop)
 	defer release()
+	// The next chat request tries this again.
+	if err := m.ai.settle(ctx); err != nil && ctx.Err() == nil {
+		log.Printf("ai interrupted answers error=%s", ai.ErrorKind(err))
+	}
 	m.briefs.Run(ctx)
 	m.background.stop()
 	m.background.wait()
