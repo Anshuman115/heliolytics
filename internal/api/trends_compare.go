@@ -34,7 +34,10 @@ var compareRangeDays = map[string]int{
 	"year":  365,
 }
 
-const yearTrendWeeks = 52
+const (
+	yearTrendWeeks = 52
+	bandWindowDays = 30
+)
 
 type yearTrendPoint struct {
 	WeekStart    string   `json:"weekStart"`
@@ -126,7 +129,7 @@ func (h *metricsHandler) compare(w http.ResponseWriter, r *http.Request) {
 	today := health.DayOf(h.now())
 	to := today
 	from := to.AddDate(0, 0, -(days - 1))
-	loadFrom := from.AddDate(0, 0, -30)
+	loadFrom := from.AddDate(0, 0, -bandWindowDays)
 	byDay, nightly, err := h.loadMetricDays(r.Context(), loadFrom, to, today, ids[0], ids[1])
 	if err != nil {
 		writeStoreFailure(w, "compare", err, "")
@@ -284,6 +287,26 @@ func metricDayValue(id, dayKey string, byDay map[string]store.DayMetric, nightly
 		return intToFloat(row.Steps)
 	case "readiness":
 		return intToFloat(row.Readiness)
+	case "sleepMins":
+		return intToFloat(row.SleepMins)
+	case "sleepDeepMins":
+		return intToFloat(row.SleepDeepMins)
+	case "sleepRemMins":
+		return intToFloat(row.SleepRemMins)
+	case "timeInBedMins":
+		return intToFloat(row.TimeInBedMins)
+	case "sleepEfficiencyPct":
+		return intToFloat(row.SleepEfficiencyPct)
+	case "respRate":
+		return row.RespRate
+	case "spo2Avg":
+		return row.Spo2Avg
+	case "skinTempDeviationC":
+		return row.SkinTempDeviationC
+	case "avgHr":
+		return row.AvgHr
+	case "trainingLoad":
+		return row.TrainingLoad
 	}
 	return nil
 }
@@ -359,10 +382,15 @@ func buildYearTrend(from, to time.Time, valueOf, readinessOf func(string) *float
 }
 
 func compareBand(id string, day time.Time, byDay map[string]store.DayMetric, nightly map[string]*int) (*float64, *float64) {
-	values := make([]float64, 0, 30)
-	for offset := -30; offset <= -1; offset++ {
+	return bandBefore(day, func(key string) *float64 { return metricDayValue(id, key, byDay, nightly) })
+}
+
+// bandBefore is the usual band of a metric over the days before day.
+func bandBefore(day time.Time, valueOf func(string) *float64) (*float64, *float64) {
+	values := make([]float64, 0, bandWindowDays)
+	for offset := -bandWindowDays; offset <= -1; offset++ {
 		key := formatDay(day.AddDate(0, 0, offset))
-		if value := metricDayValue(id, key, byDay, nightly); value != nil {
+		if value := valueOf(key); value != nil {
 			values = append(values, *value)
 		}
 	}

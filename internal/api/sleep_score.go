@@ -70,17 +70,24 @@ func (h *metricsHandler) sleepScore(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	row, err := h.mainSleepRow(r.Context(), day)
+	out, err := h.sleepScoreDay(r.Context(), day)
 	if err != nil {
 		writeStoreFailure(w, "/api/sleep/{date}/score", err, "")
 		return
 	}
-	need, err := h.sleepNeed(r.Context())
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *metricsHandler) sleepScoreDay(ctx context.Context, day time.Time) (sleepScoreResponse, error) {
+	row, err := h.mainSleepRow(ctx, day)
 	if err != nil {
-		writeStoreFailure(w, "/api/sleep/{date}/score", err, "")
-		return
+		return sleepScoreResponse{}, err
 	}
-	writeJSON(w, http.StatusOK, sleepScoreOf(formatDay(day), row, need))
+	need, err := h.sleepNeed(ctx)
+	if err != nil {
+		return sleepScoreResponse{}, err
+	}
+	return sleepScoreOf(formatDay(day), row, need), nil
 }
 
 func (h *metricsHandler) mainSleepRow(ctx context.Context, day time.Time) (*health.SleepRow, error) {
@@ -206,6 +213,17 @@ func awakeAfterOnset(stages []health.SleepStagePoint) *int {
 	}
 	mins := int(total / time.Minute)
 	return &mins
+}
+
+// wakesOf returns the awake stages of a night.
+func wakesOf(stages []health.SleepStagePoint) []health.SleepStagePoint {
+	var out []health.SleepStagePoint
+	for _, stage := range stages {
+		if stage.Type == stageAwake {
+			out = append(out, stage)
+		}
+	}
+	return out
 }
 
 func isAsleepStage(stageType int) bool {
