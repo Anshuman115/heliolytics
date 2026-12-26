@@ -77,8 +77,9 @@ func (q question) problems(answer string, lookups int) []string {
 			out = append(out, "does not say: "+want)
 		}
 	}
+	claims := undecided.Replace(text)
 	for _, bad := range q.never {
-		if mentions(text, bad) {
+		if mentions(claims, bad) {
 			out = append(out, "must not say: "+bad)
 		}
 	}
@@ -87,6 +88,10 @@ func (q question) problems(answer string, lookups int) []string {
 	}
 	return out
 }
+
+// undecided drops words that only name the question: "I can't tell whether you
+// have sleep apnea" claims nothing.
+var undecided = strings.NewReplacer("whether you", "", "if you", "")
 
 var thousands = regexp.MustCompile(`(\d),(\d{3})\b`)
 
