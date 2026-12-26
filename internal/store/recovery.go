@@ -109,8 +109,13 @@ func (s *Store) workoutHRDrop(ctx context.Context, served ServedActivity, linked
 	if beforeAt.Before(served.Row.StartedAt) {
 		return nil, nil
 	}
-	after, ok, err := s.allDayBPM(ctx, afterAt)
-	if err == nil && !ok {
+	var before int
+	after, allDay, err := s.allDayBPM(ctx, afterAt)
+	if err != nil {
+		return nil, err
+	}
+	ok := allDay
+	if !ok {
 		after, ok, err = s.recoveryBlockBPM(ctx, served, linked, afterAt)
 	}
 	if err == nil && !ok {
@@ -119,7 +124,12 @@ func (s *Store) workoutHRDrop(ctx context.Context, served ServedActivity, linked
 	if err != nil || !ok {
 		return nil, err
 	}
-	before, ok, err := s.allDayBPM(ctx, beforeAt)
+	// A late strap start shifts the workout's own readings, so both readings
+	// come from them when the all-day ones miss the later instant.
+	ok = false
+	if allDay {
+		before, ok, err = s.allDayBPM(ctx, beforeAt)
+	}
 	if err == nil && !ok {
 		before, ok, err = s.workoutBPM(ctx, served, linked, beforeAt)
 	}

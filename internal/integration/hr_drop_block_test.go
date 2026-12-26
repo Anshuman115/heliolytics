@@ -77,7 +77,7 @@ func TestHRDropFromTheRecoveryBlock(t *testing.T) {
 	}{
 		"block and workout samples":             {samples: samples, block: block, want: new(40)},
 		"per-second readings win":               {samples: samples, block: block, want: new(30), seed: func(t *testing.T, s *stack) { allDay(t, s, -time.Minute, 155); allDay(t, s, time.Minute, 125) }},
-		"per-second before, block after":        {samples: samples, block: block, want: new(45), seed: func(t *testing.T, s *stack) { allDay(t, s, -time.Minute, 155) }},
+		"per-second before is not mixed in":     {samples: samples, block: block, want: new(40), seed: func(t *testing.T, s *stack) { allDay(t, s, -time.Minute, 155) }},
 		"all-zero block":                        {samples: samples, block: allBytes(0)},
 		"0 and 255 are skipped":                 {samples: samples, block: map[int]byte{57: 255, 58: 0, 59: 112}, want: new(38)},
 		"only 0 and 255 near the wanted second": {samples: samples, block: map[int]byte{56: 0, 57: 255, 58: 0, 59: 255, 60: 0}},
