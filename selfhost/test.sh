@@ -36,12 +36,14 @@ api() { # api METHOD PATH [BODY]: prints the status, the body goes to $work/body
   curl "${args[@]}" "http://127.0.0.1:$port$2"
 }
 sign_in() {
-  [ "$(token='' api POST /api/auth/login "{\"password\":\"$1\",\"deviceName\":\"test phone\",\"client\":\"app\"}")" = "$2" ] ||
+  local body="{\"password\":\"$1\",\"deviceName\":\"test phone\",\"client\":\"app\"}" # Bash 3.2 on macOS splits a brace list inside "$()".
+  [ "$(token='' api POST /api/auth/login "$body")" = "$2" ] ||
     fail "sign-in with '$1' did not answer $2: $(cat "$work/body")"
 }
 read_body() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$work/body" "$1"; }
 set_name() {
-  [ "$(api PUT /api/profile "{\"name\":\"$1\",\"birthDate\":null,\"sex\":null,\"heightCm\":null,\"weightKg\":null}")" = 204 ] || fail "profile write: $(cat "$work/body")"
+  local body="{\"name\":\"$1\",\"birthDate\":null,\"sex\":null,\"heightCm\":null,\"weightKg\":null}"
+  [ "$(api PUT /api/profile "$body")" = 204 ] || fail "profile write: $(cat "$work/body")"
 }
 expect_name() {
   [ "$(api GET /api/profile)" = 200 ] || fail "profile read: $(cat "$work/body")"
