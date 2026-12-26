@@ -258,6 +258,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	tools := append(newAITools(metrics, yourNormal), journalTools(st)...)
 	assistant := newAIHandler(st, tools, secrets, signIn.client, now, background)
 	briefWriter := briefs.New(st, assistant, &briefFacts{st: st, metrics: metrics, normal: yourNormal}, now)
+	assistant.passed = briefWriter.Resume
 	dayBriefs := &briefsHandler{writer: briefWriter, now: now}
 	upload := &ingestHandler{run: afterUpload(ingestFn, briefWriter.Kick)}
 	version := versionResponse{Product: "heliolytics", Version: optionalString(cfg.Version), APIVersion: apiVersion,

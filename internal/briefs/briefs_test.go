@@ -313,6 +313,20 @@ func TestAServiceFailureIsNoAttemptAndWaitsTenMinutes(t *testing.T) {
 	}
 }
 
+func TestResumeEndsTheWaitAfterAFailure(t *testing.T) {
+	r := newRig()
+	r.model.err = &ai.Failure{Code: ai.CodeKeyRejected}
+	r.pass(t)
+	before := r.model.calls()
+	r.model.err = nil
+	r.writer.Resume()
+	r.pass(t)
+	r.wantCalls(t, before+1)
+	if saved := r.st.briefs[briefKey(KindMorning, r.today())]; saved.Text == nil {
+		t.Fatalf("saved = %+v", saved)
+	}
+}
+
 func TestNothingIsAskedOrServedWhileOff(t *testing.T) {
 	cases := map[string]func(*rig){
 		"briefs off": func(r *rig) { r.st.off = true },

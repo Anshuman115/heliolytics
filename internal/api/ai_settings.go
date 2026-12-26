@@ -50,6 +50,8 @@ type aiHandler struct {
 	chatgpt    chatgptTokens
 	now        func() time.Time
 	background *background
+	// passed runs after the saved service passed every check.
+	passed func()
 
 	// The AI service. Tests replace these.
 	services     func() []provider.Service
@@ -72,7 +74,7 @@ type aiHandler struct {
 func newAIHandler(st *store.Store, tools []ai.Tool, secrets *secret.Box, chatgpt chatgptTokens,
 	now func() time.Time, background *background) *aiHandler {
 	return &aiHandler{
-		st: st, tools: tools, secrets: secrets, chatgpt: chatgpt, now: now, background: background,
+		st: st, tools: tools, secrets: secrets, chatgpt: chatgpt, now: now, background: background, passed: func() {},
 		services: provider.Services, cleanURL: provider.CleanURL, check: provider.Check,
 		listModels: provider.Models, newModel: provider.New, askModel: ai.Ask, systemPrompt: ai.SystemPrompt,
 		runs: newLiveRuns(), runLimit: 5 * time.Minute, saveEvery: 3 * time.Second, keepAlive: 15 * time.Second,
@@ -365,6 +367,7 @@ func (h *aiHandler) putSettings(w http.ResponseWriter, r *http.Request) {
 			writeAIFailure(w, err)
 			return
 		}
+		h.passed()
 	}
 	settings, err := h.settings(r.Context())
 	if err != nil {
@@ -390,6 +393,7 @@ func (h *aiHandler) testSettings(w http.ResponseWriter, r *http.Request) {
 			writeAIFailure(w, err)
 			return
 		}
+		h.passed()
 	}
 	writeJSON(w, http.StatusOK, aiChecksResponse{Checks: checks})
 }

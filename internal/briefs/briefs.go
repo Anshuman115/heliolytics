@@ -68,6 +68,13 @@ func (w *Writer) Kick() {
 	}
 }
 
+// Resume ends the wait after a service failure and asks for a look. It is for
+// when the service is known to work again.
+func (w *Writer) Resume() {
+	w.retryAt.Store(0)
+	w.Kick()
+}
+
 // Run writes what is due after each kick until ctx ends.
 func (w *Writer) Run(ctx context.Context) {
 	for {
