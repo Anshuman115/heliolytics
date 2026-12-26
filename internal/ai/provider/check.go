@@ -60,8 +60,12 @@ func (c *client) formats() []ai.Format {
 	return []ai.Format{ai.FormatResponses, ai.FormatChat}
 }
 
-// further prefers the format that passed more checks, then the clearer reason.
+// further prefers a refused account to a format the service does not have, then
+// the format that passed more checks, then the clearer reason.
 func (c Checks) further(than Checks) bool {
+	if a, b := c.accountRefused(), than.accountRefused(); a != b && !c.Model && !than.Model {
+		return a
+	}
 	passed := func(c Checks) (n int) {
 		for _, ok := range []bool{c.Connected, c.Model, c.Streams, c.Tools} {
 			if ok {
@@ -74,6 +78,14 @@ func (c Checks) further(than Checks) bool {
 		return a > b
 	}
 	return than.Code == ai.CodeFailed && c.Code != ai.CodeFailed
+}
+
+func (c Checks) accountRefused() bool {
+	switch c.Code {
+	case ai.CodeKeyRejected, ai.CodeSignInNeeded, ai.CodeNoCredit, ai.CodeRateLimited:
+		return true
+	}
+	return false
 }
 
 // try runs one conversation that needs a tool. It starts with an earlier

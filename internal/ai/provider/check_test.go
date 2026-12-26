@@ -102,12 +102,24 @@ func TestCheckFailures(t *testing.T) {
 		}
 		worksOn("/chat/completions")(w, r)
 	}
+	only := func(route string, answer step) step {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, route) {
+				answer(w, r)
+				return
+			}
+			refuse(404, `page not found`)(w, r)
+		}
+	}
 	cases := []struct {
 		name string
 		play step
 		want Checks
 	}{
 		{"wrong key", refuse(401, `{}`), Checks{Code: ai.CodeKeyRejected}},
+		{"wrong key, chat only", only("/chat/completions", refuse(401, `{}`)), Checks{Code: ai.CodeKeyRejected}},
+		{"wrong key, responses only", only("/responses", refuse(401, `{}`)), Checks{Code: ai.CodeKeyRejected}},
+		{"no credit, responses only", only("/responses", refuse(402, `{}`)), Checks{Connected: true, Code: ai.CodeNoCredit}},
 		{"no model", refuse(404, `{"error":{"code":"model_not_found"}}`), Checks{Connected: true, Code: ai.CodeNoModel}},
 		{"no route", refuse(404, `page not found`), Checks{Connected: true, Code: ai.CodeNoModel}},
 		{"no credit", refuse(402, `{}`), Checks{Connected: true, Code: ai.CodeNoCredit}},
