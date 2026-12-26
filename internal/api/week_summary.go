@@ -25,6 +25,7 @@ type weekSummaryDay struct {
 
 type weekSummaryLastWeek struct {
 	Steps     *int `json:"steps"`
+	StepDays  int  `json:"stepDays"`
 	ActiveMin *int `json:"activeMin"`
 	Workouts  *int `json:"workouts"`
 }
@@ -232,8 +233,7 @@ func withinSleep(intervals []health.InstantInterval, at time.Time) bool {
 func lastWeekTotals(weekStart time.Time, daysByKey map[string]store.DayMetric,
 	activeByDay, workoutsByDay map[string]int) *weekSummaryLastWeek {
 	hasRecordedDay := false
-	hasSteps := false
-	stepsTotal, activeTotal, workoutsTotal := 0, 0, 0
+	stepsTotal, stepDays, activeTotal, workoutsTotal := 0, 0, 0, 0
 	for offset := -weekSummaryDays; offset < 0; offset++ {
 		key := formatDay(weekStart.AddDate(0, 0, offset))
 		row, ok := daysByKey[key]
@@ -243,7 +243,7 @@ func lastWeekTotals(weekStart time.Time, daysByKey map[string]store.DayMetric,
 		hasRecordedDay = true
 		if row.Steps != nil {
 			stepsTotal += *row.Steps
-			hasSteps = true
+			stepDays++
 		}
 		activeTotal += activeByDay[key]
 		workoutsTotal += workoutsByDay[key]
@@ -252,10 +252,11 @@ func lastWeekTotals(weekStart time.Time, daysByKey map[string]store.DayMetric,
 		return nil
 	}
 	out := &weekSummaryLastWeek{
+		StepDays:  stepDays,
 		ActiveMin: new(activeTotal),
 		Workouts:  new(workoutsTotal),
 	}
-	if hasSteps {
+	if stepDays > 0 {
 		out.Steps = new(stepsTotal)
 	}
 	return out
