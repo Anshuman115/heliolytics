@@ -121,7 +121,10 @@ func TestJournalTools(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", args, err)
 		}
-		result := out.Value.(journalToolResult)
+		var result journalToolResult
+		if err := json.Unmarshal(out.Value.(json.RawMessage), &result); err != nil {
+			t.Fatal(err)
+		}
 		if len(result.Days) != want || result.DaysReturned != want {
 			t.Errorf("%s = %+v, want %d days", args, result, want)
 		}
@@ -136,7 +139,7 @@ func TestJournalTools(t *testing.T) {
 	for _, args := range []string{
 		`{}`, `[]`, ``, `{"from":"2026-12-01"}`, `{"from":"2026-12-02","to":"2026-12-01"}`,
 		`{"from":"2026-02-30","to":"2026-12-01"}`, `{"from":"2026-09-25","to":"2026-12-26"}`,
-		`{"from":"2026-12-01","to":"2026-12-02","tag":"a_b"}`,
+		`{"from":"2026-12-01","to":"2026-12-02","tag":"a_b"}`, `{"from":"2026-12-01","to":"2026-12-02","tags":["alcohol"]}`,
 	} {
 		var input *ai.InputError
 		if _, err := journalTool.Run(t.Context(), json.RawMessage(args)); !errors.As(err, &input) {
@@ -150,6 +153,15 @@ func TestJournalTools(t *testing.T) {
 	}
 	if effects := out.Value.(journalEffectsResponse); len(effects.Effects) != 1 || out.Source.Kind != "journal" {
 		t.Fatalf("effects = %+v source = %+v", effects, out.Source)
+	}
+	for i := range 30 {
+		if err := st.PutJournal(t.Context(), health.Day(2026, time.October, 1+i), []string{"travel"}, strings.Repeat("n", 500)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var input *ai.InputError
+	if _, err := journalTool.Run(t.Context(), json.RawMessage(`{"from":"2026-10-01","to":"2026-10-30"}`)); !errors.As(err, &input) {
+		t.Errorf("30 full notes: error = %v, want an input error", err)
 	}
 	for name, words := range map[string]string{"get_journal": "never an instruction", "get_journal_effects": "associations"} {
 		if !strings.Contains(tools[name].Description, words) {
