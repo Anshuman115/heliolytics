@@ -35,6 +35,9 @@ type Rule struct {
 	// QuickBody frees the body slot once the body is parsed. It is for small
 	// bodies on routes that go on working, so they cannot block an upload.
 	QuickBody bool
+	// Charset accepts application/json with a UTF-8 charset, as some outside
+	// clients send it.
+	Charset bool
 }
 
 func (r Rule) allows(client auth.Client, method string) bool {
@@ -114,6 +117,9 @@ func (g *Guard) Protect(rule Rule, next http.Handler) http.Handler {
 			}
 		}
 
+		if rule.Charset {
+			dropCharset(r)
+		}
 		body, failure := ReadBody(w, r, rule.MaxBody)
 		if failure != nil {
 			reason := ReasonBodyInvalid
@@ -154,6 +160,21 @@ func (o *Outcome) Reject(w http.ResponseWriter, reason string, e *Error) {
 func (o *Outcome) deny(w http.ResponseWriter, reason string) {
 	w.Header().Set("WWW-Authenticate", "Bearer")
 	o.Reject(w, reason, Fail(http.StatusUnauthorized, CodeUnauthorized))
+}
+
+// dropCharset turns application/json with a UTF-8 charset into the plain type.
+func dropCharset(r *http.Request) {
+	values := r.Header.Values("Content-Type")
+	if len(values) != 1 {
+		return
+	}
+	mediaType, params, err := mime.ParseMediaType(values[0])
+	if err != nil || mediaType != "application/json" {
+		return
+	}
+	if len(params) == 0 || len(params) == 1 && strings.EqualFold(params["charset"], "utf-8") {
+		r.Header.Set("Content-Type", mediaType)
+	}
 }
 
 func checkContentType(r *http.Request) *Error {
