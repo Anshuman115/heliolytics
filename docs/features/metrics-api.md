@@ -54,6 +54,10 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/breathing` | token | none | One IST night's breathing disturbances, personal band and seven-night series |
 | `GET /api/check-ins` | token | none | One IST day's check-in answer |
 | `PUT /api/check-ins/{date}` | `phone` only | none | 204 with an empty body |
+| `GET /api/journal` | token | 366 days | `days` with tags and text, and `ownTags`. See [journal](journal.md) |
+| `PUT /api/journal/{date}` | `phone` only | none | 200 with the stored day |
+| `GET /api/journal/effects` | token | none | What usually follows each journal tag |
+| `GET /api/briefs` | app only, reads too | none | The morning note and weekly review of one IST day. See [briefs](briefs.md) |
 | `PUT /api/workouts/{clientId}` | `phone` only | none | 200 with the stored `workout-session` |
 | `GET /api/notes` | token | none | One IST day's note lines by slot |
 | `GET /api/sleep-plan` | token | none | The sleep plan computed from goals, profile and stored wake times |
