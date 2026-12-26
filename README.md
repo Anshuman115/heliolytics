@@ -24,11 +24,11 @@ It has three parts: an Android app, a server and a browser dashboard. This repos
 
 ## What you get
 
-- **Recovery score:** one number each morning, from your HRV, resting heart rate, sleep, breathing, skin temperature and the previous day's training. It compares you with your own normal and needs 14 nights to learn it.
+- **Recovery score:** the strap's own readiness score for the night, with its parts for HRV (heart rate variability), resting heart rate, breathing and skin temperature. Heliolytics turns it into one word of advice: Push, Train, Easy or Rest. After a few nights it also compares your readings with your own normal.
 - **Sleep:** stages, naps, a sleep score and what pulled it up or down.
 - **Heart and body:** heart rate through the day, HRV, SpO2, stress, breathing and skin temperature.
-- **Workouts:** the ones the strap records, plus runs, gym sets and intervals you record on the phone.
-- **Trends:** any metric over a week, a month or a year.
+- **Workouts:** the ones the strap records, plus the ones you record on the phone. The phone has 45 sports, with live heart rate and a GPS route for outdoor ones.
+- **Trends:** most measurements by day, week, month or six months. Recovery, sleep, stress, HRV and resting heart rate also show a full year.
 - **Backups:** one every day and one before every update.
 
 ![Today, a night's sleep, a year of recovery and a live run in the Android app](.github/images/app.webp)
