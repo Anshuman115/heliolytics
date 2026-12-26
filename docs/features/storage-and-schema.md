@@ -8,7 +8,7 @@ Most SQL lives in `sql/queries/*.sql`, and sqlc generates `internal/store/db` fr
 - `databaseIdentitySQL` in `internal/store/replay.go` reads the rebuild identity from `public.rebuild_database_identity()`.
 - `internal/testutil` creates, drops and inspects disposable test databases. This includes the `pg_control_system()` query in `internal/testutil/disposable`.
 
-The files in `internal/schema/migrations` are compiled into the server. The `migrate` command runs each new file once, in order, each in its own transaction, and records it in `schema_versions`. Never edit a released file: add the next number. `0001_initial.sql` creates the extensions, tables, indexes, constraints, the identity function and the grants. `0004_drop_unused.sql` deletes the tables, views and columns that nothing reads, with their data; the raw uploads stay.
+The files in `internal/schema/migrations` are compiled into the server. The `migrate` command runs each new file once, in order, each in its own transaction, and records it in `schema_versions`. Never edit a released file: add the next number. `0001_initial.sql` creates the extensions, tables, indexes, constraints, the identity function and the grants. `0004_drop_unused.sql` deletes the tables, views and columns that nothing reads, with their data; the raw uploads stay. A later file lets `strap_readiness.sleep_hrv_ms` be null, for a night without an HRV value; it changes no stored rows.
 
 ## Tables
 

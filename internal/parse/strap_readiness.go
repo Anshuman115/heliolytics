@@ -12,10 +12,9 @@ const (
 	strapReadinessHeader = 3
 	strapReadinessStride = 44
 	strapReadinessOK     = 0
-	strapScoreUnset      = 0xFF
+	strapUnset           = 0xFF
 
 	minStrapSleepHRVMs = 1
-	maxStrapSleepHRVMs = 254
 	maxStrapScore      = 100
 
 	warningCountMismatch = "count_mismatch"
@@ -72,23 +71,23 @@ func decodeStrapReadiness(record []byte, window Window) health.StrapReadiness {
 	row := health.StrapReadiness{
 		ScoredAt:       epochUTC(int64(binary.LittleEndian.Uint32(record))),
 		StrapUpdatedAt: binary.LittleEndian.Uint32(record[4:]),
-		SleepHRVMs:     record[10],
+		SleepHRVMs:     strapOptional(record[10]),
 		SleepRHRBpm:    record[11],
 		Score:          record[15],
-		HRVScore:       strapSubScore(record[18]),
-		SkinTempScore:  strapSubScore(record[19]),
-		RestingHRScore: strapSubScore(record[20]),
-		BreathingScore: strapSubScore(record[21]),
+		HRVScore:       strapOptional(record[18]),
+		SkinTempScore:  strapOptional(record[19]),
+		RestingHRScore: strapOptional(record[20]),
+		BreathingScore: strapOptional(record[21]),
 	}
 	row.OutOfRange = !window.contains(row.ScoredAt) ||
-		row.SleepHRVMs < minStrapSleepHRVMs || row.SleepHRVMs > maxStrapSleepHRVMs ||
+		row.SleepHRVMs != nil && *row.SleepHRVMs < minStrapSleepHRVMs ||
 		row.SleepRHRBpm < health.MinBPM || row.SleepRHRBpm > health.MaxPerSecondBPM ||
 		row.Score > maxStrapScore
 	return row
 }
 
-func strapSubScore(value byte) *uint8 {
-	if value == strapScoreUnset {
+func strapOptional(value byte) *uint8 {
+	if value == strapUnset {
 		return nil
 	}
 	return &value

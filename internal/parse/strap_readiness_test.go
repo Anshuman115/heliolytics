@@ -44,7 +44,10 @@ func TestParseStrapReadiness(t *testing.T) {
 		{name: "later update wins", raw: strapReply(0, 2, strapRecord(day, 2, 80), strapRecord(day, 1, 70)), scores: []uint8{80}},
 		{name: "equal update takes later record", raw: strapReply(0, 2, strapRecord(day, 1, 80), strapRecord(day, 1, 70)), scores: []uint8{70}},
 		{name: "score over 100", raw: strapReply(0, 1, strapRecord(day, 1, 101)), scores: []uint8{101}, flagged: 1},
-		{name: "hrv unset", raw: strapReply(0, 1, edited(10, 255)), scores: []uint8{91}, flagged: 1},
+		{name: "hrv unset", raw: strapReply(0, 1, edited(10, 255)), scores: []uint8{91}},
+		{name: "hrv zero", raw: strapReply(0, 1, edited(10, 0)), scores: []uint8{91}, flagged: 1},
+		{name: "resting hr unset", raw: strapReply(0, 1, edited(11, 255)), scores: []uint8{91}, flagged: 1},
+		{name: "resting hr zero", raw: strapReply(0, 1, edited(11, 0)), scores: []uint8{91}, flagged: 1},
 		{name: "resting hr low", raw: strapReply(0, 1, edited(11, 24)), scores: []uint8{91}, flagged: 1},
 		{name: "day outside window", raw: strapReply(0, 1, strapRecord(day.AddDate(1, 0, 0), 1, 91)), scores: []uint8{91}, flagged: 1},
 		{name: "short header", raw: []byte{9, 0}, invalid: true},
@@ -68,6 +71,16 @@ func TestParseStrapReadiness(t *testing.T) {
 	}
 }
 
+func TestParseStrapReadinessUnsetHRVIsNil(t *testing.T) {
+	day := time.Unix(1_792_094_400, 0).UTC()
+	record := strapRecord(day, 1, 91)
+	record[10] = 0xFF
+	rows, _, err := parseStrapReadiness(strapReply(0, 1, record), Catalog{}, Window{Now: day.Add(time.Hour)})
+	if err != nil || len(rows) != 1 || rows[0].SleepHRVMs != nil || rows[0].OutOfRange {
+		t.Fatalf("rows = %+v err = %v", rows, err)
+	}
+}
+
 func TestParseStrapReadinessFields(t *testing.T) {
 	day := time.Unix(1_792_094_400, 0).UTC()
 	rows, _, err := parseStrapReadiness(strapReply(0, 1, strapRecord(day, 7, 91)), Catalog{},
@@ -77,7 +90,7 @@ func TestParseStrapReadinessFields(t *testing.T) {
 	}
 	row := rows[0]
 	if !row.ScoredAt.Equal(day) || health.DayOf(row.ScoredAt).Format(health.DateLayout) != "2026-10-16" ||
-		row.StrapUpdatedAt != 7 || row.SleepHRVMs != 62 || row.SleepRHRBpm != 66 ||
+		row.StrapUpdatedAt != 7 || row.SleepHRVMs == nil || *row.SleepHRVMs != 62 || row.SleepRHRBpm != 66 ||
 		row.Score != 91 || *row.HRVScore != 89 || *row.SkinTempScore != 100 ||
 		*row.RestingHRScore != 86 || *row.BreathingScore != 100 || row.OutOfRange {
 		t.Fatalf("row = %+v", row)
