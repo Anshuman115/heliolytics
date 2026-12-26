@@ -4,10 +4,12 @@ FROM ai_settings
 WHERE singleton;
 
 -- name: UpsertAISettings :exec
--- A first save turns AI on. Later saves keep both switches.
-INSERT INTO ai_settings (service, base_url, model, format, secret, key_hint, tested_at)
+-- A first save turns AI on, and a later one keeps both switches. But OpenAI
+-- wants express consent before background use of a ChatGPT plan, so a change to
+-- chatgpt turns briefs off until the owner turns them on.
+INSERT INTO ai_settings (service, base_url, model, format, secret, key_hint, tested_at, briefs)
 VALUES (sqlc.arg(service), sqlc.arg(base_url), sqlc.arg(model), sqlc.arg(format),
-        sqlc.narg(secret), sqlc.narg(key_hint), sqlc.arg(tested_at))
+        sqlc.narg(secret), sqlc.narg(key_hint), sqlc.arg(tested_at), sqlc.arg(service) <> 'chatgpt')
 ON CONFLICT (singleton) DO UPDATE
 SET service = EXCLUDED.service,
     base_url = EXCLUDED.base_url,
@@ -16,6 +18,7 @@ SET service = EXCLUDED.service,
     secret = EXCLUDED.secret,
     key_hint = EXCLUDED.key_hint,
     tested_at = EXCLUDED.tested_at,
+    briefs = ai_settings.briefs AND (EXCLUDED.briefs OR ai_settings.service = 'chatgpt'),
     updated_at = clock_timestamp();
 
 -- name: UpdateAITested :exec

@@ -464,9 +464,9 @@ func (q *Queries) UpdateAITested(ctx context.Context, arg UpdateAITestedParams) 
 }
 
 const upsertAISettings = `-- name: UpsertAISettings :exec
-INSERT INTO ai_settings (service, base_url, model, format, secret, key_hint, tested_at)
+INSERT INTO ai_settings (service, base_url, model, format, secret, key_hint, tested_at, briefs)
 VALUES ($1, $2, $3, $4,
-        $5, $6, $7)
+        $5, $6, $7, $1 <> 'chatgpt')
 ON CONFLICT (singleton) DO UPDATE
 SET service = EXCLUDED.service,
     base_url = EXCLUDED.base_url,
@@ -475,6 +475,7 @@ SET service = EXCLUDED.service,
     secret = EXCLUDED.secret,
     key_hint = EXCLUDED.key_hint,
     tested_at = EXCLUDED.tested_at,
+    briefs = ai_settings.briefs AND (EXCLUDED.briefs OR ai_settings.service = 'chatgpt'),
     updated_at = clock_timestamp()
 `
 
@@ -488,7 +489,9 @@ type UpsertAISettingsParams struct {
 	TestedAt pgtype.Timestamptz `json:"tested_at"`
 }
 
-// A first save turns AI on. Later saves keep both switches.
+// A first save turns AI on, and a later one keeps both switches. But OpenAI
+// wants express consent before background use of a ChatGPT plan, so a change to
+// chatgpt turns briefs off until the owner turns them on.
 func (q *Queries) UpsertAISettings(ctx context.Context, arg UpsertAISettingsParams) error {
 	_, err := q.db.Exec(ctx, upsertAISettings,
 		arg.Service,

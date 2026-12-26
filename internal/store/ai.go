@@ -66,7 +66,8 @@ func (s *Store) GetAISettings(ctx context.Context) (*AISettings, error) {
 }
 
 // PutAISettings saves the model. It ignores both switches: a first save turns
-// them on and a later one keeps them.
+// them on and a later one keeps them, except that a change to ChatGPT turns
+// briefs off.
 func (s *Store) PutAISettings(ctx context.Context, v AISettings) error {
 	return s.q.UpsertAISettings(ctx, db.UpsertAISettingsParams{
 		Service: v.Service, BaseUrl: v.BaseURL, Model: v.Model, Format: v.Format,
