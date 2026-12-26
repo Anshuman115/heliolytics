@@ -213,6 +213,9 @@ func TestToolsMatchTheScreens(t *testing.T) {
 		main := dig(route("/api/sleep", "from="+day+"&to="+day), "days", 0, "main")
 		sameValues(t, "night stages", night["sleep"], main, true,
 			map[string]string{"asleepMins": "totalMins", "deepMins": "deepMins", "remMins": "remMins", "lightMins": "lightMins", "awakeMins": "wakeMins"})
+		if pct := dig(night, "sleep", "efficiencyPct"); pct == nil || pct != dig(got, "sleep", "efficiencyPct") {
+			t.Errorf("night efficiency = %v, the day has %v", pct, dig(got, "sleep", "efficiencyPct"))
+		}
 		if dig(night, "sleep", "start") != "2026-12-05 22:30" || dig(night, "sleep", "end") != "2026-12-06 06:30" ||
 			dig(night, "sleep", "wakeCount") != 1.0 || dig(night, "sleep", "wakes", 0, "at") != "04:30" ||
 			dig(night, "sleep", "wakes", 0, "mins") != 60.0 {
@@ -225,7 +228,11 @@ func TestToolsMatchTheScreens(t *testing.T) {
 
 	profile := tools.call(t, "get_profile", nil)
 	sameValues(t, "profile", profile, route("/api/profile", ""), true,
-		map[string]string{"sleepNeedMins": "sleepNeedMin", "heightCm": "heightCm", "weightKg": "weightKg", "sex": "sex"})
+		map[string]string{"heightCm": "heightCm", "weightKg": "weightKg", "sex": "sex"})
+	// Only the target the sleep score uses, or a model quotes the wrong one.
+	if _, extra := profile["sleepNeedMins"]; extra || profile["sleepTargetMins"] != dig(route("/api/goals", ""), "sleepMin") {
+		t.Errorf("profile sleep target = %v", profile)
+	}
 	if profile["ageYears"] == nil || dig(profile, "goals", "stepsPerDay") != 9000.0 {
 		t.Errorf("profile = %v", profile)
 	}

@@ -28,6 +28,7 @@ type toolSleep struct {
 	RemMins    int        `json:"remMins"`
 	LightMins  int        `json:"lightMins"`
 	AwakeMins  int        `json:"awakeMins"`
+	Efficiency *int       `json:"efficiencyPct"`
 	WakeCount  *int       `json:"wakeCount"`
 	Wakes      []toolWake `json:"wakes"`
 }
@@ -122,7 +123,7 @@ func (t *aiTools) readNight(ctx context.Context, day time.Time) (toolNight, erro
 	out.Sleep = &toolSleep{
 		FellAsleep: istTime(night.StartedAt), WokeUp: istTime(night.EndedAt), Score: score.Score, Band: score.Band,
 		AsleepMins: night.TotalMins, DeepMins: night.DeepMins, RemMins: night.RemMins, LightMins: night.LightMins,
-		AwakeMins: night.WakeMins,
+		AwakeMins: night.WakeMins, Efficiency: sleepEfficiencyPct(night),
 	}
 	if len(night.Stages) > 0 && !night.StagesTruncated {
 		out.Sleep.Wakes = []toolWake{}

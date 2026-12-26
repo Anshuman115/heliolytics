@@ -20,7 +20,6 @@ type toolProfile struct {
 	WeightKg         *float64   `json:"weightKg"`
 	PreferredUnits   *string    `json:"preferredUnits"`
 	WeekStart        *string    `json:"weekStart"`
-	SleepNeedMins    *int       `json:"sleepNeedMins"`
 	SleepTargetMins  *int       `json:"sleepTargetMins"`
 	Goals            *toolGoals `json:"goals"`
 	SleepTargetBasis *string    `json:"sleepTargetBasis"`
@@ -37,7 +36,7 @@ type toolGoals struct {
 func (t *aiTools) profileTool() ai.Tool {
 	return readTool("get_profile",
 		"Who the owner is and what they aim for: today's date (IST), age, sex, height, weight, daily and weekly goals, "+
-			"sleep need and sleep target in minutes. Use it first when you need today's date or a goal. It has no measurements.",
+			"and the sleep target in minutes that the sleep score uses. Use it first when you need today's date or a goal. It has no measurements.",
 		nil,
 		func(ctx context.Context, _ struct{}) (any, *ai.Source, error) {
 			profile, err := t.metrics.st.GetProfile(ctx)
@@ -53,7 +52,6 @@ func (t *aiTools) profileTool() ai.Tool {
 				Today: formatDay(today), Timezone: "IST (UTC+05:30)",
 				Sex: profile.Sex, HeightCm: profile.HeightCm, WeightKg: profile.WeightKg,
 				PreferredUnits: profile.Units, WeekStart: profile.WeekStart,
-				SleepNeedMins: profileSleepNeed(profile, today),
 			}
 			out.SleepTargetMins, out.SleepTargetBasis = sleepTarget(goals, profile, today)
 			if profile.BirthDate != nil {
