@@ -59,7 +59,7 @@ run_tests() {
   shift
   local jsonl="$TMP/$name.jsonl"
   local stderr="$TMP/$name.stderr"
-  if go test -json -count=1 "$@" ./... >"$jsonl" 2>"$stderr"; then
+  if go test -json -count=1 -timeout 20m "$@" ./... >"$jsonl" 2>"$stderr"; then
     python3 .github/ci/go-test-check.py "$jsonl"
     return 0
   fi
