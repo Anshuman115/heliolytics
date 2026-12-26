@@ -4,18 +4,13 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/Anshuman115/heliolytics/internal/auth"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
-const (
-	maxLoginBody       int64 = 4 << 10
-	maxDeviceNameRunes       = 64
-)
+const maxLoginBody int64 = 4 << 10
 
 type loginHandler struct {
 	st     *store.Store
@@ -102,13 +97,9 @@ func parseLogin(body []byte) (password, device string, client auth.Client, failu
 		json.Unmarshal(fields["client"], &client) != nil {
 		return "", "", "", invalid
 	}
-	device = strings.TrimSpace(device)
-	if password == "" || device == "" || utf8.RuneCountInString(device) > maxDeviceNameRunes ||
-		strings.ContainsFunc(device, isControl) || !client.Valid() {
+	device, ok := auth.DeviceName(device)
+	if password == "" || !ok || !client.Valid() {
 		return "", "", "", invalid
 	}
 	return password, device, client, nil
 }
-
-// isControl keeps terminal control bytes out of the device list.
-func isControl(r rune) bool { return r < 0x20 || r >= 0x7f && r < 0xa0 }

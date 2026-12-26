@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Anshuman115/heliolytics/internal/ai"
@@ -278,7 +279,7 @@ func parseAIService(body []byte, withModel bool) (any, error) {
 	}
 	in.model = strings.TrimSpace(in.model)
 	if withModel && (in.model == "" || utf8.RuneCountInString(in.model) > maxAIModelRunes ||
-		strings.ContainsFunc(in.model, isControl)) {
+		strings.ContainsFunc(in.model, unicode.IsControl)) {
 		return nil, invalid
 	}
 	if in.key != nil {

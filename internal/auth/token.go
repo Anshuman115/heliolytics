@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 )
 
 // Client is the kind of program a device token was issued to.
@@ -29,6 +30,16 @@ func (c Client) CanWrite() bool { return c == ClientApp }
 type Device struct {
 	ID     int64
 	Client Client
+}
+
+const maxDeviceNameRunes = 64
+
+// DeviceName trims a name and reports whether the device list can show it. It
+// refuses terminal control bytes.
+func DeviceName(name string) (string, bool) {
+	name = strings.TrimSpace(name)
+	control := func(r rune) bool { return r < 0x20 || r >= 0x7f && r < 0xa0 }
+	return name, name != "" && utf8.RuneCountInString(name) <= maxDeviceNameRunes && !strings.ContainsFunc(name, control)
 }
 
 const (

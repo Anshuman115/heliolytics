@@ -63,6 +63,7 @@ Recovery is a fitness estimate and not medical advice.
 - [Self-hosting](docs/features/self-hosting.md): updates, backups and moving to another machine
 - [How the recovery score works](docs/features/readiness-score.md)
 - [Sign-in and security](docs/features/auth-and-security.md)
+- [AI settings and chats](docs/features/ai.md), [briefs](docs/features/briefs.md) and the [journal](docs/features/journal.md)
 - [Sign in with ChatGPT](docs/features/chatgpt-sign-in.md)
 - [How strap data is read](docs/features/ingest-and-parsing.md) and [stored](docs/features/storage-and-schema.md)
 - [API reference](docs/features/metrics-api.md)

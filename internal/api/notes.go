@@ -199,13 +199,7 @@ func (h *notesHandler) readSleep(ctx context.Context, in *notes.Input) error {
 	}
 	if main := mainSleepMetric(sleeps); main != nil {
 		if len(main.Row.Stages) > 0 && !main.Row.StagesTruncated {
-			wakes := 0
-			for _, stage := range main.Row.Stages {
-				if stage.Type == stageAwake {
-					wakes++
-				}
-			}
-			in.Wakes = &wakes
+			in.Wakes = new(len(wakesOf(main.Row.Stages)))
 		}
 		need, err := h.metrics.sleepNeed(ctx)
 		if err != nil {

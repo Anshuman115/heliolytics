@@ -51,6 +51,7 @@ type routeEntry struct {
 	anyClient bool
 	only      auth.Client
 	quickBody bool
+	charset   bool
 	handler   http.Handler
 }
 
@@ -211,6 +212,7 @@ func pathParam(r *http.Request, name string) string {
 // Mux serves every route. Run does the work that goes on between requests.
 type Mux struct {
 	http.Handler
+	routes     map[string]map[string]routeEntry
 	briefs     *briefs.Writer
 	ai         *aiHandler
 	background *background
@@ -253,7 +255,8 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	}
 	signIn := &chatgptHandler{client: chatgpt.New(st, secrets, now)}
 	background := newBackground()
-	assistant := newAIHandler(st, journalTools(st), secrets, signIn.client, now, background)
+	tools := append(newAITools(metrics, yourNormal), journalTools(st)...)
+	assistant := newAIHandler(st, tools, secrets, signIn.client, now, background)
 	briefWriter := briefs.New(st, assistant, &briefFacts{st: st, metrics: metrics, normal: yourNormal}, now)
 	dayBriefs := &briefsHandler{writer: briefWriter, now: now}
 	upload := &ingestHandler{run: afterUpload(ingestFn, briefWriter.Kick)}
@@ -443,6 +446,10 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/api/ingest": {
 			http.MethodPost: {protected: true, maxBody: maxIngestLargeBody, prepare: upload.prepare, handler: http.HandlerFunc(upload.serve)},
 		},
+		"/mcp": {
+			http.MethodPost: {protected: true, only: auth.ClientMCP, maxBody: maxMCPBody, quickBody: true, charset: true,
+				prepare: prepareMCP, handler: newMCPHandler(tools, cfg.Version)},
+		},
 	}
 	maps.Copy(routes, signIn.routes())
 
@@ -459,7 +466,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 			if entry.protected {
 				entry.handler = guard.Protect(middleware.Rule{
 					MaxBody: entry.maxBody, Prepare: entry.prepare, AnyClient: entry.anyClient,
-					Only: entry.only, QuickBody: entry.quickBody,
+					Only: entry.only, QuickBody: entry.quickBody, Charset: entry.charset,
 				}, entry.handler)
 				byMethod[method] = entry
 			}
@@ -472,7 +479,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	handler = middleware.CORS(cfg.DashboardOrigins, handler)
 	return &Mux{
 		Handler: middleware.RequestLog(nil)(secureHeaders(handler)),
-		briefs:  briefWriter, ai: assistant, background: background,
+		routes:  routes, briefs: briefWriter, ai: assistant, background: background,
 	}
 }
 
