@@ -1,8 +1,10 @@
 package api
 
 import (
+	"context"
 	"math"
 	"net/http"
+	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
@@ -105,44 +107,42 @@ func (h *metricsHandler) days(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	historyFrom := formatDay(from.AddDate(0, 0, -recoveryBaselineDays))
-	rows, err := h.st.ListDays(r.Context(), historyFrom, formatDay(to))
+	days, err := h.dayMetrics(r.Context(), from, to)
 	if err != nil {
 		writeStoreFailure(w, "days", err, "")
 		return
+	}
+	writeJSON(w, http.StatusOK, daysResponse{Days: days})
+}
+
+func (h *metricsHandler) dayMetrics(ctx context.Context, from, to time.Time) ([]dayMetric, error) {
+	historyFrom := formatDay(from.AddDate(0, 0, -recoveryBaselineDays))
+	rows, err := h.st.ListDays(ctx, historyFrom, formatDay(to))
+	if err != nil {
+		return nil, err
 	}
 	sdnnFrom := formatDay(from.AddDate(0, 0, -(sdnnWindowDays - 1)))
-	sdnnDays, err := h.st.ListSdnnDays(r.Context(), sdnnFrom, formatDay(to))
+	sdnnDays, err := h.st.ListSdnnDays(ctx, sdnnFrom, formatDay(to))
 	if err != nil {
-		writeStoreFailure(w, "days", err, "")
-		return
+		return nil, err
 	}
-	sleeps, err := h.st.ListSleep(r.Context(), formatDay(from), formatDay(to))
+	sleeps, err := h.st.ListSleep(ctx, formatDay(from), formatDay(to))
 	if err != nil {
-		writeStoreFailure(w, "days", err, "")
-		return
+		return nil, err
 	}
-	goals, err := h.st.GetGoals(r.Context())
+	target, err := h.sleepNeed(ctx)
 	if err != nil {
-		writeStoreFailure(w, "days", err, "")
-		return
+		return nil, err
 	}
-	profile, err := h.st.GetProfile(r.Context())
-	if err != nil {
-		writeStoreFailure(w, "days", err, "")
-		return
-	}
-	target, _ := sleepTarget(goals, profile, health.DayOf(h.now()))
-	ctx := newDaysContext(rows, sleeps, target)
+	dayContext := newDaysContext(rows, sleeps, target)
 	sdnnByDay := make(map[string]store.SdnnDay, len(sdnnDays))
 	for _, day := range sdnnDays {
 		sdnnByDay[day.DayKey] = day
 	}
 	fromKey, toKey := formatDay(from), formatDay(to)
-	energyDays, err := h.st.ListDailyEnergy(r.Context(), fromKey, toKey)
+	energyDays, err := h.st.ListDailyEnergy(ctx, fromKey, toKey)
 	if err != nil {
-		writeStoreFailure(w, "days", err, "")
-		return
+		return nil, err
 	}
 	energyByDay := make(map[string]int, len(energyDays))
 	for _, day := range energyDays {
@@ -153,13 +153,13 @@ func (h *metricsHandler) days(w http.ResponseWriter, r *http.Request) {
 		if row.DayKey < fromKey || row.DayKey > toKey {
 			continue
 		}
-		metric := dayMetricOf(row, sdnnByDay, ctx)
+		metric := dayMetricOf(row, sdnnByDay, dayContext)
 		if kcal, ok := energyByDay[row.DayKey]; ok {
 			metric.DayCaloriesKcal = new(kcal)
 		}
 		out = append(out, metric)
 	}
-	writeJSON(w, http.StatusOK, daysResponse{Days: out})
+	return out, nil
 }
 
 func dayMetricOf(row store.DayMetric, sdnnByDay map[string]store.SdnnDay, ctx daysContext) dayMetric {

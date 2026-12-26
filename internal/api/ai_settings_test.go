@@ -178,7 +178,7 @@ func TestRestoredBackupNeedsTheKeyAgain(t *testing.T) {
 }
 
 type fakeChatGPT struct {
-	signedOut
+	chatgptTokens
 	erased bool
 }
 
@@ -195,14 +195,14 @@ func TestChatGPTService(t *testing.T) {
 	rig := readyAIRig(t, nil)
 	rig.refused(http.StatusUnprocessableEntity, "ai_sign_in_needed", http.MethodPost, "/api/ai/models", `{"service":"chatgpt"}`)
 
-	account := &fakeChatGPT{}
+	signedOut, account := rig.srv.ai.chatgpt, &fakeChatGPT{}
 	rig.srv.ai.chatgpt = account
 	var saved aiSavedResponse
 	rig.want(http.StatusOK, http.MethodPut, "/api/ai/settings",
 		`{"service":"chatgpt","model":"gpt","baseUrl":"https://evil.test","key":"ignored"}`, &saved)
 	cfg := rig.lastConfig()
 	if token, err := cfg.Token(t.Context()); err != nil || token != "chatgpt-token" || cfg.Key != "" ||
-		cfg.BaseURL != chatgptBaseURL {
+		cfg.BaseURL != provider.ChatGPTURL {
 		t.Fatalf("config = %+v, token err = %v", cfg, err)
 	}
 	if s := saved.Settings; *s.Host != "api.openai.com" || s.KeyHint != nil || !s.ChatGPT.SignedIn || *s.ChatGPT.Email != "owner@example.com" {
@@ -212,7 +212,7 @@ func TestChatGPTService(t *testing.T) {
 		t.Fatal("the old key was kept")
 	}
 
-	rig.srv.ai.chatgpt = signedOut{}
+	rig.srv.ai.chatgpt = signedOut
 	if _, err := rig.srv.ai.Current(t.Context()); !errors.Is(err, ai.ErrNotSetUp) {
 		t.Fatalf("Current while signed out = %v", err)
 	}

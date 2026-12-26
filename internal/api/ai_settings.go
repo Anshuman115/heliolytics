@@ -29,8 +29,6 @@ const (
 	keyHintChars = 4
 
 	aiRoute = "/api/ai"
-	// A ChatGPT sign-in uses the public API too, with its token instead of a key.
-	chatgptBaseURL = "https://api.openai.com/v1"
 )
 
 // chatgptTokens is the owner's ChatGPT sign-in.
@@ -42,17 +40,6 @@ type chatgptTokens interface {
 	Models(ctx context.Context) ([]provider.ModelInfo, error)
 	SignOut(ctx context.Context) error
 }
-
-type signedOut struct{}
-
-func (signedOut) Token(context.Context) (string, error) {
-	return "", &ai.Failure{Code: ai.CodeSignInNeeded}
-}
-func (signedOut) Status(context.Context) (bool, bool, string, error) { return false, false, "", nil }
-func (signedOut) Models(context.Context) ([]provider.ModelInfo, error) {
-	return nil, &ai.Failure{Code: ai.CodeSignInNeeded}
-}
-func (signedOut) SignOut(context.Context) error { return nil }
 
 // aiHandler owns the model settings, the chats and the running answers.
 type aiHandler struct {
@@ -81,16 +68,12 @@ type aiHandler struct {
 	settled  bool
 }
 
-// newAIHandler takes a nil chatgpt for a server without that sign-in.
 func newAIHandler(st *store.Store, tools []ai.Tool, secrets *secret.Box, chatgpt chatgptTokens,
 	now func() time.Time, background *background) *aiHandler {
-	if chatgpt == nil {
-		chatgpt = signedOut{}
-	}
 	return &aiHandler{
 		st: st, tools: tools, secrets: secrets, chatgpt: chatgpt, now: now, background: background,
 		services: provider.Services, cleanURL: provider.CleanURL, check: provider.Check,
-		listModels: provider.Models, newModel: provider.New, askModel: ai.Ask, systemPrompt: basicPrompt,
+		listModels: provider.Models, newModel: provider.New, askModel: ai.Ask, systemPrompt: ai.SystemPrompt,
 		runs: newLiveRuns(), runLimit: 5 * time.Minute, saveEvery: 3 * time.Second, keepAlive: 15 * time.Second,
 	}
 }
@@ -332,7 +315,7 @@ func headerName(s string) bool {
 func (h *aiHandler) config(ctx context.Context, in aiServiceRequest) (provider.Config, error) {
 	if in.service == provider.ServiceChatGPT {
 		return provider.Config{
-			Service: in.service, BaseURL: chatgptBaseURL, Model: in.model, Token: h.chatgpt.Token,
+			Service: in.service, BaseURL: provider.ChatGPTURL, Model: in.model, Token: h.chatgpt.Token,
 		}, nil
 	}
 	if !slices.ContainsFunc(h.services(), func(s provider.Service) bool { return s.ID == in.service }) {

@@ -30,7 +30,9 @@ const (
 type aiRig struct {
 	t     *testing.T
 	st    *store.Store
-	srv   *Server
+	srv   *Mux
+	stop  context.CancelFunc
+	ended chan struct{}
 	http  *httptest.Server
 	asked chan *aiCall
 	logs  *lockedBuffer
@@ -146,10 +148,16 @@ func newAIRig(t *testing.T, st *store.Store, change func(*config.Config)) *aiRig
 		}
 	}
 	rig.http = httptest.NewServer(rig.srv)
+	ctx, stop := context.WithCancel(context.Background())
+	rig.stop, rig.ended = stop, make(chan struct{})
+	go func() {
+		defer close(rig.ended)
+		rig.srv.Run(ctx)
+	}()
 	t.Cleanup(func() {
-		rig.srv.Stop()
+		stop()
 		rig.http.Close()
-		rig.srv.Wait()
+		<-rig.ended
 	})
 	return rig
 }

@@ -74,7 +74,10 @@ var services = []Service{
 	{ID: ServiceCustom, Name: "Custom"},
 }
 
-var chatGPTURL = "https://api.openai.com/v1"
+// ChatGPTURL is where a ChatGPT sign-in is used.
+const ChatGPTURL = "https://api.openai.com/v1"
+
+var chatGPTURL = ChatGPTURL
 
 // Services lists the choices in display order, without ChatGPT.
 func Services() []Service { return append([]Service(nil), services...) }

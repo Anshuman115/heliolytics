@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -266,10 +265,4 @@ func aiTitle(question string) string {
 		end = maxAITitleRunes
 	}
 	return string(line[:end])
-}
-
-// basicPrompt is used until the prompt of package ai is wired in.
-func basicPrompt(today time.Time) string {
-	return "You answer questions about the owner's own health data. Today is " + formatDay(today) +
-		". Use only values that the tools return. Say when data is missing. Never diagnose."
 }

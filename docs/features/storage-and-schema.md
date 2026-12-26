@@ -49,6 +49,13 @@ The files in `internal/schema/migrations` are compiled into the server. The `mig
 | `habit_age_weeks` | The Habit Age reply saved for each Sunday |
 | `server_settings` | One row: the password hash and the server ID |
 | `devices` | Signed-in devices: name, client kind, token hash and last use |
+| `ai_settings` | One row: the AI service, address, model and format, the switches for AI and briefs, and the encrypted key and headers |
+| `ai_chatgpt` | One row: the ChatGPT sign-in with its encrypted tokens, and the host ID that outlives a sign-out |
+| `ai_chats` | Chats with their title |
+| `ai_messages` | Questions and answers in order, with status, error code, sources and token counts; one running answer per chat |
+| `ai_usage_days` | Answers asked for per IST day, for the daily limit |
+| `ai_briefs` | The last morning note per day and review per week, with the hash of its input and the attempts of that day; `text` is null when it was refused |
+| `journal_days` | Tags and text per IST day; an empty day has no row |
 
 The sample tables are hypertables on `sampled_at` with 90-day chunks. A policy compresses chunks older than 30 days. Compression is segmented by `source` for heart rate and SpO2 only. The other tables are not hypertables and are not compressed.
 
@@ -128,10 +135,10 @@ A watermark helps the phone plan what to fetch. It does not prove that every ear
 - The live identity of a store differs from the identity in the scope.
 - The target is not empty or does not have the current schema.
 
-Rebuild copies the saved profile and goals before replaying uploads. It is test-only tooling. The production image does not contain it.
+Rebuild copies the saved profile, goals, check-ins and journal before replaying uploads. It is test-only tooling. The production image does not contain it.
 
 ## Grants
 
-The schema grants the application role `SELECT, INSERT, UPDATE` on the sample tables, `sleep_sessions`, `activities`, `pai_scores`, `pai_records`, `daily_metrics`, `coverage`, `transfer_cursors`, `profile`, `goals` and `devices`. It grants `SELECT, INSERT` on `sync_sessions`, `ingest_results`, `raw_blobs`, `sleep_observations` and `workout_observations`. It grants only `SELECT` on `server_settings`. It grants `DELETE` only on `devices`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The role cannot call the identity function.
+The schema grants the application role `SELECT, INSERT, UPDATE` on the sample tables, `sleep_sessions`, `activities`, `pai_scores`, `pai_records`, `daily_metrics`, `coverage`, `transfer_cursors`, `profile`, `goals` and `devices`. It grants `SELECT, INSERT, UPDATE, DELETE` on the AI tables and `journal_days`. It grants `SELECT, INSERT` on `sync_sessions`, `ingest_results`, `raw_blobs`, `sleep_observations` and `workout_observations`. It grants only `SELECT` on `server_settings`. Of the other tables, it grants `DELETE` only on `devices`, `sleep_sessions`, `activities`, `coverage` and `daily_metrics`. The role cannot call the identity function.
 
 The grants run only when the `heliolytics_app` role exists, so a test database without that role still initializes. `migrate` creates the role with `APP_DB_PASSWORD` before it runs the files.

@@ -6,13 +6,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/health"
 	"github.com/Anshuman115/heliolytics/internal/store"
 	"github.com/Anshuman115/heliolytics/internal/testutil"
 	"github.com/Anshuman115/heliolytics/internal/testutil/disposable"
 	"github.com/jackc/pgx/v5"
 )
 
-func TestRebuildCarriesCheckIns(t *testing.T) {
+func TestRebuildCarriesCheckInsAndJournal(t *testing.T) {
 	ctx := context.Background()
 	container := os.Getenv("HELIOLYTICS_TEST_DB_CONTAINER_ID")
 	image := os.Getenv("HELIOLYTICS_TEST_DB_IMAGE")
@@ -30,6 +31,9 @@ func TestRebuildCarriesCheckIns(t *testing.T) {
 	t.Cleanup(func() { _ = conn.Close(ctx) })
 	if _, err := conn.Exec(ctx, `INSERT INTO check_ins (day_key, score, answered_at)
 		VALUES ('2026-12-06', 4, '2026-12-06T06:58:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.PutJournal(ctx, health.Day(2026, time.December, 5), []string{"travel"}, "late train"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -72,5 +76,12 @@ func TestRebuildCarriesCheckIns(t *testing.T) {
 	wantAnsweredAt := time.Date(2026, time.December, 6, 6, 58, 0, 0, time.UTC)
 	if checkIn == nil || checkIn.Score != 4 || !checkIn.AnsweredAt.Equal(wantAnsweredAt) {
 		t.Fatalf("rebuilt check-in = %+v, want score 4 at %v", checkIn, wantAnsweredAt)
+	}
+	journal, err := target.ListJournal(ctx, health.Day(2026, time.December, 1), health.Day(2026, time.December, 31))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(journal) != 1 || !journal[0].Day.Equal(health.Day(2026, time.December, 5)) || journal[0].Tags[0] != "travel" || journal[0].Text != "late train" {
+		t.Fatalf("rebuilt journal = %+v", journal)
 	}
 }

@@ -302,8 +302,8 @@ func TestFailures(t *testing.T) {
 	if _, done := rig.listen(started.AnswerID).readAll(); done.Error == nil || *done.Error != "ai_timeout" {
 		t.Fatalf("done = %+v", done)
 	}
-	rig.srv.Stop()
-	rig.srv.Wait()
+	rig.stop()
+	<-rig.ended
 	logs := rig.logs.String()
 	if strings.Contains(logs, "PRIVATE") || strings.Contains(logs, testAIKey) {
 		t.Fatalf("private text in the logs: %s", logs)
@@ -350,11 +350,11 @@ func TestShutdownWithARunAndAStream(t *testing.T) {
 	stream.next("snapshot")
 
 	began := time.Now()
-	rig.srv.Stop()
+	rig.stop()
 	if err := rig.http.Config.Shutdown(t.Context()); err != nil {
 		t.Fatalf("Shutdown: %v", err)
 	}
-	rig.srv.Wait()
+	<-rig.ended
 	if took := time.Since(began); took > 2*time.Second {
 		t.Fatalf("shutdown took %s", took)
 	}

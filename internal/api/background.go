@@ -7,23 +7,7 @@ import (
 	"time"
 )
 
-// Server is the API and the work it does outside a request. To shut down, call
-// Stop, end the HTTP server, then Wait before the store closes.
-type Server struct {
-	http.Handler
-	background *background
-	ai         *aiHandler
-}
-
-// Stop ends background work, open streams and calls to an AI service.
-func (s *Server) Stop() { s.background.stop() }
-
-// Wait returns once all background work has ended. Call Stop first.
-func (s *Server) Wait() { s.background.wait() }
-
-// Go runs work until Stop. Wait waits for it.
-func (s *Server) Go(work func(context.Context)) { s.background.run(work) }
-
+// background is the work that outlives a request. It ends with Mux.Run.
 type background struct {
 	ctx  context.Context
 	stop context.CancelFunc
