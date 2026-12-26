@@ -66,6 +66,7 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/metrics/{metricId}/trend` | token | none | Weekly averages and readiness week counts over the last 12 months |
 | `GET /api/compare` | token | none | Two metrics over a period, with per-day state, shared-day count and moved-together count |
 | `POST /api/ingest` | `phone` only | none | The per-type ingest result |
+| `POST /mcp` | `mcp` only | per tool | Tools for an AI client over MCP. See [MCP](#mcp) |
 
 An unknown path gets 404 `not_found`. A known path with another method, including `HEAD`, gets 405 `method_not_allowed`. The `Allow` header lists the accepted methods.
 
@@ -454,6 +455,26 @@ An empty body, empty object `{}`, read-only key, unknown key or wrong JSON type 
 
 `POST /api/ingest` accepts at most 16 MiB (32 MiB for exactly `session`, `catalog` and one `0x07_raw.bin`) and 40 parts. It needs a `session` part, a `catalog` part and at least one non-empty `<key>_raw.bin` part. A part name with a malformed key gets 400 `unknown_part`, and a repeated part gets 400 `invalid_body`. A well-formed key without a parser is stored raw and reported `raw_only`; only an unrecognized key adds `unknown_part` to `warnings`. A catalog or type failure rejects the whole upload with 422 and writes nothing. `0x26` returns `raw_only`. See [ingest and parsing](ingest-and-parsing.md).
 
+## MCP
+
+`POST /mcp` speaks the Model Context Protocol over stateless Streamable HTTP with JSON answers. A request needs `Accept: application/json, text/event-stream`. `GET` and `DELETE` get 405. [Connect an AI client](auth-and-security.md#connect-an-ai-client) explains the token.
+
+| Tool | Arguments | Answers |
+|---|---|---|
+| `get_profile` | none | Today's date, age, sex, height, weight, goals and sleep need |
+| `get_day` | `date`, default today | Recovery and verdict, sleep summary, overnight signals against usual, activity and check-in |
+| `get_night` | `date`, default last night | Times, stages, score factors, wakes, vitals, breathing and naps |
+| `get_days` | `metrics`, `from`, `to` | Up to 8 metrics for each of up to 92 days, with average, lowest and highest |
+| `compare_periods` | `metrics`, `from`, `to`, `compareFrom`, `compareTo` | The averages of two ranges of up to 366 days and the change |
+| `get_trend` | `metric`, `to`, default today | 52 weekly averages |
+| `find_unusual_days` | `metric`, `from`, `to` | Days outside the usual band, up to 92 days |
+| `list_workouts` | `from`, `to`, `sport`, `includeDetected` | Up to 60 workouts in 366 days, with totals for each sport |
+| `get_workout` | `id` | One workout with zones, kilometre times, load and the change from the last one |
+
+The numbers come from the same functions as the routes above. Days are IST days and a night belongs to the day it ends. A missing value is null, and results say how many days had data. A result with today in it says so, because today can still grow; today counts in averages, as in the app. The usual band of `find_unusual_days` is the middle half of the 30 days before each day and needs 14 of them.
+
+A result is at most 12 KiB. An argument the tool cannot use gives a tool error with a sentence that says how to fix it. No tool returns the name, the birth date, GPS points, the strap address or raw samples.
+
 ## Request path
 
 Each request passes these layers in order: the access log, the request timeout, panic recovery, the router, then the guard on routes that need a token. [Authentication](auth-and-security.md#guard-order) lists what the guard checks. Then the handler runs.
@@ -476,5 +497,6 @@ Each request passes these layers in order: the access log, the request timeout, 
 - `internal/api/trends_compare.go`: the year trend and compare routes; `internal/api/regularity.go` shares the nightly regularity score.
 - `internal/api/vo2max.go` and `internal/fitness`: the VO2 max route, its reference tables and the profile estimate.
 - `internal/api/habit_age.go`, `internal/habitage` and `internal/store/habits.go`: the Habit Age route, its model and its saved weeks.
+- `internal/api/ai_tools*.go` and `internal/api/mcp.go`: the tools that an AI model reads with, and the MCP route.
 
 See [the request walkthrough](go-request-walkthrough.md) for a step-by-step example.
