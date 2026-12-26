@@ -19,6 +19,7 @@ func TestCleanTag(t *testing.T) {
 		{"late_meal", "late_meal", true},
 		{" Alcohol ", "alcohol", true},
 		{"Late Night-Out 2", "late night-out 2", true},
+		{"Evening   walk", "evening walk", true},
 		{"ÉTÉ", "été", true},
 		{"चाय", "चाय", true},
 		{strings.Repeat("é", 24), strings.Repeat("é", 24), true},

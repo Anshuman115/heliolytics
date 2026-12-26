@@ -21,6 +21,9 @@ var FixedTags = []string{"alcohol", "late_meal", "late_caffeine", "travel", "ill
 // CleanTag returns the stored form of a tag, or false when it is not allowed.
 func CleanTag(raw string) (string, bool) {
 	tag := strings.ToLower(strings.TrimSpace(raw))
+	for strings.Contains(tag, "  ") {
+		tag = strings.ReplaceAll(tag, "  ", " ")
+	}
 	if slices.Contains(FixedTags, tag) {
 		return tag, true
 	}
