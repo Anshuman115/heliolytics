@@ -342,9 +342,16 @@ func TestProgressIsSavedAndARestartInterrupts(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	// A second server on the same data stands for a start after a crash.
+	// A second server on the same data stands for a start after a crash. Nobody
+	// has to open a chat for that.
 	next := newAIRig(t, st, nil)
-	m := next.answerOf(started.ChatID)
+	m, err := st.GetAIAnswer(t.Context(), started.AnswerID)
+	for ; err == nil && m.Status == "running" && time.Now().Before(deadline); m, err = st.GetAIAnswer(t.Context(), started.AnswerID) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 	if m.Status != "failed" || m.Error == nil || *m.Error != "ai_interrupted" || m.Text != "Saved so far" {
 		t.Fatalf("answer after a restart = %+v", m)
 	}
