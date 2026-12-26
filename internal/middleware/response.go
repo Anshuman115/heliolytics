@@ -89,12 +89,12 @@ var errorMessages = map[string]string{
 	ai.CodeKeyRejected:  "the AI service refused the key",
 	ai.CodeNoModel:      "the AI service does not know this model",
 	ai.CodeNoTools:      "this model cannot use tools",
-	ai.CodeRateLimited:  "the AI service is limiting requests",
+	ai.CodeRateLimited:  "the AI service has reached a usage limit",
 	ai.CodeNoCredit:     "the account at the AI service has no credit",
 	ai.CodeTimeout:      "the AI service took too long",
-	ai.CodeSignInNeeded: "sign in to ChatGPT again",
+	ai.CodeSignInNeeded: "sign in to ChatGPT",
 	ai.CodeInterrupted:  "the answer was interrupted",
-	ai.CodeFailed:       "the AI service failed",
+	ai.CodeFailed:       "the AI service did not answer properly",
 }
 
 type Error struct {

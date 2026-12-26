@@ -2,12 +2,14 @@ package api
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/auth"
+	"github.com/Anshuman115/heliolytics/internal/chatgpt"
 	"github.com/Anshuman115/heliolytics/internal/config"
 	"github.com/Anshuman115/heliolytics/internal/ingest"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
@@ -240,6 +242,12 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		limit:  middleware.NewLimiter(loginLimit, loginWindow, middleware.MaxIPKeys, now),
 		slots:  middleware.NewSemaphore(maxConcurrentLogins),
 	}
+	secrets, err := secret.New(cfg.DBURL)
+	if err != nil {
+		// store.New has already parsed the same address.
+		panic("api.NewMux: DATABASE_URL: " + err.Error())
+	}
+	signIn := &chatgptHandler{client: chatgpt.New(st, secrets, now)}
 
 	routes := map[string]map[string]routeEntry{
 		"/health":  {http.MethodGet: {handler: http.HandlerFunc(serveHealth)}},
@@ -406,6 +414,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 			http.MethodPost: {protected: true, maxBody: maxIngestLargeBody, prepare: upload.prepare, handler: http.HandlerFunc(upload.serve)},
 		},
 	}
+	maps.Copy(routes, signIn.routes())
 
 	guard := middleware.NewGuard(middleware.Guard{
 		Devices:     devices,
