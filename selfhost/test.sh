@@ -148,6 +148,8 @@ sign_in "$HELIOLYTICS_PASSWORD" 200
 
 step 'devices and password'
 cli devices | grep 'test phone'
+cli connect 'test assistant' | grep '/mcp --header "Authorization: Bearer hlt_'
+cli devices | grep 'test assistant'
 HELIOLYTICS_PASSWORD='another long password' cli password
 [ "$(api GET /api/profile)" = 401 ] || fail 'the old sign-in still works'
 sign_in 'another long password' 200

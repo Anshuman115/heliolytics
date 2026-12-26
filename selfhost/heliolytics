@@ -39,6 +39,7 @@ Usage: ./heliolytics COMMAND
   password         set a new password and sign out every device
   devices          list signed-in devices
   revoke ID        sign one device out
+  connect NAME     let an AI client such as Claude read your data
   backup           save a backup now
   restore FILE     replace all data with a backup
   start, stop      start or stop the server
@@ -604,7 +605,7 @@ main() {
     version | --version) say "$VERSION"; return ;;
   esac
   case "$command" in
-    status | update | password | devices | revoke | backup | restore | start | stop | logs | uninstall) ;;
+    status | update | password | devices | revoke | connect | backup | restore | start | stop | logs | uninstall) ;;
     *) usage >&2; exit 2 ;;
   esac
   need_install
@@ -615,6 +616,7 @@ main() {
     password) cmd_password ;;
     devices) admin devices ;;
     revoke) admin revoke "${1:-}" ;;
+    connect) admin connect "${1:-}" "$(setting PUBLIC_URL)" ;;
     backup)
       local file
       file=$(save_backup) || die 'The backup failed.'

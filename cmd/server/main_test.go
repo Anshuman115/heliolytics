@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"log"
@@ -9,6 +10,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -171,7 +174,7 @@ func TestRunRejectsInvalidConfig(t *testing.T) {
 }
 
 func TestAdminRejectsUnknownCommands(t *testing.T) {
-	for _, args := range [][]string{{"unexpected"}, {"revoke"}, {"devices", "extra"}, {"migrate", "now"}} {
+	for _, args := range [][]string{{"unexpected"}, {"revoke"}, {"connect"}, {"devices", "extra"}, {"migrate", "now"}} {
 		var stderr syncBuffer
 		if code := run(args, nil, io.Discard, &stderr); code != 2 || !strings.Contains(stderr.String(), "set-password") {
 			t.Fatalf("%v: exit = %d, stderr = %q", args, code, stderr.String())
@@ -225,6 +228,21 @@ func TestAdminLifecycle(t *testing.T) {
 	command(0, "", "revoke", "1")
 	command(1, "", "revoke", "1")
 	command(1, "", "revoke", "x")
+
+	command(1, "", "connect", " ")
+	out := command(0, "", "connect", "Claude", "https://health.example")
+	mcpToken := regexp.MustCompile(`hlt_[A-Za-z0-9_-]{43}`).FindString(out)
+	if mcpToken == "" || !strings.Contains(out, "https://health.example/mcp") {
+		t.Fatalf("connect = %q", out)
+	}
+	device, found, err := st.FindDevice(t.Context(), sha256.Sum256([]byte(mcpToken)))
+	if err != nil || !found || device.Client != auth.ClientMCP {
+		t.Fatalf("connected device = %+v found=%v err=%v", device, found, err)
+	}
+	if out := command(0, "", "devices"); !strings.Contains(out, "Claude") || !strings.Contains(out, "mcp") {
+		t.Fatalf("devices = %q", out)
+	}
+	command(0, "", "revoke", strconv.FormatInt(device.ID, 10))
 }
 
 func TestRunHealthcheckUsesProbeWithoutConfig(t *testing.T) {
