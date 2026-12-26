@@ -43,6 +43,7 @@ type Client struct {
 	now  func() time.Time
 	http *http.Client
 
+	// refreshes shares one result, so waiting callers do not each retry a failure.
 	refreshes singleflight.Group
 
 	// mu guards attempt and every change of the stored sign-in. It is held
