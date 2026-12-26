@@ -43,9 +43,25 @@ func parseSleep(raw []byte, window Window) ([]health.SleepRow, TypeResult, error
 		}
 		groups[key] = rows
 	}
-	var out []health.SleepRow
+	var out, stageless []health.SleepRow
 	for _, key := range days {
-		out = append(out, groups[key]...)
+		for _, row := range groups[key] {
+			if row.StagesUnmeasured() {
+				stageless = append(stageless, row)
+			} else {
+				out = append(out, row)
+			}
+		}
+	}
+	// Overlapping rows fail the whole upload, so a nap with no stages gives way.
+	for _, nap := range stageless {
+		if slices.ContainsFunc(out, func(row health.SleepRow) bool {
+			return nap.StartedAt.Before(row.EndedAt) && row.StartedAt.Before(nap.EndedAt)
+		}) {
+			dropped++
+			continue
+		}
+		out = append(out, nap)
 	}
 	slices.SortStableFunc(out, func(a, b health.SleepRow) int {
 		if c := a.StartedAt.Compare(b.StartedAt); c != 0 {
@@ -79,26 +95,8 @@ func parseSleepRecord(record []byte, window Window) ([]health.SleepRow, int) {
 		}
 	}
 	naps, napDropped := napSleepRows(record, base, dayKey, window)
-	dropped += napDropped
-	var stageless []health.SleepRow
-	for _, nap := range naps {
-		if nap.StagesUnmeasured() {
-			stageless = append(stageless, nap)
-		} else {
-			out = append(out, nap)
-		}
-	}
-	// Overlapping rows fail the whole upload, so a nap with no stages gives way.
-	for _, nap := range stageless {
-		if slices.ContainsFunc(out, func(row health.SleepRow) bool {
-			return nap.StartedAt.Before(row.EndedAt) && row.StartedAt.Before(nap.EndedAt)
-		}) {
-			dropped++
-			continue
-		}
-		out = append(out, nap)
-	}
-	return out, dropped
+	out = append(out, naps...)
+	return out, dropped + napDropped
 }
 
 func mainSleepRow(record []byte, base int64, dayKey time.Time, window Window) (health.SleepRow, bool) {

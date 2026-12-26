@@ -2,6 +2,7 @@ package parse
 
 import (
 	"encoding/binary"
+	"slices"
 	"testing"
 	"time"
 
@@ -471,6 +472,26 @@ func TestNapWithoutStages(t *testing.T) {
 				nap.TotalMins != 17 || len(nap.Stages) != 0 || !nap.StagesTruncated ||
 				nap.DeepMins != 0 || nap.RemMins != 0 || nap.LightMins != 0 || nap.WakeMins != 0 {
 				t.Fatalf("nap = %+v, want 17 minutes and no stages", nap)
+			}
+		})
+	}
+}
+
+func TestNapWithoutStagesInsideTheNextDaysSleep(t *testing.T) {
+	const start, end = 2646, 2662
+	nap := sleepRecord(sleepFixtureWrite, sleepFixtureMidnight, 0, 0)
+	nap[sleepFlagsOff+1] = 0
+	putNap(nap, 0, start, end, 17)
+	next := sleepRecord(sleepFixtureWrite+86400, sleepFixtureMidnight+86400, start-1440-60, end-1440+60)
+	putSleepTotals(next, 0, 100, 0, 0)
+	for name, raw := range map[string][]byte{
+		"nap first": append(slices.Clone(nap), next...),
+		"nap last":  append(slices.Clone(next), nap...),
+	} {
+		t.Run(name, func(t *testing.T) {
+			rows, result := parseOneSleep(t, raw)
+			if len(rows) != 1 || rows[0].IsNap || result.Dropped != 1 {
+				t.Fatalf("rows = %+v dropped = %d, want only the main sleep", rows, result.Dropped)
 			}
 		})
 	}
