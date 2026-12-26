@@ -21,6 +21,7 @@ type weekSummaryDayBody struct {
 
 type weekSummaryLastWeekBody struct {
 	Steps     *int `json:"steps"`
+	StepDays  *int `json:"stepDays"`
 	ActiveMin *int `json:"activeMin"`
 	Workouts  *int `json:"workouts"`
 }
@@ -207,6 +208,37 @@ func TestWeekSummaryYearEndOrderTieAndMissingSteps(t *testing.T) {
 			t.Fatalf("busiestDay = %v, want null", *body.BusiestDay)
 		}
 	})
+}
+
+func TestWeekSummaryCountsLastWeeksStepDays(t *testing.T) {
+	// The days around last week, 2026-12-20 and 2026-12-28, are never counted.
+	for name, tc := range map[string]struct {
+		days      string
+		wantSteps *int
+		wantDays  int
+	}{
+		"full week": {`('2026-12-21', 1000), ('2026-12-22', 1000), ('2026-12-23', 1000), ('2026-12-24', 1000),
+			('2026-12-25', 1000), ('2026-12-26', 1000), ('2026-12-27', 1000)`, new(7000), 7},
+		"missing days and a day without steps": {`('2026-12-21', 1000), ('2026-12-23', NULL),
+			('2026-12-27', 2000)`, new(3000), 2},
+		"a zero-step day counts":  {`('2026-12-22', 0), ('2026-12-24', 4000)`, new(4000), 2},
+		"only a zero-step day":    {`('2026-12-22', 0)`, new(0), 1},
+		"recorded days, no steps": {`('2026-12-22', NULL), ('2026-12-24', NULL)`, nil, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStack(t)
+			execute(t, s, `INSERT INTO daily_metrics (day_key, steps) VALUES
+				('2026-12-20', 9000), ('2026-12-28', 9000), `+tc.days)
+			last := decodeWeekSummary(t, s.get(t, dashboardClient, "/api/week-summary", "weekStart=2026-12-28"), http.StatusOK).LastWeek
+			if last == nil || last.StepDays == nil {
+				t.Fatalf("lastWeek = %+v, want stepDays", last)
+			}
+			if *last.StepDays != tc.wantDays || optionalIntText(last.Steps) != optionalIntText(tc.wantSteps) {
+				t.Fatalf("stepDays %d steps %s, want %d and %s", *last.StepDays, optionalIntText(last.Steps),
+					tc.wantDays, optionalIntText(tc.wantSteps))
+			}
+		})
+	}
 }
 
 func TestWeekSummaryZeroStepLastWeekNullAndTuesday(t *testing.T) {
