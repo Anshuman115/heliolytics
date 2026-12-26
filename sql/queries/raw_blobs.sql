@@ -4,6 +4,14 @@ FROM raw_blobs
 WHERE session_id = sqlc.arg(session_id)
 ORDER BY type_code COLLATE "C";
 
+-- name: ListRecoveryHRPayloads :many
+SELECT b.payload
+FROM raw_blobs b
+JOIN sync_sessions s USING (session_id)
+WHERE b.type_code = '0x46'
+  AND position(sqlc.arg(track)::bytea IN b.payload) > 0
+ORDER BY s.ended_at DESC, s.session_id COLLATE "C" DESC;
+
 -- name: ListRawBlobsForSessions :many
 SELECT session_id, type_code, sha256, payload
 FROM raw_blobs

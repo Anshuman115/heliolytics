@@ -2,6 +2,7 @@ package parse
 
 import (
 	"encoding/binary"
+	"slices"
 	"testing"
 	"time"
 
@@ -421,5 +422,77 @@ func TestSleepLastEligibleRecordWinsItsDayGroup(t *testing.T) {
 	won, _ := parseOneSleep(t, append(append([]byte{}, first...), napOnly...))
 	if len(won) != 1 || !won[0].IsNap || !won[0].StartedAt.Equal(epochUTC(base+1900*60)) {
 		t.Fatalf("rows after a nap-only record = %+v, want only the nap", won)
+	}
+}
+
+func TestNapWithoutStages(t *testing.T) {
+	const start, end = 2646, 2662
+	base := health.DayOf(epochUTC(sleepFixtureMidnight)).Unix() - 86400
+	wantStart, wantEnd := epochUTC(base+start*60), epochUTC(base+(end+1)*60)
+	for _, tc := range []struct {
+		name    string
+		minutes int
+		stage   [3]int
+		main    bool
+		rows    int
+		dropped int
+	}{
+		{name: "unknown stage after the nap", minutes: 17, stage: [3]int{end + 1, end + 192, 0x80}, rows: 1},
+		{name: "known stage running past the nap", minutes: 17, stage: [3]int{start, end + 60, 4}, rows: 1},
+		{name: "no stage entry", minutes: 17, rows: 1},
+		{name: "more minutes than the window", minutes: 18, dropped: 1},
+		{name: "inside the main sleep", minutes: 17, main: true, rows: 1, dropped: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := sleepRecord(sleepFixtureWrite, sleepFixtureMidnight, 0, 0)
+			record[sleepFlagsOff+1] = 0
+			if tc.main {
+				record = sleepRecord(sleepFixtureWrite, sleepFixtureMidnight, start-60, end+60)
+				putSleepTotals(record, 0, 100, 0, 0)
+			}
+			putNap(record, 0, start, end, tc.minutes)
+			if tc.stage != [3]int{} {
+				putNapStage(record, 0, tc.stage[0], tc.stage[1], tc.stage[2])
+			}
+			rows, result := parseOneSleep(t, record)
+			if len(rows) != tc.rows || result.Dropped != tc.dropped {
+				t.Fatalf("rows = %+v dropped = %d, want %d rows and %d dropped",
+					rows, result.Dropped, tc.rows, tc.dropped)
+			}
+			if tc.main || tc.rows == 0 {
+				for _, row := range rows {
+					if row.IsNap {
+						t.Fatalf("rows = %+v, want no nap", rows)
+					}
+				}
+				return
+			}
+			nap := rows[0]
+			if !nap.IsNap || !nap.StartedAt.Equal(wantStart) || !nap.EndedAt.Equal(wantEnd) ||
+				nap.TotalMins != 17 || len(nap.Stages) != 0 || !nap.StagesTruncated ||
+				nap.DeepMins != 0 || nap.RemMins != 0 || nap.LightMins != 0 || nap.WakeMins != 0 {
+				t.Fatalf("nap = %+v, want 17 minutes and no stages", nap)
+			}
+		})
+	}
+}
+
+func TestNapWithoutStagesInsideTheNextDaysSleep(t *testing.T) {
+	const start, end = 2646, 2662
+	nap := sleepRecord(sleepFixtureWrite, sleepFixtureMidnight, 0, 0)
+	nap[sleepFlagsOff+1] = 0
+	putNap(nap, 0, start, end, 17)
+	next := sleepRecord(sleepFixtureWrite+86400, sleepFixtureMidnight+86400, start-1440-60, end-1440+60)
+	putSleepTotals(next, 0, 100, 0, 0)
+	for name, raw := range map[string][]byte{
+		"nap first": append(slices.Clone(nap), next...),
+		"nap last":  append(slices.Clone(next), nap...),
+	} {
+		t.Run(name, func(t *testing.T) {
+			rows, result := parseOneSleep(t, raw)
+			if len(rows) != 1 || rows[0].IsNap || result.Dropped != 1 {
+				t.Fatalf("rows = %+v dropped = %d, want only the main sleep", rows, result.Dropped)
+			}
+		})
 	}
 }

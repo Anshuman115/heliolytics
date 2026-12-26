@@ -397,7 +397,7 @@ type StepSample struct {
 type StrapReadiness struct {
 	ScoredAt       pgtype.Timestamptz `json:"scored_at"`
 	StrapUpdatedAt int64              `json:"strap_updated_at"`
-	SleepHrvMs     int16              `json:"sleep_hrv_ms"`
+	SleepHrvMs     pgtype.Int2        `json:"sleep_hrv_ms"`
 	SleepRhrBpm    int16              `json:"sleep_rhr_bpm"`
 	Score          int16              `json:"score"`
 	HrvScore       pgtype.Int2        `json:"hrv_score"`

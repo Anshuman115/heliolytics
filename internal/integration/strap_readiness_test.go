@@ -1,13 +1,21 @@
 package integration
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/Anshuman115/heliolytics/internal/schema"
+	"github.com/Anshuman115/heliolytics/internal/testutil"
+	"github.com/jackc/pgx/v5"
 )
 
 const strapDayQuery = "from=2026-10-16&to=2026-10-16"
@@ -187,4 +195,119 @@ func TestStrapReadinessEmptyAndTruncatedReplies(t *testing.T) {
 	if s.count(t, "strap_readiness") != 0 || len(s.rawHex(t, "strap-short")) != 1 {
 		t.Fatal("expected no rows and the raw part kept")
 	}
+}
+
+// strapReplyNoHRV is a reply whose night had no HRV value or HRV sub-score.
+func strapReplyNoHRV(updatedAt uint32, score byte) []byte {
+	raw := strapReplyParts(updatedAt, score, 0xFF, 100, 86, 100)
+	raw[3+10] = 0xFF
+	return raw
+}
+
+const strapWithoutHRV = `{"dayKey":"2026-10-16","score":91,"sleepHrvMs":null,"sleepRhrBpm":66,` +
+	`"components":{"hrv":null,"skinTemp":100,"restingHr":86,"breathing":100},"holdingBack":[]}`
+
+func TestStrapScoreWithoutHRV(t *testing.T) {
+	ended := strapDay.Add(12 * time.Hour)
+	older, newer := strapReply(100, 70), strapReplyNoHRV(200, 91)
+	for name, order := range map[string][][]byte{"alone": {newer}, "older first": {older, newer}, "newer first": {newer, older}} {
+		t.Run(name, func(t *testing.T) {
+			s := newStack(t)
+			for i, raw := range order {
+				strapUpload(t, s, fmt.Sprint("upload-", i), ended.Add(time.Duration(i)*time.Hour), raw)
+			}
+			strapUpload(t, s, "high", ended.Add(2*time.Hour), strapReplyNoHRV(300, 101))
+			for _, target := range []*stack{s, replayIntoFreshDB(t, s)} {
+				day := strapServed(t, target)
+				if string(day["strapReadiness"]) != strapWithoutHRV || string(day["readiness"]) != "91" {
+					t.Fatalf("strapReadiness = %s readiness = %s", day["strapReadiness"], day["readiness"])
+				}
+			}
+		})
+	}
+}
+
+func TestAveragesSkipTheMissingHRV(t *testing.T) {
+	s := newStack(t)
+	strapUpload(t, s, "no-hrv", strapDay.Add(12*time.Hour), strapReplyNoHRV(100, 91))
+	seedStrapScore(t, s, "2026-10-14", 71)
+	seedStrapScore(t, s, "2026-10-15", 81)
+	execute(t, s, `INSERT INTO daily_metrics (day_key, hrv_rmssd_ms)
+		VALUES ('2026-10-14', 40), ('2026-10-15', 60)`)
+
+	for metric, want := range map[string]float64{"hrv": 50, "readiness": 81} {
+		_, _, trend := getYearTrend(t, s, metric, "range=year&to=2026-10-18")
+		if p := trend.Points[0]; p.Avg == nil || *p.Avg != want {
+			t.Fatalf("%s week = %+v", metric, p)
+		}
+	}
+}
+
+// A database that stored the row as flagged before 255 meant unset.
+func TestStrapRowFlaggedBeforeTheUpgradeIsReplacedOnReread(t *testing.T) {
+	dsn := testutil.NewEmptyDB(t)
+	conn, err := pgx.Connect(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	applyMigrationsBefore(t, conn, "_readiness_without_hrv.sql")
+	raw := strapReplyNoHRV(100, 91)
+	at := strapDay.Add(12 * time.Hour)
+	if _, err := conn.Exec(t.Context(), `INSERT INTO sync_sessions (session_id, device_mac, started_at, ended_at, catalog)
+		VALUES ('old', '02:00:00:00:00:01', $1, $1, '{"chunked":[]}'::jsonb)`, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(t.Context(), `INSERT INTO strap_readiness (scored_at, strap_updated_at,
+		sleep_hrv_ms, sleep_rhr_bpm, score, skin_temp_score, resting_hr_score, breathing_score,
+		out_of_range, session_id, observed_at)
+		VALUES ($1, 100, 255, 66, 91, 100, 86, 100, true, 'old', $2)`, strapDay, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := schema.Migrate(t.Context(), conn); err != nil {
+		t.Fatal(err)
+	}
+
+	s := stackOn(t, openStore(t, dsn), dsn)
+	if before := s.get(t, dashboardClient, "/api/daily-metrics", strapDayQuery).Body.String(); !strings.Contains(before, `"days":[]`) {
+		t.Fatalf("flagged row served = %s", before)
+	}
+	for range 2 {
+		strapUpload(t, s, "reread", at.Add(time.Hour), raw)
+		if day := strapServed(t, s); string(day["strapReadiness"]) != strapWithoutHRV {
+			t.Fatalf("strapReadiness = %s", day["strapReadiness"])
+		}
+	}
+	if n := s.countWhere(t, "strap_readiness", "NOT out_of_range"); n != 1 {
+		t.Fatalf("served rows = %d", n)
+	}
+}
+
+// applyMigrationsBefore leaves conn at the schema that precedes the named file.
+func applyMigrationsBefore(t *testing.T, conn *pgx.Conn, suffix string) {
+	t.Helper()
+	files, err := filepath.Glob("../schema/migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(t.Context(), `CREATE TABLE schema_versions (
+		version INT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
+		t.Fatal(err)
+	}
+	for i, file := range files {
+		if strings.HasSuffix(file, suffix) {
+			return
+		}
+		content, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Exec(t.Context(), string(content)); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		if _, err := conn.Exec(t.Context(), "INSERT INTO schema_versions (version) VALUES ($1)", i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Fatalf("no migration ends in %s", suffix)
 }

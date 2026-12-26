@@ -83,6 +83,9 @@ func sleepViewOf(row health.SleepRow, edit *SleepEdit) SleepView {
 				view.Row.LightMins = light
 				view.Row.WakeMins = wake
 				view.Row.TotalMins = deep + rem + light
+			} else if row.StagesUnmeasured() {
+				// A trim cannot leave more sleep than the window holds.
+				view.Row.TotalMins = min(row.TotalMins, int(end.Sub(start)/time.Minute))
 			}
 		}
 	}

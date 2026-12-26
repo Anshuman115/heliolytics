@@ -28,7 +28,7 @@ type ListStrapReadinessParams struct {
 type ListStrapReadinessRow struct {
 	DayKey         pgtype.Date `json:"day_key"`
 	Score          int16       `json:"score"`
-	SleepHrvMs     int16       `json:"sleep_hrv_ms"`
+	SleepHrvMs     pgtype.Int2 `json:"sleep_hrv_ms"`
 	SleepRhrBpm    int16       `json:"sleep_rhr_bpm"`
 	HrvScore       pgtype.Int2 `json:"hrv_score"`
 	SkinTempScore  pgtype.Int2 `json:"skin_temp_score"`
@@ -95,7 +95,7 @@ WHERE NOT strap_readiness.out_of_range
 type UpsertStrapReadinessParams struct {
 	ScoredAt       pgtype.Timestamptz `json:"scored_at"`
 	StrapUpdatedAt int64              `json:"strap_updated_at"`
-	SleepHrvMs     int16              `json:"sleep_hrv_ms"`
+	SleepHrvMs     pgtype.Int2        `json:"sleep_hrv_ms"`
 	SleepRhrBpm    int16              `json:"sleep_rhr_bpm"`
 	Score          int16              `json:"score"`
 	HrvScore       pgtype.Int2        `json:"hrv_score"`

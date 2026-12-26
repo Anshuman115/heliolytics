@@ -14,26 +14,51 @@ type recoveryHRBlock struct {
 	outOfRange bool
 }
 
-// parseRecoveryHR checks and counts 0x46 blocks: a u32 workout track id, a u32
-// bpm count and that many bpm bytes. The bytes stay raw only.
-func parseRecoveryHR(raw []byte, window Window) (TypeResult, error) {
-	set := newObservationSet[recoveryHRBlock](0)
+// walkRecoveryHR visits each 0x46 block: a u32 workout track id, a u32 bpm
+// count and that many bpm bytes.
+func walkRecoveryHR(raw []byte, visit func(track time.Time, bpm []byte)) error {
 	pos := 0
 	for pos < len(raw) {
 		if len(raw)-pos < recoveryHRHeaderSize {
-			return TypeResult{}, newError(ErrCodeInvalidFraming, health.TypeRecoveryHR, pos,
+			return newError(ErrCodeInvalidFraming, health.TypeRecoveryHR, pos,
 				"incomplete %d-byte block header", recoveryHRHeaderSize)
 		}
 		count := int(binary.LittleEndian.Uint32(raw[pos+4:]))
 		available := len(raw) - pos - recoveryHRHeaderSize
 		if count > available {
-			return TypeResult{}, newError(ErrCodeCountOverflow, health.TypeRecoveryHR, pos,
+			return newError(ErrCodeCountOverflow, health.TypeRecoveryHR, pos,
 				"declared %d bpm bytes exceed %d payload bytes", count, available)
 		}
-		at := epochUTC(int64(binary.LittleEndian.Uint32(raw[pos:])))
+		data := pos + recoveryHRHeaderSize
+		visit(epochUTC(int64(binary.LittleEndian.Uint32(raw[pos:]))), raw[data:data+count])
+		pos = data + count
+	}
+	return nil
+}
+
+// RecoveryHR returns the bpm bytes of the last block of the workout that began
+// at start. Broken bytes give none, as their upload rejected them.
+func RecoveryHR(raw []byte, start time.Time) ([]byte, bool) {
+	var found []byte
+	ok := false
+	if err := walkRecoveryHR(raw, func(track time.Time, bpm []byte) {
+		if track.Equal(start) {
+			found, ok = bpm, true
+		}
+	}); err != nil {
+		return nil, false
+	}
+	return found, ok
+}
+
+// parseRecoveryHR checks and counts 0x46 blocks. The bytes stay raw only.
+func parseRecoveryHR(raw []byte, window Window) (TypeResult, error) {
+	set := newObservationSet[recoveryHRBlock](0)
+	if err := walkRecoveryHR(raw, func(at time.Time, _ []byte) {
 		flagged := !window.contains(at)
 		set.put(at, flagged, recoveryHRBlock{at: at, outOfRange: flagged})
-		pos += recoveryHRHeaderSize + count
+	}); err != nil {
+		return TypeResult{}, err
 	}
 	_, result := set.finish(0,
 		func(b recoveryHRBlock) time.Time { return b.at },

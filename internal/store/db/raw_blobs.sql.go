@@ -101,3 +101,32 @@ func (q *Queries) ListRawBlobsForSessions(ctx context.Context, ids []string) ([]
 	}
 	return items, nil
 }
+
+const listRecoveryHRPayloads = `-- name: ListRecoveryHRPayloads :many
+SELECT b.payload
+FROM raw_blobs b
+JOIN sync_sessions s USING (session_id)
+WHERE b.type_code = '0x46'
+  AND position($1::bytea IN b.payload) > 0
+ORDER BY s.ended_at DESC, s.session_id COLLATE "C" DESC
+`
+
+func (q *Queries) ListRecoveryHRPayloads(ctx context.Context, track []byte) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, listRecoveryHRPayloads, track)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := [][]byte{}
+	for rows.Next() {
+		var payload []byte
+		if err := rows.Scan(&payload); err != nil {
+			return nil, err
+		}
+		items = append(items, payload)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

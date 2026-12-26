@@ -1,6 +1,7 @@
 package parse
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"testing"
@@ -65,6 +66,28 @@ func TestParseRecoveryHRRejectsBrokenFraming(t *testing.T) {
 			}
 			if result.Rows != 0 {
 				t.Fatalf("broken framing returned %+v", result)
+			}
+		})
+	}
+}
+
+func TestRecoveryHRBlockOfAWorkout(t *testing.T) {
+	start := time.Date(2026, 7, 26, 0, 0, 0, 0, time.UTC)
+	other := recoveryFrame(start.Add(time.Hour).Unix(), 90)
+	mine := append(recoveryFrame(start.Unix(), 80), recoveryFrame(start.Unix(), 81, 82)...)
+	for _, tc := range []struct {
+		name string
+		raw  []byte
+		want []byte
+	}{
+		{"last block of the track", append(append([]byte{}, other...), mine...), []byte{81, 82}},
+		{"no block of the track", other, nil},
+		{"broken bytes", append(append([]byte{}, mine...), 1, 2), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := RecoveryHR(tc.raw, start)
+			if !bytes.Equal(got, tc.want) || ok != (tc.want != nil) {
+				t.Fatalf("RecoveryHR = %v %v, want %v", got, ok, tc.want)
 			}
 		})
 	}

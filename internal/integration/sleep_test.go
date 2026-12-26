@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
 	"time"
@@ -298,5 +299,76 @@ func TestSleepTruncatedRecordRejectsTypeAndKeepsCursor(t *testing.T) {
 	}
 	if cov.Types["0x48"] != nil || cov.Cursors["0x48"] != "" {
 		t.Fatalf("truncated 0x48 coverage types=%v cursors=%v", cov.Types["0x48"], cov.Cursors["0x48"])
+	}
+}
+
+func TestSleepNapWithoutStages(t *testing.T) {
+	s := newStack(t)
+	execute(t, s, `INSERT INTO profile (sleep_need_min) VALUES (480)`)
+	day := time.Date(2026, 10, 1, 0, 0, 0, 0, istZone)
+	main := &sleepInterval{day.Add(time.Hour), day.Add(7 * time.Hour)}
+	nap := &sleepInterval{day.Add(13 * time.Hour), day.Add(13*time.Hour + 17*time.Minute)}
+	record := testSleepRecord(t, day, main, nap)
+	// The only nap stage has an unknown type and lies after the nap.
+	after := binary.LittleEndian.Uint16(record[0x18+2:]) + 1
+	binary.LittleEndian.PutUint16(record[0x155:], after)
+	binary.LittleEndian.PutUint16(record[0x155+2:], after+191)
+	record[0x155+4] = 0x80
+	session := sessionPart(t, "sleep-bare-nap", day.Add(15*time.Hour), day.Add(15*time.Hour))
+	blobs := map[string][]byte{"0x48": record}
+
+	result := s.uploadOK(t, session, catalogPart(t), blobs)
+	if got := result.Types["0x48"]; got.Rows != 2 || got.Dropped != 0 {
+		t.Fatalf("0x48 = %+v, want the main sleep and the nap", got)
+	}
+	read := func() sleepAPISession {
+		rec := s.get(t, appClient, "/api/sleep", "from=2026-10-01&to=2026-10-01")
+		body := sleepJSON(t, rec.Code, rec.Body.Bytes())
+		if len(body.Days) != 1 || len(body.Days[0].Naps) != 1 {
+			t.Fatalf("sleep = %+v, want one nap", body)
+		}
+		return body.Days[0].Naps[0]
+	}
+	id := sleepID(day, "n", nap.start)
+	want := sleepAPISession{
+		ID:        id,
+		StartedAt: nap.start.UTC().Format(time.RFC3339), EndedAt: nap.end.UTC().Format(time.RFC3339),
+		TotalMins: 17, StagesTruncated: true,
+	}
+	if got := read(); got != want {
+		t.Fatalf("nap = %+v, want %+v", got, want)
+	}
+	if n := s.countWhere(t, "sleep_sessions", "is_nap AND stages = '[]'::jsonb AND total_mins = 17"); n != 1 {
+		t.Fatalf("stored naps without stages = %d, want 1", n)
+	}
+	if debt := sleepDebtOf(t, s, "2026-10-01"); debt == nil || *debt != 480-360-17 {
+		t.Fatalf("sleepDebtMin = %v, want 103", formatIntPtr(debt))
+	}
+
+	s.uploadOK(t, session, catalogPart(t), blobs)
+	if got := read(); got != want || s.count(t, "sleep_sessions") != 2 || s.count(t, "sleep_observations") != 2 {
+		t.Fatalf("after a second upload nap = %+v", got)
+	}
+
+	times := func(rec *httptest.ResponseRecorder) sleepTimesJSON {
+		if rec.Code != http.StatusOK {
+			t.Fatalf("session status %d: %s", rec.Code, rec.Body.String())
+		}
+		var out sleepTimesJSON
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode session: %v", err)
+		}
+		return out
+	}
+	if got := times(s.get(t, appClient, "/api/sleep/"+id, "")); got.EfficiencyPct != nil {
+		t.Fatalf("efficiencyPct = %d, want null without stages", *got.EfficiencyPct)
+	}
+	trim := fmt.Sprintf(`{"start":%q,"end":%q}`, nap.start.UTC().Format(time.RFC3339),
+		nap.start.Add(10*time.Minute).UTC().Format(time.RFC3339))
+	if got := times(patchSleep(t, s, appClient, id, trim)); got.EfficiencyPct != nil {
+		t.Fatalf("trimmed efficiencyPct = %d, want null without stages", *got.EfficiencyPct)
+	}
+	if got := read(); got.TotalMins != 10 {
+		t.Fatalf("trimmed totalMins = %d, want 10", got.TotalMins)
 	}
 }
