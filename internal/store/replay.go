@@ -40,6 +40,7 @@ var schemaRelations = []string{
 	"manual_workouts", "activity_edits",
 	"battery_readings",
 	"habit_days", "habit_age_weeks", "strap_readiness",
+	"ai_briefs", "journal_days",
 }
 
 const databaseIdentitySQL = `SELECT system_identifier, database_oid, database_name
