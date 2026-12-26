@@ -15,8 +15,11 @@ type Client string
 const (
 	ClientApp       Client = "app"
 	ClientDashboard Client = "dashboard"
+	// ClientMCP is an outside assistant. It opens /mcp and nothing else.
+	ClientMCP Client = "mcp"
 )
 
+// Valid reports whether a program can sign in as c with the password.
 func (c Client) Valid() bool { return c == ClientApp || c == ClientDashboard }
 
 // CanWrite reports whether the client may change data. The dashboard only reads.

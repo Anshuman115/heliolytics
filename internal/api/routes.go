@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/auth"
 	"github.com/Anshuman115/heliolytics/internal/config"
 	"github.com/Anshuman115/heliolytics/internal/ingest"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
@@ -44,6 +45,8 @@ type routeEntry struct {
 	maxBody   int64
 	prepare   middleware.PrepareFunc
 	anyClient bool
+	only      auth.Client
+	quickBody bool
 	handler   http.Handler
 }
 
@@ -377,6 +380,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 			if entry.protected {
 				entry.handler = guard.Protect(middleware.Rule{
 					MaxBody: entry.maxBody, Prepare: entry.prepare, AnyClient: entry.anyClient,
+					Only: entry.only, QuickBody: entry.quickBody,
 				}, entry.handler)
 				byMethod[method] = entry
 			}
