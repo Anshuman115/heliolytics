@@ -3,7 +3,7 @@ INSERT INTO strap_readiness (
   scored_at, strap_updated_at, sleep_hrv_ms, sleep_rhr_bpm, score, hrv_score,
   skin_temp_score, resting_hr_score, breathing_score, out_of_range, session_id, observed_at)
 VALUES (
-  sqlc.arg(scored_at), sqlc.arg(strap_updated_at), sqlc.arg(sleep_hrv_ms),
+  sqlc.arg(scored_at), sqlc.arg(strap_updated_at), sqlc.narg(sleep_hrv_ms),
   sqlc.arg(sleep_rhr_bpm), sqlc.arg(score), sqlc.narg(hrv_score),
   sqlc.narg(skin_temp_score), sqlc.narg(resting_hr_score),
   sqlc.narg(breathing_score), sqlc.arg(out_of_range), sqlc.arg(session_id),

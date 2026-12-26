@@ -39,6 +39,17 @@ const (
 func NewDB(t testing.TB) string {
 	t.Helper()
 
+	dsn := NewEmptyDB(t)
+	ctx, cancel := context.WithTimeout(context.Background(), setupTimeout)
+	defer cancel()
+	applySchema(ctx, t, dsn)
+	return dsn
+}
+
+// NewEmptyDB is NewDB without the schema, for tests of a schema upgrade.
+func NewEmptyDB(t testing.TB) string {
+	t.Helper()
+
 	adminDSN := requireEnv(t, envAdminDSN)
 	containerID := requireEnv(t, envContainer)
 	wantImage := requireEnv(t, envImage)
@@ -59,7 +70,6 @@ func NewDB(t testing.TB) string {
 		dropDatabase(t, containerID, adminDSN, wantImage, name)
 	})
 
-	applySchema(ctx, t, dsn)
 	return dsn
 }
 

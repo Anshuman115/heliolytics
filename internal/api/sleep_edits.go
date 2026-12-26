@@ -68,6 +68,9 @@ func prepareSleepEdit(_ *http.Request, body []byte) (any, error) {
 }
 
 func sleepEfficiencyPct(row health.SleepRow) *int {
+	if row.StagesUnmeasured() {
+		return nil
+	}
 	inBed := row.TotalMins + row.WakeMins
 	if inBed <= 0 {
 		return nil

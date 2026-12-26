@@ -14,7 +14,7 @@ import (
 type StrapReadiness struct {
 	DayKey      string                   `json:"dayKey"`
 	Score       int                      `json:"score"`
-	SleepHrvMs  int                      `json:"sleepHrvMs"`
+	SleepHrvMs  *int                     `json:"sleepHrvMs"`
 	SleepRhrBpm int                      `json:"sleepRhrBpm"`
 	Components  StrapReadinessComponents `json:"components"`
 	HoldingBack []string                 `json:"holdingBack"`
@@ -55,7 +55,7 @@ func writeStrapReadiness(ctx context.Context, q *db.Queries, rows []health.Strap
 		if err := q.UpsertStrapReadiness(ctx, db.UpsertStrapReadinessParams{
 			ScoredAt:       tsAt(at),
 			StrapUpdatedAt: int64(r.StrapUpdatedAt),
-			SleepHrvMs:     int16(r.SleepHRVMs),
+			SleepHrvMs:     int2Ptr(r.SleepHRVMs),
 			SleepRhrBpm:    int16(r.SleepRHRBpm),
 			Score:          int16(r.Score),
 			HrvScore:       int2Ptr(r.HRVScore),
@@ -93,7 +93,7 @@ func (s *Store) strapReadinessByDay(ctx context.Context, fromDay, toDay time.Tim
 		out[day] = StrapReadiness{
 			DayKey:      day,
 			Score:       int(r.Score),
-			SleepHrvMs:  int(r.SleepHrvMs),
+			SleepHrvMs:  int2Val(r.SleepHrvMs),
 			SleepRhrBpm: int(r.SleepRhrBpm),
 			Components:  components,
 			HoldingBack: components.holdingBack(),

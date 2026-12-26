@@ -277,7 +277,7 @@ type WorkoutEffect struct {
 type StrapReadiness struct {
 	ScoredAt       time.Time
 	StrapUpdatedAt uint32
-	SleepHRVMs     uint8
+	SleepHRVMs     *uint8
 	SleepRHRBpm    uint8
 	Score          uint8
 	HRVScore       *uint8

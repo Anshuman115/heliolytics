@@ -17,6 +17,8 @@ The status is `scored` when the strap sent an eligible score for the day, and `n
 
 `strapReadiness.holdingBack` names the strap's parts below 60, in the order `hrv`, `skinTemp`, `restingHr`, `breathing`. A part that the strap left unset is not named.
 
+The strap sends 255 for a night without an HRV value. The score and the other parts are still served, and `strapReadiness.sleepHrvMs` is null. An unset or zero resting heart rate, or a zero HRV, has not been seen from the strap, so such a row stays flagged and is not served.
+
 The strap's sleep score has its own band: `good` at 67 or more, `fair` at 34 to 66, `low` at 33 or less.
 
 ## Inputs

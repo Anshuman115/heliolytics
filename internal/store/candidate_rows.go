@@ -22,7 +22,8 @@ func validateSleepRow(r health.SleepRow) error {
 	if r.DeepMins < 0 || r.RemMins < 0 || r.LightMins < 0 || r.WakeMins < 0 {
 		return invalidRow(table, "stage minutes must not be negative")
 	}
-	if r.DeepMins+r.RemMins+r.LightMins != r.TotalMins {
+	unmeasured := r.StagesUnmeasured() && r.DeepMins == 0 && r.RemMins == 0 && r.LightMins == 0 && r.WakeMins == 0
+	if r.DeepMins+r.RemMins+r.LightMins != r.TotalMins && !unmeasured {
 		return invalidRow(table, "asleep stage minutes must equal total_mins")
 	}
 	if r.Score != nil && (*r.Score < 0 || *r.Score > health.MaxSleepScore) {

@@ -8,6 +8,12 @@ import (
 
 const sleepIDDateLayout = "20060102"
 
+// StagesUnmeasured reports a nap stored with the strap's total and no stages;
+// its zero stage minutes are not measurements.
+func (r SleepRow) StagesUnmeasured() bool {
+	return r.IsNap && len(r.Stages) == 0
+}
+
 // SleepSessionID is derived from the strap row, never from edited bounds.
 func SleepSessionID(row SleepRow, isNap bool) string {
 	kind := "m"
