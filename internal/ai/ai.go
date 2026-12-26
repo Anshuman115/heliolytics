@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 )
 
 // Format is the wire format a service speaks.
@@ -133,6 +134,22 @@ type Failure struct {
 
 func (f *Failure) Error() string { return f.Code }
 func (f *Failure) Unwrap() error { return f.Cause }
+
+// ErrorKind names an error for a log by its database code or its innermost
+// type. The text of an error can quote a question, an argument or health data.
+func ErrorKind(err error) string {
+	var database interface{ SQLState() string }
+	if errors.As(err, &database) {
+		return "SQLSTATE:" + database.SQLState()
+	}
+	for {
+		inner := errors.Unwrap(err)
+		if inner == nil {
+			return fmt.Sprintf("%T", err)
+		}
+		err = inner
+	}
+}
 
 const (
 	CodeUnreachable  = "ai_unreachable"

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"runtime/debug"
@@ -188,7 +187,7 @@ func (h *aiHandler) answer(run *liveRun, model ai.Model, a store.AIAnswer) {
 
 	code, cause := result.Status, "-"
 	if result.Error != nil {
-		code, cause = *result.Error, errorType(err)
+		code, cause = *result.Error, ai.ErrorKind(err)
 	}
 	log.Printf("ai answer=%s model=%q input_tokens=%d output_tokens=%d duration=%s code=%s cause=%s",
 		run.answerID, model.Name(), result.InputTokens, result.OutputTokens,
@@ -206,18 +205,6 @@ func (h *aiHandler) askSafely(ctx context.Context, run *liveRun, model ai.Model,
 		}
 	}()
 	return h.askModel(ctx, model, q, run.events())
-}
-
-// errorType names the innermost error by its type. Its text could quote a
-// question or an answer.
-func errorType(err error) string {
-	for {
-		inner := errors.Unwrap(err)
-		if inner == nil {
-			return fmt.Sprintf("%T", err)
-		}
-		err = inner
-	}
 }
 
 func aiResultOf(ctx context.Context, answer ai.Answer, err error) store.AIResult {

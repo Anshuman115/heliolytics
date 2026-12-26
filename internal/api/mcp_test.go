@@ -98,7 +98,7 @@ func TestMCPHidesInternalErrors(t *testing.T) {
 	if !failed || strings.Contains(text, "secret") {
 		t.Errorf("answer = %q failed=%v", text, failed)
 	}
-	if !strings.Contains(logs.String(), "tool=broken") || strings.Contains(logs.String(), "private") {
+	if got := logs.String(); !strings.Contains(got, "tool=broken") || strings.Contains(got, "private") || strings.Contains(got, "secret") {
 		t.Errorf("log = %q", logs.String())
 	}
 }
@@ -202,5 +202,21 @@ func TestMCPTokenOpensNothingElse(t *testing.T) {
 	}
 	if checked < 50 {
 		t.Fatalf("only %d routes checked", checked)
+	}
+}
+
+func TestMCPToolPanicIsAFailedCall(t *testing.T) {
+	var logs strings.Builder
+	previous := log.Writer()
+	log.SetOutput(&logs)
+	defer log.SetOutput(previous)
+	tool := ai.Tool{ToolSpec: ai.ToolSpec{Name: "broken", Schema: map[string]any{"type": "object"}},
+		Run: func(context.Context, json.RawMessage) (ai.Output, error) { panic("hrv 41") }}
+	text, failed := callText(t, mcpSession(t, mcpBehindGuard(tool), testToken(auth.ClientMCP)), "broken", nil)
+	if !failed || strings.Contains(text, "hrv") {
+		t.Errorf("answer = %q failed=%v", text, failed)
+	}
+	if !strings.Contains(logs.String(), "tool=broken") || strings.Contains(logs.String(), "hrv 41") {
+		t.Errorf("log = %q", logs.String())
 	}
 }

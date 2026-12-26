@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type fakeModel struct {
@@ -127,6 +131,27 @@ func TestAskFailures(t *testing.T) {
 	answer, err := Ask(context.Background(), model, Question{Text: "q", Tools: testTools()}, Events{})
 	if !errors.As(err, &failure) || failure.Code != CodeTimeout || answer.Text != "Half" || len(answer.Sources) != 1 {
 		t.Fatalf("answer %+v, err %v", answer, err)
+	}
+}
+
+func TestAskLogsNoTextOfAToolFault(t *testing.T) {
+	var logs strings.Builder
+	previous := log.Writer()
+	log.SetOutput(&logs)
+	defer log.SetOutput(previous)
+	model := &fakeModel{turns: []func(func(string)) (Reply, error){says("", call("1", "broken", `{}`)), says("Sorry.")}}
+	if _, err := Ask(context.Background(), model, Question{Text: "q", Tools: testTools()}, Events{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := logs.String(); !strings.Contains(got, "tool=broken error=*errors.errorString") || strings.Contains(got, "secret") {
+		t.Fatalf("log = %q", got)
+	}
+}
+
+func TestErrorKindKeepsTheDatabaseCode(t *testing.T) {
+	err := fmt.Errorf("day: %w", &pgconn.PgError{Code: "22P02", Message: `invalid input "late dinner"`})
+	if got := ErrorKind(err); got != "SQLSTATE:22P02" {
+		t.Fatalf("kind = %q", got)
 	}
 }
 
