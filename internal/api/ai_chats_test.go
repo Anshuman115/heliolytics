@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -144,6 +145,18 @@ func TestStreamEndsBeforeTheRequestLimit(t *testing.T) {
 	if shown, _ := again.readAll(); shown != " Part two." {
 		t.Fatalf("deltas after a reconnect = %q", shown)
 	}
+}
+
+func TestQuietStreamEndsCleanly(t *testing.T) {
+	rig := readyAIRig(t, func(cfg *config.Config) { cfg.RequestTimeout = time.Second })
+	rig.srv.ai.writeTimeout = 100 * time.Millisecond
+	started, call := rig.ask("", "Slow one")
+	response := rig.request(t.Context(), http.MethodGet, "/api/ai/messages/"+started.AnswerID+"/stream", "")
+	defer response.Body.Close()
+	if _, err := io.ReadAll(response.Body); err != nil {
+		t.Fatalf("the stream broke at the request limit: %v", err)
+	}
+	call.finish()
 }
 
 func TestStopAndRetry(t *testing.T) {

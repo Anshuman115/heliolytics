@@ -18,9 +18,8 @@ import (
 )
 
 const (
-	aiSaveTimeout  = 10 * time.Second
-	aiSaveRetry    = 2 * time.Second
-	aiWriteTimeout = 10 * time.Second
+	aiSaveTimeout = 10 * time.Second
+	aiSaveRetry   = 2 * time.Second
 )
 
 var (
@@ -289,13 +288,14 @@ func (h *aiHandler) finish(run *liveRun, result store.AIResult) {
 type eventStream struct {
 	w       http.ResponseWriter
 	control *http.ResponseController
+	timeout time.Duration
 }
 
-func openEventStream(w http.ResponseWriter) eventStream {
+func openEventStream(w http.ResponseWriter, timeout time.Duration) eventStream {
 	header := w.Header()
 	header.Set("Content-Type", "text/event-stream")
 	header.Set("X-Accel-Buffering", "no")
-	return eventStream{w: w, control: http.NewResponseController(w)}
+	return eventStream{w: w, control: http.NewResponseController(w), timeout: timeout}
 }
 
 func (s eventStream) send(event string, value any) error {
@@ -309,12 +309,14 @@ func (s eventStream) send(event string, value any) error {
 // write gives a client that stopped reading a short time, so it cannot hold up
 // a shutdown.
 func (s eventStream) write(text string) error {
-	_ = s.control.SetWriteDeadline(time.Now().Add(aiWriteTimeout))
+	s.allowWrite()
 	if _, err := s.w.Write([]byte(text)); err != nil {
 		return err
 	}
 	return s.control.Flush()
 }
+
+func (s eventStream) allowWrite() { _ = s.control.SetWriteDeadline(time.Now().Add(s.timeout)) }
 
 type aiDelta struct {
 	Text string `json:"text"`
@@ -332,7 +334,9 @@ func (h *aiHandler) stream(w http.ResponseWriter, r *http.Request) {
 		writeAIFailure(w, err)
 		return
 	}
-	events := openEventStream(w)
+	events := openEventStream(w, h.writeTimeout)
+	// The server ends the body after this returns, perhaps long after the last event.
+	defer events.allowWrite()
 	if run == nil {
 		if events.send("snapshot", aiMessageResponseOf(message)) == nil {
 			_ = events.send("done", aiMessageResponseOf(message))
