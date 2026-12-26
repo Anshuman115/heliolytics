@@ -2,10 +2,12 @@ package store
 
 import (
 	"context"
+	"encoding/binary"
 	"sort"
 	"time"
 
 	"github.com/Anshuman115/heliolytics/internal/health"
+	"github.com/Anshuman115/heliolytics/internal/parse"
 	"github.com/Anshuman115/heliolytics/internal/recovery"
 	"github.com/Anshuman115/heliolytics/internal/store/db"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -108,6 +110,12 @@ func (s *Store) workoutHRDrop(ctx context.Context, served ServedActivity, linked
 		return nil, nil
 	}
 	after, ok, err := s.allDayBPM(ctx, afterAt)
+	if err == nil && !ok {
+		after, ok, err = s.recoveryBlockBPM(ctx, served, linked, afterAt)
+	}
+	if err == nil && !ok {
+		after, ok, err = s.workoutBPM(ctx, served, linked, afterAt)
+	}
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -138,6 +146,53 @@ func (s *Store) allDayBPM(ctx context.Context, at time.Time) (int, bool, error) 
 	}
 	bpm, ok := recovery.NearestBPM(samples, at)
 	return bpm, ok, nil
+}
+
+// recoveryBlockStart is how long after the last workout sample a 0x46 block
+// starts. The block carries on the next second, and the workout samples are
+// stamped one second behind the all-day readings.
+const recoveryBlockStart = 2 * time.Second
+
+// recoveryBlockBPM is the reading nearest to at in the workout's own 0x46 block,
+// which has no times. Its start is unknown, so it gives none, when the samples
+// do not reach the strap record's end or the strap started late.
+func (s *Store) recoveryBlockBPM(ctx context.Context, served ServedActivity, linked []recovery.Sample, at time.Time) (int, bool, error) {
+	start, ok := served.StrapWorkoutStart()
+	if !ok || len(linked) == 0 {
+		return 0, false, nil
+	}
+	last, end := linked[len(linked)-1].At, served.OriginalEnd
+	if served.StrapCopy != nil {
+		end = served.StrapCopy.EndedAt
+	}
+	if last.Sub(end).Abs() > recovery.EndSlack {
+		return 0, false, nil
+	}
+	late, err := s.strapStartedLate(ctx, served, last)
+	if err != nil || late {
+		return 0, false, err
+	}
+	payloads, err := s.q.ListRecoveryHRPayloads(ctx, binary.LittleEndian.AppendUint32(nil, uint32(start.Unix())))
+	if err != nil {
+		return 0, false, err
+	}
+	for _, payload := range payloads {
+		block, ok := parse.RecoveryHR(payload, start)
+		if !ok {
+			continue
+		}
+		samples := make([]recovery.Sample, 0, len(block))
+		for i, value := range block {
+			if bpm := int(value); bpm >= health.MinPerSecondBPM && bpm <= health.MaxPerSecondBPM {
+				samples = append(samples, recovery.Sample{
+					At: last.Add(recoveryBlockStart + time.Duration(i)*time.Second), BPM: bpm,
+				})
+			}
+		}
+		bpm, ok := recovery.NearestBPM(samples, at)
+		return bpm, ok, nil
+	}
+	return 0, false, nil
 }
 
 // workoutBPM is the workout's own reading nearest to at: the phone's, else the
