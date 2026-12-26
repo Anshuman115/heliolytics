@@ -11,6 +11,7 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/config"
 	"github.com/Anshuman115/heliolytics/internal/ingest"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
+	"github.com/Anshuman115/heliolytics/internal/secret"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
@@ -204,15 +205,20 @@ func pathParam(r *http.Request, name string) string {
 	return r.PathValue(name)
 }
 
-func NewMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn ProfileFunc) http.Handler {
+func NewMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn ProfileFunc) *Server {
 	if st == nil || ingestFn == nil || profileFn == nil {
 		panic("api.NewMux: nil dependency")
 	}
 	return newMux(st, cfg, ingestFn, profileFn, st)
 }
 
-func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn ProfileFunc, devices middleware.DeviceStore) http.Handler {
+func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn ProfileFunc, devices middleware.DeviceStore) *Server {
 	now := time.Now
+	background := newBackground()
+	secrets, err := secret.New(cfg.DBURL)
+	if err != nil {
+		panic("api.newMux: the store accepted a database URL that is not valid")
+	}
 
 	metrics := &metricsHandler{st: st, now: now}
 	upload := &ingestHandler{run: ingestFn}
@@ -224,6 +230,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	stepsDay := &stepsHandler{st: st, now: now}
 	yourNormal := &yourNormalHandler{st: st, now: now}
 	notes := &notesHandler{st: st, now: now, metrics: metrics, normal: yourNormal, steps: stepsDay, sleepPlan: sleepPlan}
+	assistant := newAIHandler(st, nil, secrets, nil, now, background)
 	version := versionResponse{Product: "heliolytics", Version: optionalString(cfg.Version), APIVersion: apiVersion,
 		Commit: optionalString(cfg.Commit), BuiltAt: optionalString(cfg.BuiltAt)}
 	policy := middleware.IPPolicy{TrustProxy: cfg.TrustProxy, Trusted: cfg.TrustedProxyCIDRs}
@@ -362,6 +369,39 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/api/habit-age": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.habitAge)},
 		},
+		"/api/ai/settings": {
+			http.MethodGet:    {protected: true, only: auth.ClientApp, handler: http.HandlerFunc(assistant.getSettings)},
+			http.MethodPut:    {protected: true, only: auth.ClientApp, maxBody: maxAIBody, quickBody: true, prepare: prepareAISettings, handler: http.HandlerFunc(assistant.putSettings)},
+			http.MethodPatch:  {protected: true, only: auth.ClientApp, maxBody: maxAIBody, quickBody: true, prepare: prepareAISwitches, handler: http.HandlerFunc(assistant.patchSettings)},
+			http.MethodDelete: {protected: true, only: auth.ClientApp, handler: http.HandlerFunc(assistant.deleteSettings)},
+		},
+		"/api/ai/test": {
+			http.MethodPost: {protected: true, only: auth.ClientApp, handler: http.HandlerFunc(assistant.testSettings)},
+		},
+		"/api/ai/models": {
+			http.MethodPost: {protected: true, only: auth.ClientApp, maxBody: maxAIBody, quickBody: true, prepare: prepareAIModels, handler: http.HandlerFunc(assistant.serviceModels)},
+		},
+		"/api/ai/chats": {
+			http.MethodGet:    {protected: true, only: auth.ClientApp, handler: assistant.onceSettled(assistant.listChats)},
+			http.MethodPost:   {protected: true, only: auth.ClientApp, maxBody: maxAIBody, quickBody: true, prepare: prepareAIQuestion, handler: assistant.onceSettled(assistant.askNew)},
+			http.MethodDelete: {protected: true, only: auth.ClientApp, handler: assistant.onceSettled(assistant.deleteAllChats)},
+		},
+		"/api/ai/chats/{id}": {
+			http.MethodGet:    {protected: true, only: auth.ClientApp, handler: assistant.onceSettled(assistant.getChat)},
+			http.MethodDelete: {protected: true, only: auth.ClientApp, handler: assistant.onceSettled(assistant.deleteChat)},
+		},
+		"/api/ai/chats/{id}/messages": {
+			http.MethodPost: {protected: true, only: auth.ClientApp, maxBody: maxAIBody, quickBody: true, prepare: prepareAIQuestion, handler: assistant.onceSettled(assistant.askMore)},
+		},
+		"/api/ai/messages/{id}/stop": {
+			http.MethodPost: {protected: true, only: auth.ClientApp, handler: assistant.onceSettled(assistant.stop)},
+		},
+		"/api/ai/messages/{id}/retry": {
+			http.MethodPost: {protected: true, only: auth.ClientApp, handler: assistant.onceSettled(assistant.retry)},
+		},
+		"/api/ai/messages/{id}/stream": {
+			http.MethodGet: {protected: true, only: auth.ClientApp, handler: assistant.onceSettled(assistant.stream)},
+		},
 		"/api/ingest": {
 			http.MethodPost: {protected: true, maxBody: maxIngestLargeBody, prepare: upload.prepare, handler: http.HandlerFunc(upload.serve)},
 		},
@@ -391,7 +431,9 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	handler = middleware.Recover(nil)(handler)
 	handler = middleware.Timeout(cfg.RequestTimeout, handler)
 	handler = middleware.CORS(cfg.DashboardOrigins, handler)
-	return middleware.RequestLog(nil)(secureHeaders(handler))
+	return &Server{
+		Handler: middleware.RequestLog(nil)(secureHeaders(handler)), background: background, ai: assistant,
+	}
 }
 
 // secureHeaders keeps health data out of shared caches and browsers on HTTPS.

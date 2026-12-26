@@ -86,10 +86,11 @@ func serve(ctx context.Context, cfg config.Config, logger *log.Logger) int {
 		return 1
 	}
 	defer st.Close()
+	handler := newHandler(st, cfg)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           newHandler(st, cfg),
+		Handler:           handler,
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
@@ -104,7 +105,7 @@ func serve(ctx context.Context, cfg config.Config, logger *log.Logger) int {
 	}
 	logger.Printf("api listening on %s", listener.Addr())
 
-	go fillHabits(ctx, st, logger)
+	handler.Go(func(ctx context.Context) { fillHabits(ctx, st, logger) })
 
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(listener) }()
@@ -116,8 +117,11 @@ func serve(ctx context.Context, cfg config.Config, logger *log.Logger) int {
 			logger.Printf("serve: %v", err)
 			exit = 1
 		}
+		handler.Stop()
 		_ = srv.Close()
 	case <-ctx.Done():
+		// Open streams end now, so they do not hold up the shutdown.
+		handler.Stop()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			logger.Printf("shutdown: %v", err)
@@ -125,6 +129,7 @@ func serve(ctx context.Context, cfg config.Config, logger *log.Logger) int {
 		}
 		cancel()
 	}
+	handler.Wait()
 	return exit
 }
 
@@ -146,7 +151,7 @@ func fillHabits(ctx context.Context, st *store.Store, logger *log.Logger) {
 	}
 }
 
-func newHandler(st *store.Store, cfg config.Config) http.Handler {
+func newHandler(st *store.Store, cfg config.Config) *api.Server {
 	return api.NewMux(st, cfg,
 		func(ctx context.Context, meta store.SessionMeta, catalog []byte,
 			blobs map[string][]byte) (ingest.Result, error) {
