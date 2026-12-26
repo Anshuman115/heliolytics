@@ -192,20 +192,22 @@ func (h *aiHandler) retry(w http.ResponseWriter, r *http.Request) {
 }
 
 // start saves an answer and runs it in the background. The run is listed before
-// the save, so a row that says running always has a run.
+// the save, so a row that says running always has a run, and before the settings
+// are read, so turning AI off always finds it.
 func (h *aiHandler) start(w http.ResponseWriter, r *http.Request, a store.AIAnswer,
 	save func(context.Context, store.AIAnswer) (store.AIAnswer, error)) {
-	model, err := h.Current(r.Context())
-	if err != nil {
-		writeAIFailure(w, err)
-		return
-	}
-	a.Model, a.Day, a.DayLimit = model.Name(), health.DayOf(h.now()), maxAIAnswersPerDay
 	run := newLiveRun(h.background.ctx, a.AnswerID, a.ChatID)
 	if !h.runs.add(run) {
 		writeAIFailure(w, store.ErrAIBusy)
 		return
 	}
+	model, err := h.Current(r.Context())
+	if err != nil {
+		h.runs.remove(run)
+		writeAIFailure(w, err)
+		return
+	}
+	a.Model, a.Day, a.DayLimit = model.Name(), health.DayOf(h.now()), maxAIAnswersPerDay
 
 	// A phone that hangs up must not leave the commit in doubt.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), aiSaveTimeout)

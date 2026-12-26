@@ -258,3 +258,26 @@ func TestTurningOffStopsAnswers(t *testing.T) {
 		t.Fatalf("done = %+v", done)
 	}
 }
+
+func TestTurningOffDuringAQuestionStopsIt(t *testing.T) {
+	for _, off := range []struct {
+		method, path, body string
+		status             int
+	}{
+		{http.MethodPatch, "/api/ai/settings", `{"enabled":false}`, http.StatusOK},
+		{http.MethodDelete, "/api/ai/settings", "", http.StatusNoContent},
+	} {
+		t.Run(off.method, func(t *testing.T) {
+			rig := readyAIRig(t, nil)
+			// The owner turns AI off just after the question read the settings.
+			rig.srv.ai.newModel = func(cfg provider.Config) (ai.Model, error) {
+				rig.want(off.status, off.method, off.path, off.body, nil)
+				return fakeModel{cfg.Model}, nil
+			}
+			started, _ := rig.ask("", "Too late?")
+			if _, done := rig.listen(started.AnswerID).readAll(); done.Status != "stopped" {
+				t.Fatalf("done = %+v", done)
+			}
+		})
+	}
+}
