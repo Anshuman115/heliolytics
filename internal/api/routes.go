@@ -47,6 +47,7 @@ type routeEntry struct {
 	anyClient bool
 	only      auth.Client
 	quickBody bool
+	charset   bool
 	handler   http.Handler
 }
 
@@ -211,7 +212,8 @@ func NewMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	return newMux(st, cfg, ingestFn, profileFn, st)
 }
 
-func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn ProfileFunc, devices middleware.DeviceStore) http.Handler {
+// routeTable holds every route before the guard wraps it.
+func routeTable(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn ProfileFunc, policy middleware.IPPolicy) map[string]map[string]routeEntry {
 	now := time.Now
 
 	metrics := &metricsHandler{st: st, now: now}
@@ -226,7 +228,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	notes := &notesHandler{st: st, now: now, metrics: metrics, normal: yourNormal, steps: stepsDay, sleepPlan: sleepPlan}
 	version := versionResponse{Product: "heliolytics", Version: optionalString(cfg.Version), APIVersion: apiVersion,
 		Commit: optionalString(cfg.Commit), BuiltAt: optionalString(cfg.BuiltAt)}
-	policy := middleware.IPPolicy{TrustProxy: cfg.TrustProxy, Trusted: cfg.TrustedProxyCIDRs}
+	tools := newAITools(metrics, yourNormal)
 	login := &loginHandler{
 		st:     st,
 		policy: policy,
@@ -234,7 +236,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		slots:  middleware.NewSemaphore(maxConcurrentLogins),
 	}
 
-	routes := map[string]map[string]routeEntry{
+	return map[string]map[string]routeEntry{
 		"/health":  {http.MethodGet: {handler: http.HandlerFunc(serveHealth)}},
 		"/version": {http.MethodGet: {handler: http.HandlerFunc(version.serve)}},
 
@@ -365,7 +367,17 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/api/ingest": {
 			http.MethodPost: {protected: true, maxBody: maxIngestLargeBody, prepare: upload.prepare, handler: http.HandlerFunc(upload.serve)},
 		},
+		"/mcp": {
+			http.MethodPost: {protected: true, only: auth.ClientMCP, maxBody: maxMCPBody, quickBody: true, charset: true,
+				prepare: prepareMCP, handler: newMCPHandler(tools, cfg.Version)},
+		},
 	}
+}
+
+func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn ProfileFunc, devices middleware.DeviceStore) http.Handler {
+	now := time.Now
+	policy := middleware.IPPolicy{TrustProxy: cfg.TrustProxy, Trusted: cfg.TrustedProxyCIDRs}
+	routes := routeTable(st, cfg, ingestFn, profileFn, policy)
 
 	guard := middleware.NewGuard(middleware.Guard{
 		Devices:     devices,
@@ -380,7 +392,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 			if entry.protected {
 				entry.handler = guard.Protect(middleware.Rule{
 					MaxBody: entry.maxBody, Prepare: entry.prepare, AnyClient: entry.anyClient,
-					Only: entry.only, QuickBody: entry.quickBody,
+					Only: entry.only, QuickBody: entry.quickBody, Charset: entry.charset,
 				}, entry.handler)
 				byMethod[method] = entry
 			}

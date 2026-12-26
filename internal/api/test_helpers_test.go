@@ -35,6 +35,7 @@ type fakeDevices struct{ err error }
 var testDevices = map[auth.Client]auth.Device{
 	auth.ClientApp:       {ID: 1, Client: auth.ClientApp},
 	auth.ClientDashboard: {ID: 2, Client: auth.ClientDashboard},
+	auth.ClientMCP:       {ID: 3, Client: auth.ClientMCP},
 }
 
 func (f fakeDevices) FindDevice(_ context.Context, token auth.TokenHash) (auth.Device, bool, error) {
