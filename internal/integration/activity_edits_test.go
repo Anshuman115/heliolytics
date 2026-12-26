@@ -569,3 +569,66 @@ func TestWorkoutSuggestionsRulesAndDismiss(t *testing.T) {
 		t.Fatalf("web dismiss = %d %s, want 403", rec.Code, rec.Body.String())
 	}
 }
+
+// A phone workout is stored with fractions of a second and served without them.
+func TestActivityTrimAcceptsTheServedBounds(t *testing.T) {
+	s := newStack(t)
+	started := time.Date(2026, 12, 6, 10, 0, 36, 363_000_000, time.UTC)
+	ended := started.Add(30*time.Minute + 70*time.Millisecond)
+	const clientID = "w_fraction"
+	id := workoutReply(t, s, workoutBody(t, map[string]any{
+		"clientId": clientID, "sportId": "badminton", "state": "finished",
+		"startedAt": started.Format(time.RFC3339Nano), "endedAt": ended.Format(time.RFC3339Nano),
+		"pauses": []any{}, "samples": []any{},
+	}), clientID)["id"].(string)
+	servedStart, servedEnd := started.Truncate(time.Second), ended.Truncate(time.Second)
+	laterStart, earlierEnd := servedStart.Add(2*time.Minute), servedEnd.Add(-2*time.Minute)
+
+	for _, tc := range []struct {
+		name       string
+		start, end time.Time
+		refused    bool
+		wantStart  time.Time
+		wantEnd    time.Time
+		edits      int
+	}{
+		{name: "only the end", start: servedStart, end: earlierEnd, wantStart: started, wantEnd: earlierEnd, edits: 1},
+		{name: "only the start", start: laterStart, end: servedEnd, wantStart: laterStart, wantEnd: ended, edits: 1},
+		{name: "both", start: laterStart, end: earlierEnd, wantStart: laterStart, wantEnd: earlierEnd, edits: 1},
+		{name: "start before the original", start: servedStart.Add(-time.Second), end: earlierEnd, refused: true},
+		{name: "end after the original", start: laterStart, end: servedEnd.Add(time.Second), refused: true},
+		{name: "the served bounds clear the trim", start: servedStart, end: servedEnd},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before, _ := decodeActivityDetail(t, s, id)
+			rec := patchActivity(t, s, appClient, id,
+				fmt.Sprintf(`{"start":%q,"end":%q}`, formatUTC(tc.start), formatUTC(tc.end)))
+			detail, _ := decodeActivityDetail(t, s, id)
+			if tc.refused {
+				if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "invalid_range" {
+					t.Fatalf("PATCH = %d %s, want 400 invalid_range", rec.Code, rec.Body.String())
+				}
+				if detail.StartedAt != before.StartedAt || detail.EndedAt != before.EndedAt {
+					t.Fatalf("a refused trim changed the workout: %s to %s", detail.StartedAt, detail.EndedAt)
+				}
+				return
+			}
+			if rec.Code != http.StatusNoContent {
+				t.Fatalf("PATCH = %d %s, want 204", rec.Code, rec.Body.String())
+			}
+			if detail.StartedAt != formatUTC(tc.start) || detail.EndedAt != formatUTC(tc.end) {
+				t.Fatalf("served %s to %s, want %s to %s", detail.StartedAt, detail.EndedAt, formatUTC(tc.start), formatUTC(tc.end))
+			}
+			if n := s.count(t, "activity_edits"); n != tc.edits {
+				t.Fatalf("activity_edits rows = %d, want %d", n, tc.edits)
+			}
+			if tc.edits == 0 {
+				return
+			}
+			if n := s.countWhere(t, "activity_edits", fmt.Sprintf("edited_start = '%s' AND edited_end = '%s'",
+				tc.wantStart.Format(time.RFC3339Nano), tc.wantEnd.Format(time.RFC3339Nano))); n != 1 {
+				t.Fatal("the stored bounds are not the originals where the served ones were sent back")
+			}
+		})
+	}
+}

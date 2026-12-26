@@ -195,6 +195,15 @@ func activityServedDays(origin *activityOrigin, edit *ActivityEdit) []time.Time 
 	return activityDays(start, end)
 }
 
+// servedBound maps a bound back to the original it was served from: replies
+// carry whole seconds, but phone workouts are stored with fractions.
+func servedBound(at, original time.Time) time.Time {
+	if at.Equal(original.Truncate(time.Second)) {
+		return original
+	}
+	return at
+}
+
 // PutActivityEdit trims served bounds inside the original bounds and returns
 // every IST day the old and new bounds touch.
 func (t *Tx) PutActivityEdit(ctx context.Context, id string, start, end time.Time) ([]time.Time, error) {
@@ -205,7 +214,8 @@ func (t *Tx) PutActivityEdit(ctx context.Context, id string, start, end time.Tim
 	if edit != nil && edit.DeletedAt != nil {
 		return nil, ErrActivityNotFound
 	}
-	start, end = normInstant(start), normInstant(end)
+	start = servedBound(normInstant(start), origin.Start)
+	end = servedBound(normInstant(end), origin.End)
 	if !start.Before(end) || start.Before(origin.Start) || end.After(origin.End) {
 		return nil, ErrActivityInvalidRange
 	}
