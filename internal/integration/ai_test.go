@@ -54,7 +54,7 @@ func TestAskWithAJournalLookup(t *testing.T) {
 		t.Fatalf("stream = %s", stream)
 	}
 	chat := want(appClient, http.MethodGet, "/api/ai/chats/"+started.ChatID, "", http.StatusOK)
-	if !strings.Contains(chat, "You ate late on 1 December.") || !strings.Contains(chat, source) {
+	if !strings.Contains(chat, "You ate late on 1 December.") || !strings.Contains(chat, `"label":"Journal, 1 to 2 Dec"`) {
 		t.Fatalf("chat = %s", chat)
 	}
 	want(dashboardClient, http.MethodGet, "/api/ai/chats/"+started.ChatID, "", http.StatusForbidden)
