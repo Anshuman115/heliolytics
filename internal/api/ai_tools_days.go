@@ -400,7 +400,7 @@ func (t *aiTools) comparePeriodsTool() ai.Tool {
 				IncludesPartial: to.Equal(today) || baseTo.Equal(today),
 			}
 			for _, metric := range metrics {
-				out.Metrics = append(out.Metrics, changeOf(metric,
+				out.Metrics = append(out.Metrics, periodChange(metric,
 					summarize(metric, from, to, values), summarize(metric, baseFrom, baseTo, baseValues)))
 			}
 			first, last := from, to
@@ -415,8 +415,8 @@ func (t *aiTools) comparePeriodsTool() ai.Tool {
 		})
 }
 
-// changeOf works on the rounded averages, so the shown numbers add up.
-func changeOf(metric aiMetric, period, comparison toolSummary) toolChange {
+// periodChange works on the rounded averages, so the shown numbers add up.
+func periodChange(metric aiMetric, period, comparison toolSummary) toolChange {
 	out := toolChange{Metric: metric.key, Period: period, Comparison: comparison}
 	if period.Avg == nil || comparison.Avg == nil {
 		return out

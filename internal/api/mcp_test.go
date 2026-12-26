@@ -63,12 +63,17 @@ func TestMCPSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(listed.Tools) != 9 {
-		t.Errorf("%d tools listed, want 9", len(listed.Tools))
-	}
+	names := map[string]bool{}
 	for _, tool := range listed.Tools {
+		names[tool.Name] = true
 		if !tool.Annotations.ReadOnlyHint {
 			t.Errorf("%s has no read-only hint", tool.Name)
+		}
+	}
+	for _, name := range []string{"get_profile", "get_day", "get_night", "get_days", "compare_periods", "get_trend",
+		"find_unusual_days", "list_workouts", "get_workout", "get_journal", "get_journal_effects"} {
+		if !names[name] {
+			t.Errorf("%s is not listed", name)
 		}
 	}
 	text, failed := callText(t, session, "get_day", nil)
@@ -178,10 +183,9 @@ func TestMCPAccess(t *testing.T) {
 }
 
 func TestMCPTokenOpensNothingElse(t *testing.T) {
-	st := offlineStore(t)
-	mux := newMux(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
+	mux := newMux(offlineStore(t), testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, fakeDevices{})
 	checked := 0
-	for path, methods := range routeTable(st, testConfig(), (&stubIngest{}).run, (&stubProfile{}).update, middleware.IPPolicy{}) {
+	for path, methods := range mux.routes {
 		for method, entry := range methods {
 			if !entry.protected || path == "/mcp" {
 				continue

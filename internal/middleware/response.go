@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+
+	"github.com/Anshuman115/heliolytics/internal/ai"
 )
 
 const (
@@ -70,6 +72,12 @@ var errorMessages = map[string]string{
 	CodeServerBusy:         "the server is busy",
 	CodeRequestTimeout:     "the request timed out",
 	CodeInternal:           "internal error",
+
+	ai.CodeSignInNeeded: "sign in to ChatGPT",
+	ai.CodeUnreachable:  "the AI service cannot be reached",
+	ai.CodeTimeout:      "the AI service took too long",
+	ai.CodeRateLimited:  "the AI service has reached a usage limit",
+	ai.CodeFailed:       "the AI service did not answer properly",
 }
 
 type Error struct {

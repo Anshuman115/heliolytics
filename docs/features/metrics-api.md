@@ -54,6 +54,10 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/breathing` | token | none | One IST night's breathing disturbances, personal band and seven-night series |
 | `GET /api/check-ins` | token | none | One IST day's check-in answer |
 | `PUT /api/check-ins/{date}` | `phone` only | none | 204 with an empty body |
+| `GET /api/journal` | token | 366 days | `days` with tags and text, and `ownTags`. See [journal](journal.md) |
+| `PUT /api/journal/{date}` | `phone` only | none | 200 with the stored day |
+| `GET /api/journal/effects` | token | none | What usually follows each journal tag |
+| `GET /api/briefs` | app only, reads too | none | The morning note and weekly review of one IST day. See [briefs](briefs.md) |
 | `PUT /api/workouts/{clientId}` | `phone` only | none | 200 with the stored `workout-session` |
 | `GET /api/notes` | token | none | One IST day's note lines by slot |
 | `GET /api/sleep-plan` | token | none | The sleep plan computed from goals, profile and stored wake times |
@@ -470,10 +474,11 @@ An empty body, empty object `{}`, read-only key, unknown key or wrong JSON type 
 | `find_unusual_days` | `metric`, `from`, `to` | Days outside the usual band, up to 92 days |
 | `list_workouts` | `from`, `to`, `sport`, `includeDetected` | Up to 60 workouts in 366 days, with totals for each sport |
 | `get_workout` | `id` | One workout with zones, kilometre times, load and the change from the last one |
+| `get_journal`, `get_journal_effects` | See the [journal](journal.md) | The journal, and what tends to follow each tag |
 
 The numbers come from the same functions as the routes above. Days are IST days and a night belongs to the day it ends. A missing value is null, and results say how many days had data. A result with today in it says so, because today can still grow; today counts in averages, as in the app. The usual band of `find_unusual_days` is the middle half of the 30 days before each day and needs 14 of them.
 
-A result is at most 12 KiB. An argument the tool cannot use gives a tool error with a sentence that says how to fix it. No tool returns the name, the birth date, GPS points, the strap address or raw samples.
+A result is at most 12 KiB. An argument the tool cannot use gives a tool error with a sentence that says how to fix it. Apart from what the journal notes say, no tool returns the name, the birth date, GPS points, the strap address or raw samples.
 
 ## Request path
 

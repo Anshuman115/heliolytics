@@ -74,6 +74,10 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 		if err != nil {
 			return err
 		}
+		journal, err := src.ListJournal(ctx, health.Day(1970, time.January, 1), health.Day(9999, time.December, 31))
+		if err != nil {
+			return err
+		}
 		sleepEdits, err := src.ListSleepEdits(ctx)
 		if err != nil {
 			return err
@@ -144,6 +148,11 @@ func All(ctx context.Context, source, target *store.Store, scope Scope,
 			}
 			for _, checkIn := range checkIns {
 				if err := dst.PutCheckIn(ctx, checkIn.Day, checkIn.Score, checkIn.AnsweredAt); err != nil {
+					return err
+				}
+			}
+			for _, day := range journal {
+				if err := dst.PutJournal(ctx, day.Day, day.Tags, day.Text); err != nil {
 					return err
 				}
 			}
