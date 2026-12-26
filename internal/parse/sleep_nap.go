@@ -29,8 +29,9 @@ func stageMinutes(stages []health.SleepStagePoint, stageType int) int {
 }
 
 type sleepNapWindow struct {
-	start time.Time
-	end   time.Time
+	start   time.Time
+	end     time.Time
+	minutes int
 }
 
 // napSleepRows builds one row per nap table entry. The table end minute is
@@ -64,7 +65,16 @@ func napSleepRows(record []byte, base int64, dayKey time.Time, window Window) ([
 			stages = append(stages, stage)
 		}
 		if len(stages) == 0 {
-			dropped++
+			if nap.minutes > int(nap.end.Sub(nap.start)/time.Minute) {
+				dropped++
+				continue
+			}
+			// The stage minutes were not measured; the empty stages say so.
+			out = append(out, health.SleepRow{
+				StartedAt: nap.start, EndedAt: nap.end,
+				DayKey: health.DayOf(dayKey), IsNap: true,
+				TotalMins: nap.minutes, StagesTruncated: true,
+			})
 			continue
 		}
 		sort.Slice(stages, func(i, j int) bool { return stages[i].Start.Before(stages[j].Start) })
@@ -109,8 +119,9 @@ func napWindows(record []byte, base int64) []sleepNapWindow {
 			continue
 		}
 		out = append(out, sleepNapWindow{
-			start: epochUTC(base + int64(start)*60),
-			end:   epochUTC(base + int64(end+1)*60),
+			start:   epochUTC(base + int64(start)*60),
+			end:     epochUTC(base + int64(end+1)*60),
+			minutes: minutes,
 		})
 	}
 	return out

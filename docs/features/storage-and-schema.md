@@ -32,7 +32,7 @@ The files in `internal/schema/migrations` are compiled into the server. The `mig
 | `stress_samples` | Stress spots (`0x12`) and minute scores (`0x13`), keyed by instant and source; flagged rows are retained separately per session. Only eligible minute scores feed the daily average and coverage. |
 | `resp_samples` | Breaths per minute |
 | `spo2_samples` | `0x25` SpO2, automatic and manual |
-| `sleep_sessions` | Canonical sleep winners, with the day key and the stages |
+| `sleep_sessions` | Canonical sleep winners, with the day key and the stages. Stage minutes sum to the total, except for a nap with no stages, which stores 0 in all four stage columns |
 | `activities` | Canonical workouts and auto activities, keyed by start and kind; `has_detail` comes from a linked non-empty `0x06` page |
 | `sleep_observations` | Every sleep candidate that a session submitted |
 | `workout_observations` | Every workout candidate that a session submitted |
