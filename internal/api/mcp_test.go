@@ -70,7 +70,7 @@ func TestMCPSession(t *testing.T) {
 			t.Errorf("%s has no read-only hint", tool.Name)
 		}
 	}
-	for _, name := range []string{"get_profile", "get_day", "get_night", "get_days", "compare_periods", "get_trend",
+	for _, name := range []string{"get_profile", "get_day", "get_night", "get_temperature", "get_days", "compare_periods", "get_trend",
 		"find_unusual_days", "list_workouts", "get_workout", "get_journal", "get_journal_effects"} {
 		if !names[name] {
 			t.Errorf("%s is not listed", name)

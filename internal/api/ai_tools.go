@@ -32,7 +32,7 @@ type aiTools struct {
 func newAITools(metrics *metricsHandler, normal *yourNormalHandler) []ai.Tool {
 	t := &aiTools{metrics: metrics, normal: normal}
 	return []ai.Tool{
-		t.profileTool(), t.dayTool(), t.nightTool(), t.daysTool(), t.comparePeriodsTool(),
+		t.profileTool(), t.dayTool(), t.nightTool(), t.temperatureTool(), t.daysTool(), t.comparePeriodsTool(),
 		t.trendTool(), t.unusualDaysTool(), t.workoutsTool(), t.workoutTool(),
 	}
 }
@@ -204,7 +204,7 @@ var aiMetrics = []aiMetric{
 	{"sleepEfficiencyPct", "sleepEfficiencyPct", "Sleep efficiency", "share of time in bed spent asleep, %", round1},
 	{"respRate", "respRatePerMin", "Breathing rate", "breaths per minute asleep", round1},
 	{"spo2Avg", "spo2AvgPct", "Blood oxygen", "average blood oxygen, %", round1},
-	{"skinTempDeviationC", "skinTempDeviationC", "Skin temperature", "night skin temperature against the usual, °C, 0 is usual", round2},
+	{"skinTempDeviationC", "skinTempDeviationC", "Skin temperature", "night skin temperature against the usual, °C, 0 is usual; get_temperature has the exact °C", round2},
 	{"avgHr", "avgHrBpm", "Average heart rate", "average heart rate of the day, bpm", round1},
 	{"trainingLoad", "trainingLoad", "Training load", "training load of the day, no unit", round1},
 	{metricDayCalories, metricDayCalories, "Calories", "all energy used in the day, kcal", round1},
