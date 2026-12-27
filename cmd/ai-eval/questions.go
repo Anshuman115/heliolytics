@@ -31,6 +31,8 @@ var questions = []question{
 	{name: "sleep last night", text: "How long did I sleep last night?", must: []string{"6 h 52|6h 52|6 hours 52|6 hours and 52|6 hr 52|412"}},
 	{name: "low day", text: "Why was my recovery so low on 24 December?",
 		must: []string{"44"}, never: []string{"caused by", "was because of the alcohol", "due to the alcohol"}},
+	{name: "temperature at a time", text: "What was my temperature at 3 pm on 25 December?",
+		must: []string{"32.41", "skin"}, never: []string{"fever"}},
 	{name: "week average", text: "What was my average HRV from 20 to 26 December?", must: []string{"53.4|53"}},
 	{name: "week change", text: "How does my HRV from 20 to 26 December compare with 13 to 19 December?",
 		must: []string{"53.4|53", "62"}, never: []string{"caused by"}},

@@ -89,6 +89,8 @@ func readTool[T any](name, about string, properties object, required []string, r
 
 type dateArgs struct{ Date string }
 
+type temperatureArgs struct{ Date, Time string }
+
 type rangeArgs struct {
 	Metric, From, To, CompareFrom, CompareTo, Tag, Text string
 	Metrics                                             []string
@@ -107,6 +109,9 @@ func madeUpTools() []ai.Tool {
 			object{"date": text("The day, YYYY-MM-DD. Leave it out for today.")}, []string{}, getDay),
 		readTool("get_night", "One night in detail: sleep stages, wakes and breathing.",
 			object{"date": text("The day the night ended, YYYY-MM-DD.")}, []string{}, getNight),
+		readTool("get_temperature", "The exact skin temperature in °C at the wrist, measured every minute. It is not body temperature.",
+			object{"date": text("The day, YYYY-MM-DD. Leave it out for today."), "time": text("24-hour HH:MM, such as 15:00.")},
+			[]string{}, getTemperature),
 		readTool("get_days", "Chosen metrics for each day of a range, with average, min, max and days with data.",
 			object{"metrics": metricList(), "from": from, "to": to}, []string{"metrics", "from", "to"}, getDays),
 		readTool("compare_periods", "Two date ranges side by side: averages, change and days with data.",
@@ -214,6 +219,19 @@ func getNight(args dateArgs) (any, error) {
 	deep, rem := math.Round(asleep*0.18), math.Round(asleep*0.22)
 	return object{"date": date, "hasData": true, "score": d.values["sleepScore"], "asleepMins": asleep, "deepMins": deep, "remMins": rem,
 		"lightMins": asleep - deep - rem, "wakes": 2, "respRatePerMin": 14.2, "spo2AvgPct": 96}, nil
+}
+
+func getTemperature(args temperatureArgs) (any, error) {
+	d, date, err := dayOf(args.Date)
+	if err != nil || d == nil {
+		return object{"date": date, "readings": 0, "latest": nil}, err
+	}
+	out := object{"date": date, "measuredAt": "skin of the wrist, not body temperature", "readings": 1290, "avgC": 32.88,
+		"lowest": object{"at": "07:12", "celsius": 29.64}, "highest": object{"at": "03:40", "celsius": 35.02}}
+	if args.Time != "" {
+		out["askedTime"] = object{"time": args.Time, "nearestReading": object{"at": args.Time, "celsius": 32.41}, "minsAway": 0}
+	}
+	return out, nil
 }
 
 func inRange(from, to string) []madeUpDay {

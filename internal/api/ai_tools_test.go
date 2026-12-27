@@ -49,6 +49,8 @@ func TestToolsExplainBadArguments(t *testing.T) {
 		{"list_workouts", `{"from":"2025-12-01","to":"2026-12-26"}`, "The most is 366"},
 		{"list_workouts", `{"from":"2026-12-01","to":"2026-12-26","includeDetected":"yes"}`, "includeDetected must be true or false"},
 		{"get_workout", `{}`, "list_workouts"},
+		{"get_temperature", `{"time":"3 pm"}`, "24-hour time as HH:MM"},
+		{"get_temperature", `{"date":"2026-12-27","time":"15:00"}`, "Today is 2026-12-26"},
 	} {
 		_, err := tools[tc.tool].Run(t.Context(), json.RawMessage(tc.args))
 		var invalid *ai.InputError
@@ -93,6 +95,71 @@ func TestToolLimits(t *testing.T) {
 	}
 	if size := len(out.Value.(json.RawMessage)); size > maxToolResult || !strings.Contains(string(out.Value.(json.RawMessage)), `"count":60`) {
 		t.Errorf("60 workouts: %d bytes", size)
+	}
+}
+
+func TestTemperatureTool(t *testing.T) {
+	st := testStore(t)
+	seed(t, st, `INSERT INTO sync_sessions (session_id, device_mac, started_at, ended_at, catalog)
+		VALUES ('s', '02:00:00:00:00:01', '2026-01-01', '2026-12-31', '{"chunked":[]}'::jsonb)`)
+	seed(t, st, `INSERT INTO daily_metrics (day_key, skin_temp_night_c, skin_temp_dev_c) VALUES ('2026-12-25', 34.56, 0.46)`)
+	// The strap is off from 15:21 to 17:00, and one reading was not on the wrist.
+	seed(t, st, `INSERT INTO temperature_samples (sampled_at, celsius, on_wrist, session_id, observed_at, out_of_range)
+		SELECT at, 32 + extract(minute FROM at AT TIME ZONE 'Asia/Kolkata') / 100, true, 's', at, false
+		FROM generate_series('2026-12-25 14:30+05:30'::timestamptz, '2026-12-25 15:20+05:30', interval '1 minute') at
+		UNION ALL SELECT '2026-12-25 16:00+05:30', 21.5, false, 's', '2026-12-25 16:00+05:30', false
+		UNION ALL SELECT '2026-12-25 17:00+05:30', 30.05, true, 's', '2026-12-25 17:00+05:30', false
+		UNION ALL SELECT '2026-12-24 23:59+05:30', 39.99, true, 's', '2026-12-24 23:59+05:30', false`)
+	tool := toolsAt(st, toolsNow)["get_temperature"]
+	ask := func(args string) (toolTemperature, *ai.Source) {
+		t.Helper()
+		out, err := tool.Run(t.Context(), json.RawMessage(args))
+		if err != nil {
+			t.Fatalf("%s: %v", args, err)
+		}
+		var got toolTemperature
+		if err := json.Unmarshal(out.Value.(json.RawMessage), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got, out.Source
+	}
+
+	day, source := ask(`{"date":"2026-12-25"}`)
+	if day.Readings != 52 || *day.Lowest != (toolTemp{"17:00", 30.05}) || *day.Highest != (toolTemp{"14:59", 32.59}) ||
+		*day.Latest != *day.Lowest || *day.NightAvg != 34.56 || *day.NightVsUsual != 0.46 || day.AskedTime != nil || day.TodayIsPartial {
+		t.Errorf("day = %+v", day)
+	}
+	hours, _ := json.Marshal(day.Hours)
+	if want := `[["14:00",32.45,32.3,32.59,30],["15:00",32.1,32,32.2,21],["17:00",30.05,30.05,30.05,1]]`; string(hours) != want {
+		t.Errorf("hours = %s, want %s", hours, want)
+	}
+	if source.Label != "Skin temperature, 25 Dec" || source.Metric != "skinTempDeviationC" || source.To != "2026-12-25" {
+		t.Errorf("source = %+v", source)
+	}
+	for _, tc := range []struct {
+		time string
+		want *toolTemp
+		away int
+	}{
+		{"15:07", &toolTemp{"15:07", 32.07}, 0},
+		{"15:50", &toolTemp{"15:20", 32.2}, 30},
+		{"16:31", &toolTemp{"17:00", 30.05}, 29},
+		{"16:00", nil, 0},
+		{"00:05", nil, 0},
+	} {
+		got, _ := ask(`{"date":"2026-12-25","time":"` + tc.time + `"}`)
+		asked := got.AskedTime
+		if asked == nil || asked.Time != tc.time || (asked.Nearest == nil) != (tc.want == nil) {
+			t.Errorf("%s: asked = %+v", tc.time, asked)
+			continue
+		}
+		if tc.want != nil && (*asked.Nearest != *tc.want || *asked.MinsAway != tc.away) {
+			t.Errorf("%s: %+v, %d minutes away", tc.time, *asked.Nearest, *asked.MinsAway)
+		}
+	}
+	empty, _ := ask(`{"time":"01:00"}`)
+	if empty.Readings != 0 || empty.Avg != nil || empty.Latest != nil || empty.AskedTime.Nearest != nil || !empty.TodayIsPartial {
+		t.Errorf("an empty day = %+v", empty)
 	}
 }
 

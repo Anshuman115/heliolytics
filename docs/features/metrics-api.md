@@ -481,6 +481,7 @@ An empty body, empty object `{}`, read-only key, unknown key or wrong JSON type 
 | `get_profile` | none | Today's date, age, sex, height, weight, goals and sleep need |
 | `get_day` | `date`, default today | Recovery and verdict, sleep summary, overnight signals against usual, activity and check-in |
 | `get_night` | `date`, default last night | Times, stages, score factors, wakes, vitals, breathing and naps |
+| `get_temperature` | `date`, default today; `time`, HH:MM | Skin temperature in °C: the reading nearest the time, the day's lowest, highest and latest, each hour and the night's average |
 | `get_days` | `metrics`, `from`, `to` | Up to 8 metrics for each of up to 92 days, with average, lowest and highest |
 | `compare_periods` | `metrics`, `from`, `to`, `compareFrom`, `compareTo` | The averages of two ranges of up to 366 days and the change |
 | `get_trend` | `metric`, `to`, default today | 52 weekly averages |
@@ -489,9 +490,9 @@ An empty body, empty object `{}`, read-only key, unknown key or wrong JSON type 
 | `get_workout` | `id` | One workout with zones, kilometre times, load and the change from the last one |
 | `get_journal`, `get_journal_effects` | See the [journal](journal.md) | The journal, and what tends to follow each tag |
 
-The numbers come from the same functions as the routes above. Days are IST days and a night belongs to the day it ends. A missing value is null, and results say how many days had data. A result with today in it says so, because today can still grow; today counts in averages, as in the app. The usual band of `find_unusual_days` is the middle half of the 30 days before each day and needs 14 of them.
+The numbers come from the same functions as the routes above. Days are IST days and a night belongs to the day it ends. `get_temperature` leaves out readings taken while the strap was off, and the reading for a time is null when the nearest one is more than 30 minutes away. A missing value is null, and results say how many days had data. A result with today in it says so, because today can still grow; today counts in averages, as in the app. The usual band of `find_unusual_days` is the middle half of the 30 days before each day and needs 14 of them.
 
-A result is at most 12 KiB. An argument the tool cannot use gives a tool error with a sentence that says how to fix it. Apart from what the journal notes say, no tool returns the name, the birth date, GPS points, the strap address or raw samples.
+A result is at most 12 KiB. An argument the tool cannot use gives a tool error with a sentence that says how to fix it. Apart from what the journal notes say, no tool returns the name, the birth date, GPS points, the strap address or whole minute series. `get_temperature` gives single minute readings.
 
 ## Request path
 

@@ -93,6 +93,7 @@ func TestToolsHoldTheExpectedNumbers(t *testing.T) {
 		{"recovery today", "get_day", `{}`, []string{"67"}},
 		{"sleep last night", "get_night", `{}`, []string{"412"}},
 		{"low day", "get_day", `{"date":"2026-12-24"}`, []string{"44"}},
+		{"temperature at a time", "get_temperature", `{"date":"2026-12-25","time":"15:00"}`, []string{"32.41"}},
 		{"week average", "get_days", `{"metrics":["hrv"],"from":"2026-12-20","to":"2026-12-26"}`, []string{"53.4"}},
 		{"week change", "compare_periods", `{"metrics":["hrv"],"from":"2026-12-20","to":"2026-12-26","compareFrom":"2026-12-13","compareTo":"2026-12-19"}`, []string{"53.4", "62", "-8.6"}},
 		{"average with a missing day", "get_days", `{"metrics":["restingHr"],"from":"2026-12-13","to":"2026-12-19"}`, []string{"51.5", `["2026-12-18",null]`}},
