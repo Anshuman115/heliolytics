@@ -2,7 +2,7 @@
 
 The route table is in `internal/api/routes.go`. The router matches the exact escaped path, then the method, before any authentication or body work. It never redirects and never cleans a path, so `GET /api/daily-metrics/` gets 404.
 
-A successful response is a JSON object with named fields, except `GET /health` and writes that return 204. An error is JSON too: `{"error":{"code":"...","message":"..."}}`. Messages never echo submitted values or database errors. A parse error can name the band type, and a goal validation error names the control and its limits.
+A successful response is a JSON object with named fields, except `GET /health`, the answer stream and writes that return 204. An error is JSON too: `{"error":{"code":"...","message":"..."}}`. Messages never echo submitted values or database errors. A parse error can name the band type, and a goal validation error names the control and its limits.
 
 ## Routes
 
@@ -54,6 +54,10 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/breathing` | token | none | One IST night's breathing disturbances, personal band and seven-night series |
 | `GET /api/check-ins` | token | none | One IST day's check-in answer |
 | `PUT /api/check-ins/{date}` | `phone` only | none | 204 with an empty body |
+| `GET /api/journal` | token | 366 days | `days` with tags and text, and `ownTags`. See [journal](journal.md) |
+| `PUT /api/journal/{date}` | `phone` only | none | 200 with the stored day |
+| `GET /api/journal/effects` | token | none | What usually follows each journal tag |
+| `GET /api/briefs` | app only, reads too | none | The morning note and weekly review of one IST day. See [briefs](briefs.md) |
 | `PUT /api/workouts/{clientId}` | `phone` only | none | 200 with the stored `workout-session` |
 | `GET /api/notes` | token | none | One IST day's note lines by slot |
 | `GET /api/sleep-plan` | token | none | The sleep plan computed from goals, profile and stored wake times |
@@ -65,7 +69,21 @@ A successful response is a JSON object with named fields, except `GET /health` a
 | `GET /api/habit-age` | token | none | The weekly Habit Age, what moves it, and what is still missing |
 | `GET /api/metrics/{metricId}/trend` | token | none | Weekly averages and readiness week counts over the last 12 months |
 | `GET /api/compare` | token | none | Two metrics over a period, with per-day state, shared-day count and moved-together count |
+| `GET`, `PUT`, `PATCH`, `DELETE /api/ai/settings` | app only, reads too | none | The AI model in use. See [AI settings](ai.md#settings) |
+| `POST /api/ai/test` | app only | none | `checks` of the saved model |
+| `POST /api/ai/models` | app only | none | `models` of a service |
+| `GET /api/ai/chats` | app only, reads too | last 100 | `chats`, newest first. See [chats](ai.md#chats) |
+| `POST /api/ai/chats` | app only | none | 202. Asks the first question of a new chat |
+| `DELETE /api/ai/chats` | app only | none | 204. Deletes every chat |
+| `GET /api/ai/chats/{id}` | app only, reads too | none | One chat with its messages |
+| `DELETE /api/ai/chats/{id}` | app only | none | 204 with an empty body |
+| `POST /api/ai/chats/{id}/messages` | app only | none | 202. Asks the next question |
+| `POST /api/ai/messages/{id}/stop` | app only | none | 204 with an empty body |
+| `POST /api/ai/messages/{id}/retry` | app only | none | 202. Answers the last question again |
+| `GET /api/ai/messages/{id}/stream` | app only, reads too | none | Server-sent events of one answer. See [the stream](ai.md#the-stream) |
+| `POST /api/ai/chatgpt/start`, `POST /api/ai/chatgpt/finish`, `DELETE /api/ai/chatgpt` | app only | none | The ChatGPT sign-in. See [Sign in with ChatGPT](chatgpt-sign-in.md) |
 | `POST /api/ingest` | `phone` only | none | The per-type ingest result |
+| `POST /mcp` | `mcp` only | per tool | Tools for an AI client over MCP. See [MCP](#mcp) |
 
 An unknown path gets 404 `not_found`. A known path with another method, including `HEAD`, gets 405 `method_not_allowed`. The `Allow` header lists the accepted methods.
 
@@ -454,6 +472,27 @@ An empty body, empty object `{}`, read-only key, unknown key or wrong JSON type 
 
 `POST /api/ingest` accepts at most 16 MiB (32 MiB for exactly `session`, `catalog` and one `0x07_raw.bin`) and 40 parts. It needs a `session` part, a `catalog` part and at least one non-empty `<key>_raw.bin` part. A part name with a malformed key gets 400 `unknown_part`, and a repeated part gets 400 `invalid_body`. A well-formed key without a parser is stored raw and reported `raw_only`; only an unrecognized key adds `unknown_part` to `warnings`. A catalog or type failure rejects the whole upload with 422 and writes nothing. `0x26` returns `raw_only`. See [ingest and parsing](ingest-and-parsing.md).
 
+## MCP
+
+`POST /mcp` speaks the Model Context Protocol over stateless Streamable HTTP with JSON answers. A request needs `Accept: application/json, text/event-stream`. `GET` and `DELETE` get 405. [Connect an AI client](auth-and-security.md#connect-an-ai-client) explains the token.
+
+| Tool | Arguments | Answers |
+|---|---|---|
+| `get_profile` | none | Today's date, age, sex, height, weight, goals and sleep need |
+| `get_day` | `date`, default today | Recovery and verdict, sleep summary, overnight signals against usual, activity and check-in |
+| `get_night` | `date`, default last night | Times, stages, score factors, wakes, vitals, breathing and naps |
+| `get_days` | `metrics`, `from`, `to` | Up to 8 metrics for each of up to 92 days, with average, lowest and highest |
+| `compare_periods` | `metrics`, `from`, `to`, `compareFrom`, `compareTo` | The averages of two ranges of up to 366 days and the change |
+| `get_trend` | `metric`, `to`, default today | 52 weekly averages |
+| `find_unusual_days` | `metric`, `from`, `to` | Days outside the usual band, up to 92 days |
+| `list_workouts` | `from`, `to`, `sport`, `includeDetected` | Up to 60 workouts in 366 days, with totals for each sport |
+| `get_workout` | `id` | One workout with zones, kilometre times, load and the change from the last one |
+| `get_journal`, `get_journal_effects` | See the [journal](journal.md) | The journal, and what tends to follow each tag |
+
+The numbers come from the same functions as the routes above. Days are IST days and a night belongs to the day it ends. A missing value is null, and results say how many days had data. A result with today in it says so, because today can still grow; today counts in averages, as in the app. The usual band of `find_unusual_days` is the middle half of the 30 days before each day and needs 14 of them.
+
+A result is at most 12 KiB. An argument the tool cannot use gives a tool error with a sentence that says how to fix it. Apart from what the journal notes say, no tool returns the name, the birth date, GPS points, the strap address or raw samples.
+
 ## Request path
 
 Each request passes these layers in order: the access log, the request timeout, panic recovery, the router, then the guard on routes that need a token. [Authentication](auth-and-security.md#guard-order) lists what the guard checks. Then the handler runs.
@@ -476,5 +515,6 @@ Each request passes these layers in order: the access log, the request timeout, 
 - `internal/api/trends_compare.go`: the year trend and compare routes; `internal/api/regularity.go` shares the nightly regularity score.
 - `internal/api/vo2max.go` and `internal/fitness`: the VO2 max route, its reference tables and the profile estimate.
 - `internal/api/habit_age.go`, `internal/habitage` and `internal/store/habits.go`: the Habit Age route, its model and its saved weeks.
+- `internal/api/ai_tools*.go` and `internal/api/mcp.go`: the tools that an AI model reads with, and the MCP route.
 
 See [the request walkthrough](go-request-walkthrough.md) for a step-by-step example.

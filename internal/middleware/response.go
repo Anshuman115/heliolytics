@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+
+	"github.com/Anshuman115/heliolytics/internal/ai"
 )
 
 const (
@@ -36,6 +38,12 @@ const (
 	CodeServerBusy         = "server_busy"
 	CodeRequestTimeout     = "request_timeout"
 	CodeInternal           = "internal"
+
+	CodeAIOff        = "ai_off"
+	CodeAINotSetUp   = "ai_not_set_up"
+	CodeAIBusy       = "ai_busy"
+	CodeAIDailyLimit = "ai_daily_limit"
+	CodeAIBadAddress = "ai_bad_address"
 )
 
 // errorMessages holds the only client-visible text for each code. Nothing
@@ -60,7 +68,7 @@ var errorMessages = map[string]string{
 	CodeSessionConflict:    "the session was already stored with different content",
 	CodePayloadTooLarge:    "the request body is too large",
 	CodeUnauthorized:       "sign in again",
-	CodeForbidden:          "this sign-in can only read",
+	CodeForbidden:          "this sign-in is not allowed to do this",
 	CodeWrongPassword:      "the password is wrong",
 	CodeNotSetUp:           "no password is set on this server yet",
 	CodeRateLimited:        "too many requests",
@@ -70,6 +78,23 @@ var errorMessages = map[string]string{
 	CodeServerBusy:         "the server is busy",
 	CodeRequestTimeout:     "the request timed out",
 	CodeInternal:           "internal error",
+
+	CodeAIOff:        "AI is turned off",
+	CodeAINotSetUp:   "no AI model is set up",
+	CodeAIBusy:       "an answer cannot start in this chat now",
+	CodeAIDailyLimit: "the limit of answers for today is reached",
+	CodeAIBadAddress: "the address of the AI service is not valid",
+
+	ai.CodeUnreachable:  "the AI service cannot be reached",
+	ai.CodeKeyRejected:  "the AI service refused the key",
+	ai.CodeNoModel:      "the AI service does not know this model",
+	ai.CodeNoTools:      "this model cannot use tools",
+	ai.CodeRateLimited:  "the AI service has reached a usage limit",
+	ai.CodeNoCredit:     "the account at the AI service has no credit",
+	ai.CodeTimeout:      "the AI service took too long",
+	ai.CodeSignInNeeded: "sign in to ChatGPT",
+	ai.CodeInterrupted:  "the answer was interrupted",
+	ai.CodeFailed:       "the AI service did not answer properly",
 }
 
 type Error struct {

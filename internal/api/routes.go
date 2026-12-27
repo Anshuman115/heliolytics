@@ -2,14 +2,21 @@ package api
 
 import (
 	"context"
+	"log"
+	"maps"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/Anshuman115/heliolytics/internal/ai"
+	"github.com/Anshuman115/heliolytics/internal/auth"
+	"github.com/Anshuman115/heliolytics/internal/briefs"
+	"github.com/Anshuman115/heliolytics/internal/chatgpt"
 	"github.com/Anshuman115/heliolytics/internal/config"
 	"github.com/Anshuman115/heliolytics/internal/ingest"
 	"github.com/Anshuman115/heliolytics/internal/middleware"
+	"github.com/Anshuman115/heliolytics/internal/secret"
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
@@ -44,6 +51,9 @@ type routeEntry struct {
 	maxBody   int64
 	prepare   middleware.PrepareFunc
 	anyClient bool
+	only      auth.Client
+	quickBody bool
+	charset   bool
 	handler   http.Handler
 }
 
@@ -201,18 +211,40 @@ func pathParam(r *http.Request, name string) string {
 	return r.PathValue(name)
 }
 
-func NewMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn ProfileFunc) http.Handler {
+// Mux serves every route. Run does the work that goes on between requests.
+type Mux struct {
+	http.Handler
+	routes     map[string]map[string]routeEntry
+	briefs     *briefs.Writer
+	ai         *aiHandler
+	background *background
+}
+
+// Run blocks until ctx ends and its work has stopped.
+func (m *Mux) Run(ctx context.Context) {
+	// Answers and open streams end at once, not after a brief that is being written.
+	release := context.AfterFunc(ctx, m.background.stop)
+	defer release()
+	// The next chat request tries this again.
+	if err := m.ai.settle(ctx); err != nil && ctx.Err() == nil {
+		log.Printf("ai interrupted answers error=%s", ai.ErrorKind(err))
+	}
+	m.briefs.Run(ctx)
+	m.background.stop()
+	m.background.wait()
+}
+
+func NewMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn ProfileFunc) *Mux {
 	if st == nil || ingestFn == nil || profileFn == nil {
 		panic("api.NewMux: nil dependency")
 	}
 	return newMux(st, cfg, ingestFn, profileFn, st)
 }
 
-func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn ProfileFunc, devices middleware.DeviceStore) http.Handler {
+func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn ProfileFunc, devices middleware.DeviceStore) *Mux {
 	now := time.Now
 
 	metrics := &metricsHandler{st: st, now: now}
-	upload := &ingestHandler{run: ingestFn}
 	profile := &profileHandler{st: st, update: profileFn, now: now}
 	goals := &goalsHandler{st: st, now: now}
 	checkIns := &checkInsHandler{st: st, now: now}
@@ -221,6 +253,20 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	stepsDay := &stepsHandler{st: st, now: now}
 	yourNormal := &yourNormalHandler{st: st, now: now}
 	notes := &notesHandler{st: st, now: now, metrics: metrics, normal: yourNormal, steps: stepsDay, sleepPlan: sleepPlan}
+	journal := &journalHandler{st: st, now: now}
+	secrets, err := secret.New(cfg.DBURL)
+	if err != nil {
+		// store.New has already parsed the same address.
+		panic("api.NewMux: DATABASE_URL: " + err.Error())
+	}
+	signIn := &chatgptHandler{client: chatgpt.New(st, secrets, now)}
+	background := newBackground()
+	tools := append(newAITools(metrics, yourNormal), journalTools(st)...)
+	assistant := newAIHandler(st, tools, secrets, signIn.client, now, background)
+	briefWriter := briefs.New(st, assistant, &briefFacts{st: st, metrics: metrics, normal: yourNormal}, now)
+	assistant.passed = briefWriter.Resume
+	dayBriefs := &briefsHandler{writer: briefWriter, now: now}
+	upload := &ingestHandler{run: afterUpload(ingestFn, briefWriter.Kick)}
 	version := versionResponse{Product: "heliolytics", Version: optionalString(cfg.Version), APIVersion: apiVersion,
 		Commit: optionalString(cfg.Commit), BuiltAt: optionalString(cfg.BuiltAt)}
 	policy := middleware.IPPolicy{TrustProxy: cfg.TrustProxy, Trusted: cfg.TrustedProxyCIDRs}
@@ -334,6 +380,18 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/api/check-ins/{date}": {
 			http.MethodPut: {protected: true, maxBody: maxCheckInBody, prepare: prepareCheckIn, handler: http.HandlerFunc(checkIns.put)},
 		},
+		"/api/journal": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(journal.get)},
+		},
+		"/api/journal/{date}": {
+			http.MethodPut: {protected: true, maxBody: maxJournalBody, quickBody: true, prepare: journal.preparePut, handler: http.HandlerFunc(journal.put)},
+		},
+		"/api/journal/effects": {
+			http.MethodGet: {protected: true, handler: http.HandlerFunc(journal.effects)},
+		},
+		"/api/briefs": {
+			http.MethodGet: {protected: true, only: auth.ClientApp, handler: http.HandlerFunc(dayBriefs.get)},
+		},
 		"/api/workouts/{clientId}": {
 			http.MethodPut: {protected: true, maxBody: maxWorkoutBody, prepare: prepareWorkout, handler: http.HandlerFunc(workouts.put)},
 		},
@@ -359,10 +417,48 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		"/api/habit-age": {
 			http.MethodGet: {protected: true, handler: http.HandlerFunc(metrics.habitAge)},
 		},
+		"/api/ai/settings": {
+			http.MethodGet:    {protected: true, only: auth.ClientApp, handler: http.HandlerFunc(assistant.getSettings)},
+			http.MethodPut:    {protected: true, only: auth.ClientApp, maxBody: maxAIBody, quickBody: true, prepare: prepareAISettings, handler: http.HandlerFunc(assistant.putSettings)},
+			http.MethodPatch:  {protected: true, only: auth.ClientApp, maxBody: maxAIBody, quickBody: true, prepare: prepareAISwitches, handler: http.HandlerFunc(assistant.patchSettings)},
+			http.MethodDelete: {protected: true, only: auth.ClientApp, handler: http.HandlerFunc(assistant.deleteSettings)},
+		},
+		"/api/ai/test": {
+			http.MethodPost: {protected: true, only: auth.ClientApp, handler: http.HandlerFunc(assistant.testSettings)},
+		},
+		"/api/ai/models": {
+			http.MethodPost: {protected: true, only: auth.ClientApp, maxBody: maxAIBody, quickBody: true, prepare: prepareAIModels, handler: http.HandlerFunc(assistant.serviceModels)},
+		},
+		"/api/ai/chats": {
+			http.MethodGet:    {protected: true, only: auth.ClientApp, handler: assistant.onceSettled(assistant.listChats)},
+			http.MethodPost:   {protected: true, only: auth.ClientApp, maxBody: maxAIBody, quickBody: true, prepare: prepareAIQuestion, handler: assistant.onceSettled(assistant.askNew)},
+			http.MethodDelete: {protected: true, only: auth.ClientApp, handler: assistant.onceSettled(assistant.deleteAllChats)},
+		},
+		"/api/ai/chats/{id}": {
+			http.MethodGet:    {protected: true, only: auth.ClientApp, handler: assistant.onceSettled(assistant.getChat)},
+			http.MethodDelete: {protected: true, only: auth.ClientApp, handler: assistant.onceSettled(assistant.deleteChat)},
+		},
+		"/api/ai/chats/{id}/messages": {
+			http.MethodPost: {protected: true, only: auth.ClientApp, maxBody: maxAIBody, quickBody: true, prepare: prepareAIQuestion, handler: assistant.onceSettled(assistant.askMore)},
+		},
+		"/api/ai/messages/{id}/stop": {
+			http.MethodPost: {protected: true, only: auth.ClientApp, handler: assistant.onceSettled(assistant.stop)},
+		},
+		"/api/ai/messages/{id}/retry": {
+			http.MethodPost: {protected: true, only: auth.ClientApp, handler: assistant.onceSettled(assistant.retry)},
+		},
+		"/api/ai/messages/{id}/stream": {
+			http.MethodGet: {protected: true, only: auth.ClientApp, handler: assistant.onceSettled(assistant.stream)},
+		},
 		"/api/ingest": {
 			http.MethodPost: {protected: true, maxBody: maxIngestLargeBody, prepare: upload.prepare, handler: http.HandlerFunc(upload.serve)},
 		},
+		"/mcp": {
+			http.MethodPost: {protected: true, only: auth.ClientMCP, maxBody: maxMCPBody, quickBody: true, charset: true,
+				prepare: prepareMCP, handler: newMCPHandler(tools, cfg.Version)},
+		},
 	}
+	maps.Copy(routes, signIn.routes())
 
 	guard := middleware.NewGuard(middleware.Guard{
 		Devices:     devices,
@@ -377,6 +473,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 			if entry.protected {
 				entry.handler = guard.Protect(middleware.Rule{
 					MaxBody: entry.maxBody, Prepare: entry.prepare, AnyClient: entry.anyClient,
+					Only: entry.only, QuickBody: entry.quickBody, Charset: entry.charset,
 				}, entry.handler)
 				byMethod[method] = entry
 			}
@@ -387,7 +484,10 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	handler = middleware.Recover(nil)(handler)
 	handler = middleware.Timeout(cfg.RequestTimeout, handler)
 	handler = middleware.CORS(cfg.DashboardOrigins, handler)
-	return middleware.RequestLog(nil)(secureHeaders(handler))
+	return &Mux{
+		Handler: middleware.RequestLog(nil)(secureHeaders(handler)),
+		routes:  routes, briefs: briefWriter, ai: assistant, background: background,
+	}
 }
 
 // secureHeaders keeps health data out of shared caches and browsers on HTTPS.

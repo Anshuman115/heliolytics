@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 )
 
 // Client is the kind of program a device token was issued to.
@@ -15,8 +16,11 @@ type Client string
 const (
 	ClientApp       Client = "app"
 	ClientDashboard Client = "dashboard"
+	// ClientMCP is an outside assistant. It opens /mcp and nothing else.
+	ClientMCP Client = "mcp"
 )
 
+// Valid reports whether a program can sign in as c with the password.
 func (c Client) Valid() bool { return c == ClientApp || c == ClientDashboard }
 
 // CanWrite reports whether the client may change data. The dashboard only reads.
@@ -26,6 +30,16 @@ func (c Client) CanWrite() bool { return c == ClientApp }
 type Device struct {
 	ID     int64
 	Client Client
+}
+
+const maxDeviceNameRunes = 64
+
+// DeviceName trims a name and reports whether the device list can show it. It
+// refuses terminal control bytes.
+func DeviceName(name string) (string, bool) {
+	name = strings.TrimSpace(name)
+	control := func(r rune) bool { return r < 0x20 || r >= 0x7f && r < 0xa0 }
+	return name, name != "" && utf8.RuneCountInString(name) <= maxDeviceNameRunes && !strings.ContainsFunc(name, control)
 }
 
 const (

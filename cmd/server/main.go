@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -87,9 +88,16 @@ func serve(ctx context.Context, cfg config.Config, logger *log.Logger) int {
 	}
 	defer st.Close()
 
+	// Work outside a request ends before the store closes.
+	workCtx, stopWork := context.WithCancel(ctx)
+	var work sync.WaitGroup
+	defer work.Wait()
+	defer stopWork()
+
+	mux := newHandler(st, cfg)
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           newHandler(st, cfg),
+		Handler:           mux,
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
@@ -104,7 +112,8 @@ func serve(ctx context.Context, cfg config.Config, logger *log.Logger) int {
 	}
 	logger.Printf("api listening on %s", listener.Addr())
 
-	go fillHabits(ctx, st, logger)
+	work.Go(func() { fillHabits(workCtx, st, logger) })
+	work.Go(func() { mux.Run(workCtx) })
 
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(listener) }()
@@ -146,7 +155,7 @@ func fillHabits(ctx context.Context, st *store.Store, logger *log.Logger) {
 	}
 }
 
-func newHandler(st *store.Store, cfg config.Config) http.Handler {
+func newHandler(st *store.Store, cfg config.Config) *api.Mux {
 	return api.NewMux(st, cfg,
 		func(ctx context.Context, meta store.SessionMeta, catalog []byte,
 			blobs map[string][]byte) (ingest.Result, error) {

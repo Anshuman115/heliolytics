@@ -48,7 +48,14 @@ UNION ALL SELECT EXISTS (SELECT 1 FROM manual_workouts) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM activity_edits) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM habit_days) AS present
 UNION ALL SELECT EXISTS (SELECT 1 FROM habit_age_weeks) AS present
-UNION ALL SELECT EXISTS (SELECT 1 FROM strap_readiness) AS present;
+UNION ALL SELECT EXISTS (SELECT 1 FROM strap_readiness) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM ai_briefs) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM journal_days) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM ai_settings) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM ai_chatgpt) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM ai_chats) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM ai_messages) AS present
+UNION ALL SELECT EXISTS (SELECT 1 FROM ai_usage_days) AS present;
 
 -- name: CountRequiredRelations :one
 SELECT count(*)

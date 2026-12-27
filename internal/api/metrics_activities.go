@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"time"
@@ -48,29 +49,38 @@ func (h *metricsHandler) activities(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, failure)
 		return
 	}
-	rows, err := h.st.ListActivities(r.Context(), formatDay(from), formatDay(to))
+	activities, err := h.activitiesBetween(r.Context(), from, to, func(row store.ActivityMetric) bool {
+		return matchesActivityFilters(row, sport, sportType)
+	})
 	if err != nil {
 		writeStoreFailure(w, "activities", err, "")
 		return
 	}
+	writeJSON(w, http.StatusOK, activitiesResponse{Activities: activities})
+}
+
+func (h *metricsHandler) activitiesBetween(ctx context.Context, from, to time.Time,
+	matches func(store.ActivityMetric) bool) ([]activity, error) {
+	rows, err := h.st.ListActivities(ctx, formatDay(from), formatDay(to))
+	if err != nil {
+		return nil, err
+	}
 	matched := make([]store.ActivityMetric, 0, len(rows))
 	for _, row := range rows {
-		if matchesActivityFilters(row, sport, sportType) {
+		if matches(row) {
 			matched = append(matched, row)
 		}
 	}
 	var loads *activityLoads
 	if len(matched) > 0 {
-		profile, err := h.st.GetProfile(r.Context())
+		profile, err := h.st.GetProfile(ctx)
 		if err != nil {
-			writeStoreFailure(w, "activities", err, "")
-			return
+			return nil, err
 		}
-		loads, err = h.newActivityLoads(r.Context(), profile,
+		loads, err = h.newActivityLoads(ctx, profile,
 			from.Add(-30*24*time.Hour), to.AddDate(0, 0, 1))
 		if err != nil {
-			writeStoreFailure(w, "activities", err, "")
-			return
+			return nil, err
 		}
 	}
 	out := make([]activity, 0, len(matched))
@@ -86,7 +96,7 @@ func (h *metricsHandler) activities(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, item)
 	}
-	writeJSON(w, http.StatusOK, activitiesResponse{Activities: out})
+	return out, nil
 }
 
 func activityFilters(r *http.Request) (*string, *int, *middleware.Error) {

@@ -24,6 +24,8 @@ const adminUsage = `Commands (DATABASE_URL must be the owner role):
   set-password   read a new password from standard input and sign out every device
   devices        list signed-in devices
   revoke ID      sign one device out
+  connect NAME [ADDRESS]
+                 create a read-only token for an AI client and show how to use it
 `
 
 const maxPasswordInput = 4 << 10
@@ -43,6 +45,12 @@ func admin(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		err = withStore(ctx, func(st *store.Store) error { return listDevices(ctx, st, stdout) })
 	case len(args) == 2 && args[0] == "revoke":
 		err = withStore(ctx, func(st *store.Store) error { return revoke(ctx, st, args[1], stdout) })
+	case (len(args) == 2 || len(args) == 3) && args[0] == "connect":
+		address := "https://<server>"
+		if len(args) == 3 {
+			address = args[2]
+		}
+		err = withStore(ctx, func(st *store.Store) error { return connect(ctx, st, args[1], address, stdout) })
 	default:
 		_, _ = io.WriteString(stderr, adminUsage)
 		return 2
@@ -120,6 +128,35 @@ func listDevices(ctx context.Context, st *store.Store, stdout io.Writer) error {
 			device.CreatedAt.UTC().Format(time.DateOnly), device.LastSeenAt.UTC().Format("2006-01-02 15:04 UTC"))
 	}
 	return table.Flush()
+}
+
+const connectSteps = `Token for %[1]q. It is shown only once, so copy it now:
+
+  %[2]s
+
+It can only read your health data, through %[3]s/mcp.
+
+Claude app: open Settings, Connectors, Add custom connector.
+  URL       %[3]s/mcp
+  Header    Authorization: Bearer %[2]s
+
+Claude Code: run
+  claude mcp add --transport http heliolytics %[3]s/mcp --header "Authorization: Bearer %[2]s"
+
+To stop its access, find its ID with devices, then run revoke ID.
+`
+
+func connect(ctx context.Context, st *store.Store, name, address string, stdout io.Writer) error {
+	name, ok := auth.DeviceName(name)
+	if !ok {
+		return errors.New("the name needs 1 to 64 characters, such as Claude")
+	}
+	token, hash := auth.NewToken()
+	if err := st.AddDevice(ctx, name, auth.ClientMCP, hash); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(stdout, connectSteps, name, token, address)
+	return err
 }
 
 func revoke(ctx context.Context, st *store.Store, text string, stdout io.Writer) error {

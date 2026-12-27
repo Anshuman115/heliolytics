@@ -215,6 +215,11 @@ func activeSeconds(from, to time.Time, pauses []health.InstantInterval) int {
 	return int(health.ActiveDuration(pauses, from, to) / time.Second)
 }
 
+// PaceSecPerKm needs a distance above zero.
+func PaceSecPerKm(durationSec, distanceM int) float64 {
+	return float64(durationSec) * 1000 / float64(distanceM)
+}
+
 func CompareWorkouts(current, previous WorkoutCompare) *Compare {
 	out := &Compare{
 		ID:        previous.ID,
@@ -223,9 +228,8 @@ func CompareWorkouts(current, previous WorkoutCompare) *Compare {
 	}
 	if current.DistanceM != nil && previous.DistanceM != nil &&
 		*current.DistanceM > 0 && *previous.DistanceM > 0 {
-		currentPace := float64(current.DurationSec) * 1000 / float64(*current.DistanceM)
-		previousPace := float64(previous.DurationSec) * 1000 / float64(*previous.DistanceM)
-		delta := int(math.Round(currentPace - previousPace))
+		delta := int(math.Round(PaceSecPerKm(current.DurationSec, *current.DistanceM) -
+			PaceSecPerKm(previous.DurationSec, *previous.DistanceM)))
 		out.PaceDeltaSec = &delta
 	}
 	if current.AvgHR != nil && previous.AvgHR != nil {

@@ -35,6 +35,7 @@ Run these inside the `heliolytics` folder:
 | `./heliolytics update` | Saves a backup, then moves to the latest version. If the new version does not start, it goes back to the old version and data |
 | `./heliolytics password` | Sets a new password and signs out every device |
 | `./heliolytics devices`, `revoke ID` | Lists signed-in devices, or signs one out |
+| `./heliolytics connect NAME` | Creates a read-only token for an AI client, such as Claude, and shows how to add the server there. The token is shown once. See [connect an AI client](auth-and-security.md#connect-an-ai-client) |
 | `./heliolytics backup` | Saves a backup now |
 | `./heliolytics restore FILE` | Replaces all data with a backup. A broken file changes nothing |
 | `./heliolytics start`, `stop`, `logs` | Starts, stops, or shows the logs |

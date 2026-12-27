@@ -66,6 +66,70 @@ type ActivityMinute struct {
 	FlagKey    string             `json:"flag_key"`
 }
 
+type AiBrief struct {
+	Kind      string             `json:"kind"`
+	DayKey    pgtype.Date        `json:"day_key"`
+	Text      pgtype.Text        `json:"text"`
+	InputHash []byte             `json:"input_hash"`
+	Attempts  int32              `json:"attempts"`
+	Model     pgtype.Text        `json:"model"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type AiChat struct {
+	ID        pgtype.UUID        `json:"id"`
+	Title     string             `json:"title"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AiChatgpt struct {
+	Singleton   bool               `json:"singleton"`
+	HostID      string             `json:"host_id"`
+	ClientID    pgtype.Text        `json:"client_id"`
+	Subject     pgtype.Text        `json:"subject"`
+	Email       pgtype.Text        `json:"email"`
+	Secret      []byte             `json:"secret"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+	NeedsSignIn bool               `json:"needs_sign_in"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AiMessage struct {
+	ID           pgtype.UUID        `json:"id"`
+	ChatID       pgtype.UUID        `json:"chat_id"`
+	Seq          pgtype.Int8        `json:"seq"`
+	Role         string             `json:"role"`
+	Text         string             `json:"text"`
+	Status       string             `json:"status"`
+	Error        pgtype.Text        `json:"error"`
+	Sources      []byte             `json:"sources"`
+	Model        pgtype.Text        `json:"model"`
+	InputTokens  int64              `json:"input_tokens"`
+	OutputTokens int64              `json:"output_tokens"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	FinishedAt   pgtype.Timestamptz `json:"finished_at"`
+}
+
+type AiSetting struct {
+	Singleton bool               `json:"singleton"`
+	Enabled   bool               `json:"enabled"`
+	Briefs    bool               `json:"briefs"`
+	Service   string             `json:"service"`
+	BaseUrl   string             `json:"base_url"`
+	Model     string             `json:"model"`
+	Format    string             `json:"format"`
+	Secret    []byte             `json:"secret"`
+	KeyHint   pgtype.Text        `json:"key_hint"`
+	TestedAt  pgtype.Timestamptz `json:"tested_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AiUsageDay struct {
+	DayKey  pgtype.Date `json:"day_key"`
+	Answers int32       `json:"answers"`
+}
+
 type BatteryReading struct {
 	SessionID        string             `json:"session_id"`
 	EntryIndex       int32              `json:"entry_index"`
@@ -203,6 +267,13 @@ type HrvSample struct {
 type IngestResult struct {
 	SessionID string `json:"session_id"`
 	Response  []byte `json:"response"`
+}
+
+type JournalDay struct {
+	DayKey    pgtype.Date        `json:"day_key"`
+	Tags      []string           `json:"tags"`
+	Text      string             `json:"text"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
 type ManualWorkout struct {
