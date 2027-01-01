@@ -209,44 +209,49 @@ func dayMetricOf(row store.DayMetric, sdnnByDay map[string]store.SdnnDay, ctx da
 type daysContext struct {
 	byDay       map[string]store.DayMetric
 	asleepMins  map[string]int
-	hasSleep    map[string]bool
 	sleepTarget *int
 }
 
 func newDaysContext(rows []store.DayMetric, sleeps []store.SleepMetric, target *int) daysContext {
 	ctx := daysContext{
 		byDay:       make(map[string]store.DayMetric, len(rows)),
-		asleepMins:  make(map[string]int, len(sleeps)),
-		hasSleep:    make(map[string]bool, len(sleeps)),
+		asleepMins:  asleepByDay(sleeps),
 		sleepTarget: target,
 	}
 	for _, row := range rows {
 		ctx.byDay[row.DayKey] = row
 	}
-	for _, sleep := range sleeps {
-		ctx.asleepMins[sleep.DayKey] += sleep.Row.TotalMins
-		ctx.hasSleep[sleep.DayKey] = true
-	}
 	return ctx
 }
 
+// asleepByDay adds up the night segments and naps of each day; stored sessions
+// never overlap. A day with no sleep has no entry, which is not a total of zero.
+func asleepByDay(sleeps []store.SleepMetric) map[string]int {
+	out := make(map[string]int, len(sleeps))
+	for _, sleep := range sleeps {
+		out[sleep.DayKey] += sleep.Row.TotalMins
+	}
+	return out
+}
+
 func (c daysContext) asleepWithNaps(dayKey string) *int {
-	if !c.hasSleep[dayKey] {
+	total, ok := c.asleepMins[dayKey]
+	if !ok {
 		return nil
 	}
-	return new(c.asleepMins[dayKey])
+	return &total
 }
 
 func (c daysContext) sleepDebt(dayKey string) *int {
-	asleep := c.asleepWithNaps(dayKey)
-	if c.sleepTarget == nil || asleep == nil {
+	return sleepShortfall(c.sleepTarget, c.asleepWithNaps(dayKey))
+}
+
+// sleepShortfall is how far the time asleep is below the target, never negative.
+func sleepShortfall(target, asleep *int) *int {
+	if target == nil || asleep == nil {
 		return nil
 	}
-	debt := *c.sleepTarget - *asleep
-	if debt < 0 {
-		debt = 0
-	}
-	return &debt
+	return new(max(*target-*asleep, 0))
 }
 
 func verdictOf(score *int) *string {

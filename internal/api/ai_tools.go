@@ -15,6 +15,7 @@ import (
 
 	"github.com/Anshuman115/heliolytics/internal/ai"
 	"github.com/Anshuman115/heliolytics/internal/health"
+	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
 const (
@@ -24,14 +25,24 @@ const (
 	maxToolWorkouts = 60
 )
 
+// toolReader is who reads a result. Ask reads durations as text under their own
+// names; MCP keeps the numbers and names its clients rely on.
+type toolReader int
+
+const (
+	forAsk toolReader = iota
+	forMCP
+)
+
 // aiTools reads for a model what the screens show, from the same functions.
 type aiTools struct {
 	metrics *metricsHandler
 	normal  *yourNormalHandler
+	reader  toolReader
 }
 
-func newAITools(metrics *metricsHandler, normal *yourNormalHandler) []ai.Tool {
-	t := &aiTools{metrics: metrics, normal: normal}
+func newAITools(metrics *metricsHandler, normal *yourNormalHandler, reader toolReader) []ai.Tool {
+	t := &aiTools{metrics: metrics, normal: normal, reader: reader}
 	return []ai.Tool{
 		t.profileTool(), t.dayTool(), t.nightTool(), t.temperatureTool(), t.daysTool(), t.comparePeriodsTool(),
 		t.trendTool(), t.unusualDaysTool(), t.workoutsTool(), t.workoutTool(),
@@ -180,55 +191,72 @@ func (t *aiTools) dayRange(fromName, toName, fromText, toText string, maxDays in
 	return from, to, nil
 }
 
-// aiMetric is one daily number. key is its name in a result, with the unit.
+// aiMetric is one daily number. key is its name in a result.
 type aiMetric struct {
-	id    string
-	key   string
-	label string
-	about string
-	round func(*float64) *float64
+	id     string
+	key    string
+	label  string
+	about  string
+	number func(*float64) toolNumber
 }
 
-// The ids are those of the trend route, then the keys of a day row.
+// The ids are those of the trend route, then the keys of a day row and the
+// sleep total with naps.
 var aiMetrics = []aiMetric{
-	{"readiness", "readiness", "Recovery", "recovery score, 0 to 100, higher is better", round1},
-	{"sleepScore", "sleepScore", "Sleep score", "sleep score, 0 to 100, higher is better", round1},
-	{"hrv", "hrvMs", "HRV", "heart rate variability asleep (RMSSD), ms", round1},
-	{"restingHr", "restingHrBpm", "Resting heart rate", "resting heart rate, bpm", round1},
-	{"stressAvg", "stressAvg", "Stress", "average stress of the day, 0 to 100, lower is calmer", round1},
-	{"steps", "steps", "Steps", "steps in the day", round1},
-	{"regularity", "regularity", "Sleep regularity", "how regular sleep times are, 0 to 100", round1},
-	{"sleepMins", "asleepAtNight", "Time asleep", "time asleep at night, without naps", wholeMins},
-	{"sleepDeepMins", "deepSleep", "Deep sleep", "time in deep sleep", wholeMins},
-	{"sleepRemMins", "remSleep", "REM sleep", "time in REM sleep", wholeMins},
-	{"timeInBedMins", "timeInBed", "Time in bed", "time in bed", wholeMins},
-	{"sleepEfficiencyPct", "sleepEfficiencyPct", "Sleep efficiency", "share of time in bed spent asleep, %", round1},
-	{"respRate", "respRatePerMin", "Breathing rate", "breaths per minute asleep", round1},
-	{"spo2Avg", "spo2AvgPct", "Blood oxygen", "average blood oxygen, %", round1},
-	{"skinTempDeviationC", "skinTempDeviationC", "Skin temperature", "night skin temperature against the usual, °C, 0 is usual; get_temperature has the exact °C", round2},
-	{"avgHr", "avgHrBpm", "Average heart rate", "average heart rate of the day, bpm", round1},
-	{"trainingLoad", "trainingLoad", "Training load", "training load of the day, no unit", round1},
-	{metricDayCalories, metricDayCalories, "Calories", "all energy used in the day, kcal", round1},
+	{"readiness", "readiness", "Recovery", "recovery score, 0 to 100, higher is better", tenths},
+	{"sleepScore", "sleepScore", "Sleep score", "sleep score, 0 to 100, higher is better", tenths},
+	{"hrv", "hrvMs", "HRV", "heart rate variability asleep (RMSSD), ms", tenths},
+	{"restingHr", "restingHrBpm", "Resting heart rate", "resting heart rate, bpm", tenths},
+	{"stressAvg", "stressAvg", "Stress", "average stress of the day, 0 to 100, lower is calmer", tenths},
+	{"steps", "steps", "Steps", "steps in the day", tenths},
+	{"regularity", "regularity", "Sleep regularity", "how regular sleep times are, 0 to 100", tenths},
+	{"sleepMins", "sleepMins", "Time asleep", "time asleep at night, without naps", tenths},
+	{metricSleepWithNaps, metricSleepWithNaps, "Time asleep with naps",
+		"time asleep at night and in naps; compare this one with the sleep target", tenths},
+	{"sleepDeepMins", "sleepDeepMins", "Deep sleep", "time in deep sleep", tenths},
+	{"sleepRemMins", "sleepRemMins", "REM sleep", "time in REM sleep", tenths},
+	{"timeInBedMins", "timeInBedMins", "Time in bed", "time in bed", tenths},
+	{"sleepEfficiencyPct", "sleepEfficiencyPct", "Sleep efficiency", "share of time in bed spent asleep, %", tenths},
+	{"respRate", "respRatePerMin", "Breathing rate", "breaths per minute asleep", tenths},
+	{"spo2Avg", "spo2AvgPct", "Blood oxygen", "average blood oxygen, %", tenths},
+	{"skinTempDeviationC", "skinTempDeviationC", "Skin temperature", "night skin temperature against the usual, °C, 0 is usual; get_temperature has the exact °C", hundredths},
+	{"avgHr", "avgHrBpm", "Average heart rate", "average heart rate of the day, bpm", tenths},
+	{"trainingLoad", "trainingLoad", "Training load", "training load of the day, no unit", tenths},
+	{metricDayCalories, metricDayCalories, "Calories", "all energy used in the day, kcal", tenths},
 }
 
-const metricDayCalories = "dayCaloriesKcal"
+const (
+	metricDayCalories   = "dayCaloriesKcal"
+	metricSleepWithNaps = "sleepWithNapsMins"
+)
 
-// toolNumber is one value of a metric as the model reads it. Minutes become
-// text, because a model repeats "377" but must not work out 6 h 17 min.
+// askDurations names the metrics in minutes as Ask reads them.
+var askDurations = map[string]string{
+	"sleepMins":         "asleepAtNight",
+	metricSleepWithNaps: "asleepWithNaps",
+	"sleepDeepMins":     "deepSleep",
+	"sleepRemMins":      "remSleep",
+	"timeInBedMins":     "timeInBed",
+}
+
+// toolNumber is one value of a result. As a duration it is minutes written out,
+// so that a model never has to convert them.
 type toolNumber struct {
-	value   *float64
-	minutes bool
+	value    *float64
+	duration bool
 }
 
 func (n toolNumber) MarshalJSON() ([]byte, error) {
-	if n.value != nil && n.minutes {
+	if n.value != nil && n.duration {
 		return json.Marshal(health.DurationText(int(*n.value)))
 	}
 	return json.Marshal(n.value)
 }
 
-func (m aiMetric) number(value *float64) toolNumber {
-	return toolNumber{value: m.round(value), minutes: strings.HasSuffix(m.id, "Mins")}
+func tenths(v *float64) toolNumber     { return toolNumber{value: round1(v)} }
+func hundredths(v *float64) toolNumber { return toolNumber{value: round2(v)} }
+func durationNumber(v *float64) toolNumber {
+	return toolNumber{value: wholeMins(v), duration: true}
 }
 
 func wholeMins(v *float64) *float64 {
@@ -283,7 +311,16 @@ func metricOf(id string) (aiMetric, error) {
 	return aiMetrics[at], nil
 }
 
-func metricsOf(ids []string) ([]aiMetric, error) {
+// metric is the metric as this reader sees it.
+func (t *aiTools) metric(id string) (aiMetric, error) {
+	metric, err := metricOf(id)
+	if key, ok := askDurations[id]; ok && t.reader == forAsk {
+		metric.key, metric.number = key, durationNumber
+	}
+	return metric, err
+}
+
+func (t *aiTools) metricsOf(ids []string) ([]aiMetric, error) {
 	if len(ids) == 0 || len(ids) > maxToolMetrics {
 		return nil, inputError("metrics must name 1 to %d metrics.", maxToolMetrics)
 	}
@@ -292,7 +329,7 @@ func metricsOf(ids []string) ([]aiMetric, error) {
 		if slices.Contains(ids[:i], id) {
 			return nil, inputError("metrics names one metric twice. Name each metric once.")
 		}
-		metric, err := metricOf(id)
+		metric, err := t.metric(id)
 		if err != nil {
 			return nil, err
 		}
@@ -312,9 +349,15 @@ func (t *aiTools) values(ctx context.Context, from, to time.Time, metrics ...aiM
 	for i, metric := range metrics {
 		ids[i] = metric.id
 	}
-	byDay, nightly, err := t.metrics.loadMetricDays(ctx, from, to, t.today(), ids...)
-	if err != nil {
-		return nil, err
+	var byDay map[string]store.DayMetric
+	var nightly map[string]*int
+	var err error
+	// Calories and the total with naps have tables of their own.
+	if slices.ContainsFunc(ids, func(id string) bool { return id != metricDayCalories && id != metricSleepWithNaps }) {
+		byDay, nightly, err = t.metrics.loadMetricDays(ctx, from, to, t.today(), ids...)
+		if err != nil {
+			return nil, err
+		}
 	}
 	kcal := map[string]int{}
 	if slices.Contains(ids, metricDayCalories) {
@@ -326,11 +369,25 @@ func (t *aiTools) values(ctx context.Context, from, to time.Time, metrics ...aiM
 			kcal[day.DayKey] = day.TotalKcal
 		}
 	}
+	var asleep map[string]int
+	if slices.Contains(ids, metricSleepWithNaps) {
+		sleeps, err := t.metrics.st.ListSleep(ctx, formatDay(from), formatDay(to))
+		if err != nil {
+			return nil, err
+		}
+		asleep = asleepByDay(sleeps)
+	}
 	return func(id, dayKey string) *float64 {
-		if id != metricDayCalories {
+		var totals map[string]int
+		switch id {
+		case metricDayCalories:
+			totals = kcal
+		case metricSleepWithNaps:
+			totals = asleep
+		default:
 			return metricDayValue(id, dayKey, byDay, nightly)
 		}
-		if total, ok := kcal[dayKey]; ok {
+		if total, ok := totals[dayKey]; ok {
 			return new(float64(total))
 		}
 		return nil

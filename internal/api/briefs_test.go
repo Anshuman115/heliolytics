@@ -157,6 +157,35 @@ func TestBriefFactsMatchTheRoutes(t *testing.T) {
 	}
 }
 
+// The goal is 480 minutes and the main session 440. An earlier session of 60
+// and a later nap of 25 lower the day's debt, not last night's shortfall.
+func TestMorningBriefIsAboutTheMainSession(t *testing.T) {
+	r := newBriefsRig(t, &briefModel{}, (&stubIngest{}).run)
+	seedBriefNights(t, r.st)
+	today := health.Day(2026, time.December, 7)
+	for _, extra := range []struct {
+		start, mins int
+		nap         bool
+	}{{-180, 60, false}, {450, 25, true}} {
+		start := today.Add(time.Duration(extra.start) * time.Minute)
+		seed(t, r.st, `INSERT INTO sleep_sessions
+			(started_at, ended_at, day_key, is_nap, total_mins, deep_mins, rem_mins, light_mins, wake_mins,
+			 stages, stages_truncated, observed_at, session_id)
+			VALUES ($1, $2, $3, $4, $5, 0, 0, $5, 0, '[]'::jsonb, false, $2, 'journal')`,
+			start, start.Add(time.Duration(extra.mins)*time.Minute), formatDay(today), extra.nap, extra.mins)
+	}
+	seed(t, r.st, `UPDATE daily_metrics SET sleep_mins = 500 WHERE day_key = $1`, formatDay(today))
+	morning, err := r.facts.Morning(t.Context(), today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	night := morning.Input.LastNight
+	if night.AsleepMin == nil || *night.AsleepMin != 440 || night.ShortByMin == nil || *night.ShortByMin != 40 {
+		got, _ := json.Marshal(night)
+		t.Fatalf("last night = %s, want 440 asleep and 40 short", got)
+	}
+}
+
 func (r *briefsRig) sleepGoal(t *testing.T) int {
 	t.Helper()
 	need, err := r.facts.metrics.sleepNeed(t.Context())

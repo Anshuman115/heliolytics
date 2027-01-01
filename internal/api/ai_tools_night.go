@@ -9,41 +9,72 @@ import (
 )
 
 type toolNight struct {
-	Date           string         `json:"date"`
-	Today          string         `json:"today"`
-	AsleepWithNaps *string        `json:"asleepWithNaps"`
-	Sleep          *toolSleep     `json:"sleep"`
-	Factors        []toolFactor   `json:"scoreFactors"`
-	Vitals         *toolVitals    `json:"vitals"`
-	Breathing      *toolBreathing `json:"breathing"`
-	Naps           []toolNap      `json:"naps"`
+	Date  string `json:"date"`
+	Today string `json:"today"`
+	*nightTotal
+	Sleep     *toolSleep     `json:"sleep"`
+	Factors   []toolFactor   `json:"scoreFactors"`
+	Vitals    *toolVitals    `json:"vitals"`
+	Breathing *toolBreathing `json:"breathing"`
+	Naps      []toolNap      `json:"naps"`
+}
+
+// nightTotal is for Ask only. A night can have several sessions, of which sleep
+// describes the longest.
+type nightTotal struct {
+	AsleepAtNight  *string `json:"asleepAtNight"`
+	AsleepWithNaps *string `json:"asleepWithNaps"`
 }
 
 type toolSleep struct {
-	FellAsleep string     `json:"start"`
-	WokeUp     string     `json:"end"`
-	Score      *int       `json:"score"`
-	Band       *string    `json:"band"`
-	Asleep     string     `json:"asleep"`
-	Deep       string     `json:"deep"`
-	Rem        string     `json:"rem"`
-	Light      string     `json:"light"`
-	Awake      string     `json:"awake"`
+	FellAsleep string  `json:"start"`
+	WokeUp     string  `json:"end"`
+	Score      *int    `json:"score"`
+	Band       *string `json:"band"`
+	*stageMins
+	*stageText
 	Efficiency *int       `json:"efficiencyPct"`
 	WakeCount  *int       `json:"wakeCount"`
 	Wakes      []toolWake `json:"wakes"`
 }
 
+type stageMins struct {
+	Asleep int `json:"asleepMins"`
+	Deep   int `json:"deepMins"`
+	Rem    int `json:"remMins"`
+	Light  int `json:"lightMins"`
+	Awake  int `json:"awakeMins"`
+}
+
+type stageText struct {
+	Asleep string `json:"asleep"`
+	Deep   string `json:"deep"`
+	Rem    string `json:"rem"`
+	Light  string `json:"light"`
+	Awake  string `json:"awake"`
+}
+
 type toolWake struct {
-	At   string  `json:"at"`
-	Mins float64 `json:"mins"`
+	At   string   `json:"at"`
+	Mins *float64 `json:"mins,omitempty"`
+	Time string   `json:"time,omitempty"`
 }
 
 type toolFactor struct {
-	Factor string  `json:"factor"`
-	Time   *string `json:"time"`
-	Need   *string `json:"need,omitempty"`
+	Factor string `json:"factor"`
+	*factorMins
+	*factorText
 	Rating *string `json:"rating"`
+}
+
+type factorMins struct {
+	Mins *int `json:"mins"`
+	Need *int `json:"needMins,omitempty"`
+}
+
+type factorText struct {
+	Time *string `json:"time"`
+	Need *string `json:"need,omitempty"`
 }
 
 type toolVitals struct {
@@ -64,18 +95,22 @@ type toolBreathing struct {
 type toolNap struct {
 	Start  string `json:"start"`
 	End    string `json:"end"`
-	Asleep string `json:"asleep"`
+	Mins   *int   `json:"asleepMins,omitempty"`
+	Asleep string `json:"asleep,omitempty"`
 }
 
 func istTime(at time.Time) string { return at.In(health.IST).Format("2006-01-02 15:04") }
 
 func (t *aiTools) nightTool() ai.Tool {
-	return readTool("get_night",
-		"One night in detail: start and end times (IST), time in each sleep stage, the sleep score with the factors behind it, "+
-			"every wake with its time and minutes, HRV and lowest heart rate asleep, breathing disturbances per hour against the usual, and naps. "+
-			"Use it for \"how did I sleep\" or \"why was my sleep score low\". asleepWithNaps is the night and the naps of that day together: "+
-			"it answers \"how much did I sleep today\". The date is the day you woke up: last night is today's date. "+
-			"sleep is null when no night was recorded. For sleep over many nights use get_days.",
+	about := "One night in detail: start and end times (IST), time in each sleep stage, the sleep score with the factors behind it, " +
+		"every wake with its time and length, HRV and lowest heart rate asleep, breathing disturbances per hour against the usual, and naps. " +
+		"Use it for \"how did I sleep\" or \"why was my sleep score low\". The date is the day you woke up: last night is today's date. " +
+		"sleep is null when no night was recorded. For sleep over many nights use get_days."
+	if t.reader == forAsk {
+		about += " sleep describes the longest session of the night. asleepAtNight adds every session of the night, " +
+			"and asleepWithNaps adds the naps too: it answers \"how much did I sleep today\"."
+	}
+	return readTool("get_night", about,
 		[]toolParam{dateParam("date", "The day the night ended. Leave it out for last night.").orLeaveOut()},
 		func(ctx context.Context, args dayArgs) (any, *ai.Source, error) {
 			day, err := t.dayOrToday("date", args.Date)
@@ -98,17 +133,28 @@ func (t *aiTools) readNight(ctx context.Context, day time.Time) (toolNight, erro
 	if err != nil {
 		return out, err
 	}
-	asleep := 0
+	var atNight *int
 	for _, sleep := range sleeps {
-		asleep += sleep.Row.TotalMins
-		if sleep.Row.IsNap {
-			out.Naps = append(out.Naps, toolNap{
-				Start: istTime(sleep.Row.StartedAt), End: istTime(sleep.Row.EndedAt), Asleep: health.DurationText(sleep.Row.TotalMins),
-			})
+		if !sleep.Row.IsNap {
+			if atNight == nil {
+				atNight = new(int)
+			}
+			*atNight += sleep.Row.TotalMins
+			continue
 		}
+		nap := toolNap{Start: istTime(sleep.Row.StartedAt), End: istTime(sleep.Row.EndedAt)}
+		if t.reader == forMCP {
+			nap.Mins = &sleep.Row.TotalMins
+		} else {
+			nap.Asleep = health.DurationText(sleep.Row.TotalMins)
+		}
+		out.Naps = append(out.Naps, nap)
 	}
-	if len(sleeps) > 0 {
-		out.AsleepWithNaps = new(health.DurationText(asleep))
+	if t.reader == forAsk {
+		out.nightTotal = &nightTotal{AsleepAtNight: durationOf(atNight)}
+		if total, ok := asleepByDay(sleeps)[out.Date]; ok {
+			out.AsleepWithNaps = durationOf(&total)
+		}
 	}
 	main := mainSleepMetric(sleeps)
 	if main == nil {
@@ -129,23 +175,40 @@ func (t *aiTools) readNight(ctx context.Context, day time.Time) (toolNight, erro
 	}
 	out.Sleep = &toolSleep{
 		FellAsleep: istTime(night.StartedAt), WokeUp: istTime(night.EndedAt), Score: score.Score, Band: score.Band,
-		Asleep: health.DurationText(night.TotalMins), Deep: health.DurationText(night.DeepMins),
-		Rem: health.DurationText(night.RemMins), Light: health.DurationText(night.LightMins),
-		Awake: health.DurationText(night.WakeMins), Efficiency: sleepEfficiencyPct(night),
+		Efficiency: sleepEfficiencyPct(night),
+	}
+	if t.reader == forMCP {
+		out.Sleep.stageMins = &stageMins{
+			Asleep: night.TotalMins, Deep: night.DeepMins, Rem: night.RemMins, Light: night.LightMins, Awake: night.WakeMins,
+		}
+	} else {
+		out.Sleep.stageText = &stageText{
+			Asleep: health.DurationText(night.TotalMins), Deep: health.DurationText(night.DeepMins),
+			Rem: health.DurationText(night.RemMins), Light: health.DurationText(night.LightMins),
+			Awake: health.DurationText(night.WakeMins),
+		}
 	}
 	if len(night.Stages) > 0 && !night.StagesTruncated {
 		out.Sleep.Wakes = []toolWake{}
 		for _, wake := range wakesOf(night.Stages) {
-			out.Sleep.Wakes = append(out.Sleep.Wakes, toolWake{
-				At: clockIST(wake.Start), Mins: roundOne(wake.End.Sub(wake.Start).Minutes()),
-			})
+			item, length := toolWake{At: clockIST(wake.Start)}, wake.End.Sub(wake.Start)
+			if t.reader == forMCP {
+				item.Mins = new(roundOne(length.Minutes()))
+			} else {
+				item.Time = health.SecondsText(int(length.Round(time.Second) / time.Second))
+			}
+			out.Sleep.Wakes = append(out.Sleep.Wakes, item)
 		}
 		out.Sleep.WakeCount = new(len(out.Sleep.Wakes))
 	}
 	for _, factor := range score.Factors {
-		out.Factors = append(out.Factors, toolFactor{
-			Factor: factor.Key, Time: durationOf(factor.Value), Need: durationOf(factor.Need), Rating: factor.Rating,
-		})
+		item := toolFactor{Factor: factor.Key, Rating: factor.Rating}
+		if t.reader == forMCP {
+			item.factorMins = &factorMins{Mins: factor.Value, Need: factor.Need}
+		} else {
+			item.factorText = &factorText{Time: durationOf(factor.Value), Need: durationOf(factor.Need)}
+		}
+		out.Factors = append(out.Factors, item)
 	}
 	out.Vitals = &toolVitals{HrvMs: vitals.Hrv, AvgHrBpm: vitals.HrAvgAsleep, LowestHrBpm: vitals.HrMin}
 	if vitals.HrMinAt != nil {

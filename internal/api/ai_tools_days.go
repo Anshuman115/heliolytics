@@ -11,23 +11,35 @@ import (
 	"github.com/Anshuman115/heliolytics/internal/store"
 )
 
+// A result with durations embeds the form of its reader and leaves the other
+// nil: numbers for MCP, text for Ask.
 type toolProfile struct {
-	Today            string     `json:"today"`
-	Timezone         string     `json:"timezone"`
-	AgeYears         *int       `json:"ageYears"`
-	Sex              *string    `json:"sex"`
-	HeightCm         *float64   `json:"heightCm"`
-	WeightKg         *float64   `json:"weightKg"`
-	PreferredUnits   *string    `json:"preferredUnits"`
-	WeekStart        *string    `json:"weekStart"`
-	SleepTarget      *string    `json:"sleepTarget"`
+	Today          string   `json:"today"`
+	Timezone       string   `json:"timezone"`
+	AgeYears       *int     `json:"ageYears"`
+	Sex            *string  `json:"sex"`
+	HeightCm       *float64 `json:"heightCm"`
+	WeightKg       *float64 `json:"weightKg"`
+	PreferredUnits *string  `json:"preferredUnits"`
+	WeekStart      *string  `json:"weekStart"`
+	*targetMins
+	*targetText
 	Goals            *toolGoals `json:"goals"`
 	SleepTargetBasis *string    `json:"sleepTargetBasis"`
 }
 
+type targetMins struct {
+	SleepTargetMins *int `json:"sleepTargetMins"`
+}
+
+type targetText struct {
+	SleepTarget *string `json:"sleepTarget"`
+}
+
 type toolGoals struct {
 	Steps           int32  `json:"stepsPerDay"`
-	Sleep           string `json:"sleepPerNight"`
+	SleepMins       *int32 `json:"sleepMinsPerNight,omitempty"`
+	Sleep           string `json:"sleepPerNight,omitempty"`
 	ActiveHours     int32  `json:"activeHoursPerDay"`
 	WorkoutsPerWeek int32  `json:"workoutsPerWeek"`
 	ActiveKcal      int32  `json:"activeKcalPerDay"`
@@ -54,14 +66,24 @@ func (t *aiTools) profileTool() ai.Tool {
 				PreferredUnits: profile.Units, WeekStart: profile.WeekStart,
 			}
 			target, basis := sleepTarget(goals, profile, today)
-			out.SleepTarget, out.SleepTargetBasis = durationOf(target), basis
+			out.SleepTargetBasis = basis
+			if t.reader == forMCP {
+				out.targetMins = &targetMins{target}
+			} else {
+				out.targetText = &targetText{durationOf(target)}
+			}
 			if profile.BirthDate != nil {
 				out.AgeYears = new(health.CompletedAge(today, *profile.BirthDate))
 			}
 			if goals != nil {
 				out.Goals = &toolGoals{
-					Steps: goals.Steps, Sleep: health.DurationText(int(goals.SleepMin)), ActiveHours: goals.ActiveHours,
+					Steps: goals.Steps, ActiveHours: goals.ActiveHours,
 					WorkoutsPerWeek: goals.WorkoutsPerWeek, ActiveKcal: goals.ActiveKcal,
+				}
+				if t.reader == forMCP {
+					out.Goals.SleepMins = &goals.SleepMin
+				} else {
+					out.Goals.Sleep = health.DurationText(int(goals.SleepMin))
 				}
 			}
 			return out, &ai.Source{Kind: ai.SourceProfile, Label: "Profile and goals"}, nil
@@ -97,8 +119,26 @@ type toolReading struct {
 }
 
 type toolDaySleep struct {
-	Score          *int    `json:"score"`
-	Band           *string `json:"band"`
+	Score *int    `json:"score"`
+	Band  *string `json:"band"`
+	*daySleepMins
+	*daySleepText
+	EfficiencyPct *int `json:"efficiencyPct"`
+	Naps          int  `json:"naps"`
+}
+
+// asleepMins is the night only; shortOfTargetMins counts the naps too.
+type daySleepMins struct {
+	Asleep        *int `json:"asleepMins"`
+	Deep          *int `json:"deepMins"`
+	Rem           *int `json:"remMins"`
+	Light         *int `json:"lightMins"`
+	Awake         *int `json:"awakeMins"`
+	InBed         *int `json:"inBedMins"`
+	ShortOfTarget *int `json:"shortOfTargetMins"`
+}
+
+type daySleepText struct {
 	AsleepWithNaps *string `json:"asleepWithNaps"`
 	AsleepAtNight  *string `json:"asleepAtNight"`
 	Deep           *string `json:"deep"`
@@ -106,8 +146,6 @@ type toolDaySleep struct {
 	Light          *string `json:"light"`
 	Awake          *string `json:"awake"`
 	InBed          *string `json:"inBed"`
-	EfficiencyPct  *int    `json:"efficiencyPct"`
-	Naps           int     `json:"naps"`
 	ShortOfTarget  *string `json:"shortOfTargetWithNaps"`
 }
 
@@ -141,12 +179,15 @@ type dayArgs struct {
 }
 
 func (t *aiTools) dayTool() ai.Tool {
-	return readTool("get_day",
-		"Everything about one day: recovery score with its verdict (Push, Train, Easy or Rest) and what holds it back, "+
-			"a sleep summary with the total including naps, overnight signals (HRV, resting heart rate, breathing, skin temperature) against the usual band, "+
-			"steps, load, calories, stress and the check-in (1 poor to 5 great). Use it for \"how am I today\" or \"why is my recovery low\". "+
-			"For several days use get_days. For bed times, wakes and sleep detail use get_night. "+
-			"The night belongs to the day you wake up.",
+	about := "Everything about one day: recovery score with its verdict (Push, Train, Easy or Rest) and what holds it back, " +
+		"a sleep summary, overnight signals (HRV, resting heart rate, breathing, skin temperature) against the usual band, " +
+		"steps, load, calories, stress and the check-in (1 poor to 5 great). Use it for \"how am I today\" or \"why is my recovery low\". " +
+		"For several days use get_days. For bed times, wakes and sleep detail use get_night. " +
+		"The night belongs to the day you wake up."
+	if t.reader == forAsk {
+		about += " asleepWithNaps is the night and the naps of that day together."
+	}
+	return readTool("get_day", about,
 		[]toolParam{dateParam("date", "The day. Leave it out for today.").orLeaveOut()},
 		func(ctx context.Context, args dayArgs) (any, *ai.Source, error) {
 			day, err := t.dayOrToday("date", args.Date)
@@ -212,11 +253,19 @@ func (t *aiTools) readDay(ctx context.Context, day time.Time) (toolDay, error) {
 				toolReading{Name: reading.Name, Effect: reading.Effect})
 		}
 	}
-	out.Sleep = &toolDaySleep{
-		Score: row.SleepScore, AsleepWithNaps: durationOf(row.asleepWithNapsMins), AsleepAtNight: durationOf(row.SleepMins),
-		Deep: durationOf(row.SleepDeepMins), Rem: durationOf(row.SleepRemMins), Light: durationOf(row.SleepLightMins),
-		Awake: durationOf(row.SleepWakeMins), InBed: durationOf(row.TimeInBedMins),
-		EfficiencyPct: row.SleepEfficiencyPct, Naps: row.NapCount, ShortOfTarget: durationOf(row.SleepDebtMin),
+	out.Sleep = &toolDaySleep{Score: row.SleepScore, EfficiencyPct: row.SleepEfficiencyPct, Naps: row.NapCount}
+	if t.reader == forMCP {
+		out.Sleep.daySleepMins = &daySleepMins{
+			Asleep: row.SleepMins, Deep: row.SleepDeepMins, Rem: row.SleepRemMins, Light: row.SleepLightMins,
+			Awake: row.SleepWakeMins, InBed: row.TimeInBedMins, ShortOfTarget: row.SleepDebtMin,
+		}
+	} else {
+		out.Sleep.daySleepText = &daySleepText{
+			AsleepWithNaps: durationOf(row.asleepWithNapsMins), AsleepAtNight: durationOf(row.SleepMins),
+			Deep: durationOf(row.SleepDeepMins), Rem: durationOf(row.SleepRemMins), Light: durationOf(row.SleepLightMins),
+			Awake: durationOf(row.SleepWakeMins), InBed: durationOf(row.TimeInBedMins),
+			ShortOfTarget: durationOf(row.SleepDebtMin),
+		}
 	}
 	if row.SleepScore != nil {
 		out.Sleep.Band = new(sleepBand(*row.SleepScore))
@@ -299,7 +348,7 @@ func (t *aiTools) daysTool() ai.Tool {
 			"Today is still running, so its steps, calories, load and stress can grow.",
 		[]toolParam{metricsParam(metricGuide()), dateParam("from", "First day."), dateParam("to", "Last day.")},
 		func(ctx context.Context, args daysArgs) (any, *ai.Source, error) {
-			metrics, err := metricsOf(args.Metrics)
+			metrics, err := t.metricsOf(args.Metrics)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -374,7 +423,7 @@ func (t *aiTools) comparePeriodsTool() ai.Tool {
 			dateParam("compareTo", "Last day of the period to compare with."),
 		},
 		func(ctx context.Context, args comparePeriodsArgs) (any, *ai.Source, error) {
-			metrics, err := metricsOf(args.Metrics)
+			metrics, err := t.metricsOf(args.Metrics)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -457,7 +506,7 @@ func (t *aiTools) trendTool() ai.Tool {
 			"For single days use get_days. For the exact change between two ranges use compare_periods.",
 		[]toolParam{metricParam(), dateParam("to", "Last day of the 52 weeks. Leave it out for today.").orLeaveOut()},
 		func(ctx context.Context, args trendArgs) (any, *ai.Source, error) {
-			metric, err := metricOf(args.Metric)
+			metric, err := t.metric(args.Metric)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -520,7 +569,7 @@ func (t *aiTools) unusualDaysTool() ai.Tool {
 			"For all signals of one day use get_day.",
 		[]toolParam{metricParam(), dateParam("from", "First day."), dateParam("to", "Last day.")},
 		func(ctx context.Context, args unusualArgs) (any, *ai.Source, error) {
-			metric, err := metricOf(args.Metric)
+			metric, err := t.metric(args.Metric)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -549,7 +598,13 @@ func (t *aiTools) unusualDaysTool() ai.Tool {
 					continue
 				}
 				out.DaysChecked++
-				side := compareBandSide(*value, *low, *high)
+				// Ask compares what it shows, so a value that reads the same as
+				// its bound is not listed. MCP compares the exact numbers.
+				at, floor, ceiling := value, low, high
+				if t.reader == forAsk {
+					at, floor, ceiling = metric.number(value).value, metric.number(low).value, metric.number(high).value
+				}
+				side := compareBandSide(*at, *floor, *ceiling)
 				switch side {
 				case "above":
 					out.Above++

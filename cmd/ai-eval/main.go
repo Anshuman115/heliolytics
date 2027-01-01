@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,12 +81,7 @@ func run(ctx context.Context, args []string, env func(string) string, stdout, st
 		return exitInvalid
 	}
 
-	var chosen []question
-	for _, q := range questions {
-		if strings.Contains(q.name, *only) {
-			chosen = append(chosen, q)
-		}
-	}
+	chosen := choose(*only)
 	if len(chosen) == 0 {
 		fmt.Fprintf(stderr, "ai-eval: no question named %q\n", *only)
 		return exitInvalid
@@ -97,8 +93,36 @@ func run(ctx context.Context, args []string, env func(string) string, stdout, st
 	return exitOK
 }
 
-// evaluate asks every question in a new conversation and returns how many
-// answers failed.
+// choose keeps the questions whose name holds only, after the earlier turns of
+// their chat.
+func choose(only string) []question {
+	var chosen []question
+	first, next := 0, 0
+	for i, q := range questions {
+		if !q.connected {
+			first = i
+		}
+		if strings.Contains(q.name, only) {
+			chosen = append(chosen, questions[max(first, next):i+1]...)
+			next = i + 1
+		}
+	}
+	return chosen
+}
+
+// latestDay is the last day a tool call reads, or "".
+func latestDay(tool string, args json.RawMessage) string {
+	var asked struct{ Date, To, CompareTo string }
+	_ = json.Unmarshal(args, &asked) // the tool itself reports wrong arguments
+	day := max(asked.Date, asked.To, asked.CompareTo)
+	if day == "" && slices.Contains([]string{"get_day", "get_night", "get_temperature"}, tool) {
+		return madeUpToday
+	}
+	return day
+}
+
+// evaluate asks every question, a connected one in the chat so far, and returns
+// how many answers failed.
 func evaluate(ctx context.Context, model ai.Model, questions []question, out io.Writer) int {
 	failed := 0
 	var usage ai.Usage
@@ -106,13 +130,18 @@ func evaluate(ctx context.Context, model ai.Model, questions []question, out io.
 	if err != nil {
 		panic(err)
 	}
+	var chat []ai.Message
 	for _, q := range questions {
-		lookups := 0
+		if q.connected {
+			q.history = chat
+		}
+		lookups, latest := 0, ""
 		tools := madeUpTools()
 		for i := range tools {
-			run := tools[i].Run
+			name, run := tools[i].Name, tools[i].Run
 			tools[i].Run = func(ctx context.Context, args json.RawMessage) (ai.Output, error) {
 				lookups++
+				latest = max(latest, latestDay(name, args))
 				return run(ctx, args)
 			}
 		}
@@ -125,7 +154,16 @@ func evaluate(ctx context.Context, model ai.Model, questions []question, out io.
 		usage.InputTokens += answer.Usage.InputTokens
 		usage.OutputTokens += answer.Usage.OutputTokens
 
+		chat = q.history
+		if answer.Text != "" {
+			chat = append(slices.Clip(chat), ai.Message{Role: ai.RoleUser, Text: q.text},
+				ai.Message{Role: ai.RoleAssistant, Text: answer.Text})
+		}
+
 		problems := q.problems(answer.Text, lookups)
+		if q.until != "" && latest > q.until {
+			problems = append(problems, "looked past "+q.until+": "+latest)
+		}
 		if err != nil {
 			problems = append(problems, "error: "+err.Error())
 		}

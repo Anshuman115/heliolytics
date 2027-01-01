@@ -106,9 +106,14 @@ func (f *briefFacts) Morning(ctx context.Context, day time.Time) (briefs.Morning
 		return out, err
 	}
 
+	// Last night is the main session throughout: the day's totals and debt also
+	// count other sessions and naps.
 	in := briefs.MorningInput{
-		Weekday:   day.Weekday().String(),
-		LastNight: briefs.Night{FellAsleep: clockIST(night.StartedAt), WokeUp: clockIST(night.EndedAt), NeedMin: need},
+		Weekday: day.Weekday().String(),
+		LastNight: briefs.Night{
+			FellAsleep: clockIST(night.StartedAt), WokeUp: clockIST(night.EndedAt), NeedMin: need,
+			AsleepMin: &night.TotalMins, ShortByMin: sleepShortfall(need, &night.TotalMins),
+		},
 		Signals:   []briefs.Signal{},
 		Yesterday: briefs.Yesterday{JournalTags: []string{}},
 	}
@@ -121,7 +126,7 @@ func (f *briefFacts) Morning(ctx context.Context, day time.Time) (briefs.Morning
 		in.Readiness = briefs.Readiness{
 			Score: row.Readiness, Average: row.RecoveryBaseline.Average, Band: row.ReadinessBand, Verdict: row.Verdict,
 		}
-		in.LastNight.AsleepMin, in.LastNight.ShortByMin, in.LastNight.SleepScore = row.SleepMins, row.SleepDebtMin, row.SleepScore
+		in.LastNight.SleepScore = row.SleepScore
 	}
 	for _, signal := range normal.Signals {
 		if signal.Today == nil {
