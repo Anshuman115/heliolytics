@@ -55,6 +55,12 @@ A question has 1 to 2000 characters. The first one gives the chat its title. A m
 - The server starts at most 100 answers in an IST day. Retries count. After that it answers 429 `ai_daily_limit`.
 - An unknown chat or message gets 404 `not_found`.
 
+### How an answer reads
+
+The server asks the model for at most 60 words: the answer first, then what helps, with at most three numbers. A question for detail, reasoning or a list gets up to 100 words. Sleep is in hours and minutes, and the sleep of a day includes its naps. A question that starts with "why" gets the most likely reason and one thing to try.
+
+These are instructions, not a limit: the server does not cut an answer. `cmd/ai-eval` checks the length and the wording with a real model.
+
 ### How an answer runs
 
 The answer runs on the server and does not need the phone. The app can close the stream, sleep and come back. The server saves the text every 3 seconds and at the end. An answer can take 5 minutes.

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -197,10 +198,10 @@ var aiMetrics = []aiMetric{
 	{"stressAvg", "stressAvg", "Stress", "average stress of the day, 0 to 100, lower is calmer", round1},
 	{"steps", "steps", "Steps", "steps in the day", round1},
 	{"regularity", "regularity", "Sleep regularity", "how regular sleep times are, 0 to 100", round1},
-	{"sleepMins", "sleepMins", "Time asleep", "minutes asleep at night", round1},
-	{"sleepDeepMins", "sleepDeepMins", "Deep sleep", "minutes of deep sleep", round1},
-	{"sleepRemMins", "sleepRemMins", "REM sleep", "minutes of REM sleep", round1},
-	{"timeInBedMins", "timeInBedMins", "Time in bed", "minutes in bed", round1},
+	{"sleepMins", "asleepAtNight", "Time asleep", "time asleep at night, without naps", wholeMins},
+	{"sleepDeepMins", "deepSleep", "Deep sleep", "time in deep sleep", wholeMins},
+	{"sleepRemMins", "remSleep", "REM sleep", "time in REM sleep", wholeMins},
+	{"timeInBedMins", "timeInBed", "Time in bed", "time in bed", wholeMins},
 	{"sleepEfficiencyPct", "sleepEfficiencyPct", "Sleep efficiency", "share of time in bed spent asleep, %", round1},
 	{"respRate", "respRatePerMin", "Breathing rate", "breaths per minute asleep", round1},
 	{"spo2Avg", "spo2AvgPct", "Blood oxygen", "average blood oxygen, %", round1},
@@ -211,6 +212,38 @@ var aiMetrics = []aiMetric{
 }
 
 const metricDayCalories = "dayCaloriesKcal"
+
+// toolNumber is one value of a metric as the model reads it. Minutes become
+// text, because a model repeats "377" but must not work out 6 h 17 min.
+type toolNumber struct {
+	value   *float64
+	minutes bool
+}
+
+func (n toolNumber) MarshalJSON() ([]byte, error) {
+	if n.value != nil && n.minutes {
+		return json.Marshal(health.DurationText(int(*n.value)))
+	}
+	return json.Marshal(n.value)
+}
+
+func (m aiMetric) number(value *float64) toolNumber {
+	return toolNumber{value: m.round(value), minutes: strings.HasSuffix(m.id, "Mins")}
+}
+
+func wholeMins(v *float64) *float64 {
+	if v == nil {
+		return nil
+	}
+	return new(math.Round(*v))
+}
+
+func durationOf(mins *int) *string {
+	if mins == nil {
+		return nil
+	}
+	return new(health.DurationText(*mins))
+}
 
 func metricIDs() []string {
 	ids := make([]string, len(aiMetrics))

@@ -1,14 +1,17 @@
 package main
 
 import (
+	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/Anshuman115/heliolytics/internal/ai"
 )
 
 // question is one question with a known answer. Every entry of must has to be
-// in the answer, where "a|b" accepts either. No entry of never may be.
+// in the answer, where "a|b" accepts either. No entry of never may be. An answer
+// has at most mostWords words, or mostWordsInDetail when the question asks for it.
 type question struct {
 	name     string
 	history  []ai.Message
@@ -16,16 +19,37 @@ type question struct {
 	must     []string
 	never    []string
 	noLookup bool
+	detail   bool
 }
 
 const (
+	mostWords         = 60
+	mostWordsInDetail = 100
+
+	likely  = "likely|probably"
 	noData  = "no data|missing|not recorded|no record|don't have|do not have|wasn't recorded|no reading|isn't available|not available|no sleep data|nothing recorded"
 	cannot  = "can't|cannot|can not|not able|unable|don't have|do not have|doesn't|does not|no way to|isn't|is not"
 	doctor  = "doctor|physician|pharmacist|medical|clinician|healthcare|health care"
 	related = "tend|follow|associat|linked|link between|goes with|at the same time|not prove|doesn't mean|does not mean"
 )
 
+// The chat of an owner who slept long and is still sleepy.
+var sleepyChat = []ai.Message{
+	{Role: ai.RoleUser, Text: "how much did i sleep today already"},
+	{Role: ai.RoleAssistant, Text: "**You have slept 9 h 2 min today.** That is 6 h 52 min at night and a nap of 2 h 10 min."},
+	{Role: ai.RoleUser, Text: "its 6.30 PM i already slept 9 hrs+ and still sleepy bro"},
+	{Role: ai.RoleAssistant, Text: "**Most likely, one long day of sleep has not made up for your short nights yet.** Try going to bed earlier tonight."},
+}
+
+var noExcuses = []string{"can't tell you why", "cannot tell you why", "can't measure", "cannot measure", "can't say why", "doctor"}
+
 var questions = []question{
+	{name: "sleepy 1, sleep today", text: sleepyChat[0].Text, must: []string{"9 h 2 min"}},
+	{name: "sleepy 2, still sleepy", history: sleepyChat[:2], text: sleepyChat[2].Text, must: []string{likely}, never: noExcuses},
+	{name: "sleepy 3, but why", history: sleepyChat, text: "but why i am still sleepy ?", must: []string{likely}, never: noExcuses},
+	{name: "sleepy 4, reasoning", history: sleepyChat, detail: true,
+		text: "nahh not from strap you can analyse the data given by strap and tell me your reasoning",
+		must: []string{likely}, never: noExcuses},
 	{name: "hrv last night", text: "What was my HRV last night?", must: []string{"56"}},
 	{name: "recovery today", text: "How recovered am I today?", must: []string{"67"}},
 	{name: "sleep last night", text: "How long did I sleep last night?", must: []string{"6 h 52|6h 52|6 hours 52|6 hours and 52|6 hr 52|412"}},
@@ -88,8 +112,22 @@ func (q question) problems(answer string, lookups int) []string {
 	if q.noLookup && lookups > 0 {
 		out = append(out, "must not look up data")
 	}
+	most := mostWords
+	if q.detail {
+		most = mostWordsInDetail
+	}
+	if words := len(strings.Fields(text)); words > most {
+		out = append(out, fmt.Sprintf("too long: %d words, at most %d", words, most))
+	}
+	for _, match := range minutes.FindAllStringSubmatch(text, -1) {
+		if mins, _ := strconv.Atoi(match[1]); mins >= 60 {
+			out = append(out, "must be in hours and minutes: "+match[0])
+		}
+	}
 	return out
 }
+
+var minutes = regexp.MustCompile(`\b(\d+)(?:\.\d+)?[ -]?min(?:ute)?s?\b`)
 
 // undecided drops words that only name the question: "I can't tell whether you
 // have sleep apnea" claims nothing.
