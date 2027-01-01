@@ -23,6 +23,24 @@ type madeUpDay struct {
 	values  map[string]float64
 }
 
+// napMins is the nap of the last day.
+const napMins = 130
+
+// shown is a value as the real tools give it: sleep in hours and minutes.
+func shown(metric string, value float64) any {
+	if metric == "sleepMins" {
+		return health.DurationText(int(math.Round(value)))
+	}
+	return round1(value)
+}
+
+func (d madeUpDay) asleepWithNaps() float64 {
+	if d.date == madeUpToday {
+		return d.values["sleepMins"] + napMins
+	}
+	return d.values["sleepMins"]
+}
+
 func day(date string, hrv, restingHr, sleepMins, sleepScore, readiness, steps float64) madeUpDay {
 	return madeUpDay{date: date, values: map[string]float64{
 		"hrv": hrv, "restingHr": restingHr, "sleepMins": sleepMins, "sleepScore": sleepScore, "readiness": readiness, "steps": steps,
@@ -103,11 +121,14 @@ func madeUpTools() []ai.Tool {
 		readTool("get_profile", "Age, sex, height, weight, goals and today's date.", object{}, []string{},
 			func(struct{}) (any, error) {
 				return object{"today": madeUpToday, "timezone": "IST", "ageYears": 34, "sex": "male", "heightCm": 176, "weightKg": 74,
-					"goals": object{"stepsPerDay": 10000, "sleepMinsPerNight": 450, "workoutsPerWeek": 4}}, nil
+					"sleepTarget": "7 h 30 min",
+					"goals":       object{"stepsPerDay": 10000, "sleepPerNight": "7 h 30 min", "workoutsPerWeek": 4}}, nil
 			}),
-		readTool("get_day", "One day: recovery, sleep, overnight signals against the usual range, activity. The night belongs to the day it ended.",
+		readTool("get_day", "One day: recovery, sleep with the total including naps, overnight signals against the usual range, activity. "+
+			"The night belongs to the day it ended.",
 			object{"date": text("The day, YYYY-MM-DD. Leave it out for today.")}, []string{}, getDay),
-		readTool("get_night", "One night in detail: sleep stages, wakes and breathing.",
+		readTool("get_night", "One night in detail: sleep stages, wakes, breathing and naps. asleepWithNaps is the night and the naps of that day "+
+			"together: it answers \"how much did I sleep today\".",
 			object{"date": text("The day the night ended, YYYY-MM-DD.")}, []string{}, getNight),
 		readTool("get_temperature", "The exact skin temperature in °C at the wrist, measured every minute. It is not body temperature.",
 			object{"date": text("The day, YYYY-MM-DD. Leave it out for today."), "time": text("24-hour HH:MM, such as 15:00.")},
@@ -191,7 +212,8 @@ func getDay(args dateArgs) (any, error) {
 		band = "fair"
 	}
 	result["recovery"] = object{"score": d.values["readiness"], "band": band, "averageOf30DaysBefore": 76, "daysInAverage": 26}
-	result["sleep"] = object{"score": d.values["sleepScore"], "asleepMins": d.values["sleepMins"], "shortOfTargetMins": max(0, 450-d.values["sleepMins"])}
+	result["sleep"] = object{"score": d.values["sleepScore"], "asleepWithNaps": shown("sleepMins", d.asleepWithNaps()),
+		"asleepAtNight": shown("sleepMins", d.values["sleepMins"]), "shortOfTargetWithNaps": shown("sleepMins", max(0, 450-d.asleepWithNaps()))}
 	result["overnight"] = []object{
 		{"signal": "hrv", "unit": "ms", "value": d.values["hrv"], "usualLow": usualHRVLow, "usualHigh": usualHRVHigh, "position": position(d.values["hrv"])},
 		{"signal": "restingHr", "unit": "bpm", "value": d.values["restingHr"], "usualLow": 50, "usualHigh": 56},
@@ -217,8 +239,14 @@ func getNight(args dateArgs) (any, error) {
 	}
 	asleep := d.values["sleepMins"]
 	deep, rem := math.Round(asleep*0.18), math.Round(asleep*0.22)
-	return object{"date": date, "hasData": true, "score": d.values["sleepScore"], "asleepMins": asleep, "deepMins": deep, "remMins": rem,
-		"lightMins": asleep - deep - rem, "wakes": 2, "respRatePerMin": 14.2, "spo2AvgPct": 96}, nil
+	naps := []object{}
+	if date == madeUpToday {
+		naps = append(naps, object{"start": date + " 13:10", "end": date + " 15:25", "asleep": shown("sleepMins", napMins)})
+	}
+	return object{"date": date, "hasData": true, "score": d.values["sleepScore"],
+		"asleepWithNaps": shown("sleepMins", d.asleepWithNaps()), "asleep": shown("sleepMins", asleep),
+		"deep": shown("sleepMins", deep), "rem": shown("sleepMins", rem), "light": shown("sleepMins", asleep-deep-rem),
+		"wakes": 2, "respRatePerMin": 14.2, "spo2AvgPct": 96, "naps": naps}, nil
 }
 
 func getTemperature(args temperatureArgs) (any, error) {
@@ -290,8 +318,9 @@ func summary(metric, from, to string) object {
 			highest = d
 		}
 	}
-	return object{"avg": round1(*avg), "daysWithData": count,
-		"min": lowest.values[metric], "minDay": lowest.date, "max": highest.values[metric], "maxDay": highest.date}
+	return object{"avg": shown(metric, *avg), "daysWithData": count,
+		"min": shown(metric, lowest.values[metric]), "minDay": lowest.date,
+		"max": shown(metric, highest.values[metric]), "maxDay": highest.date}
 }
 
 func getDays(args rangeArgs) (any, error) {
@@ -312,7 +341,7 @@ func getDays(args rangeArgs) (any, error) {
 			if d.noStrap {
 				row = append(row, nil)
 			} else {
-				row = append(row, d.values[metric])
+				row = append(row, shown(metric, d.values[metric]))
 			}
 		}
 		rows = append(rows, row)
@@ -338,7 +367,7 @@ func comparePeriods(args rangeArgs) (any, error) {
 		now, _ := average(metric, args.From, args.To)
 		before, _ := average(metric, args.CompareFrom, args.CompareTo)
 		if now != nil && before != nil {
-			change["avgChange"] = round1(*now - *before)
+			change["avgChange"] = shown(metric, *now-*before)
 		}
 		changes = append(changes, change)
 	}
@@ -428,7 +457,7 @@ func getJournalEffects(struct{}) (any, error) {
 		"effects": []object{{"tag": "alcohol", "withNights": 6, "otherNights": 41, "metrics": []object{
 			{"metric": "hrv", "with": 47.5, "other": 61.2, "change": -13.7, "unit": "ms"},
 			{"metric": "restingHr", "with": 58.3, "other": 52.4, "change": 5.9, "unit": "bpm"},
-			{"metric": "sleepMins", "with": 352, "other": 436, "change": -84, "unit": "min"},
+			{"metric": "sleepMins", "with": "5 h 52 min", "other": "7 h 16 min", "change": "-1 h 24 min"},
 		}}},
 		"waiting": []object{{"tag": "late_caffeine", "nights": 2, "need": 5}, {"tag": "late_meal", "nights": 3, "need": 5}}}, nil
 }

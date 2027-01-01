@@ -163,6 +163,54 @@ func TestTemperatureTool(t *testing.T) {
 	}
 }
 
+// The night is 6 h 17 min and the nap 2 h 50 min. The next day has only a nap.
+func TestSleepToolsGiveTheTotalWithNaps(t *testing.T) {
+	st := testStore(t)
+	seedSession(t, st, "naps")
+	seed(t, st, `INSERT INTO daily_metrics (day_key, sleep_mins, nap_count) VALUES ('2026-12-24', 377, 1), ('2026-12-25', NULL, 1)`)
+	seed(t, st, `INSERT INTO sleep_sessions
+		(started_at, ended_at, day_key, is_nap, total_mins, deep_mins, rem_mins, light_mins, wake_mins,
+		 stages, stages_truncated, observed_at, session_id)
+		SELECT at::timestamptz, at::timestamptz + mins * interval '1 minute', day::date, nap, mins, 0, 0, mins, 0, '[]'::jsonb, false, now(), 'naps'
+		FROM (VALUES ('2026-12-24 02:34+05:30', '2026-12-24', false, 377), ('2026-12-24 12:22+05:30', '2026-12-24', true, 170),
+			('2026-12-25 14:00+05:30', '2026-12-25', true, 45)) v(at, day, nap, mins)`)
+	tools := toolsAt(st, toolsNow)
+	for _, tc := range []struct{ tool, args, want string }{
+		{"get_day", `{"date":"2026-12-24"}`, `"asleepWithNaps":"9 h 7 min","asleepAtNight":"6 h 17 min"`},
+		{"get_night", `{"date":"2026-12-24"}`, `"asleepWithNaps":"9 h 7 min"`},
+		{"get_night", `{"date":"2026-12-24"}`, `"asleep":"2 h 50 min"`},
+		{"get_day", `{"date":"2026-12-25"}`, `"asleepWithNaps":"45 min","asleepAtNight":null`},
+		{"get_night", `{"date":"2026-12-25"}`, `"asleepWithNaps":"45 min","sleep":null`},
+		{"get_night", `{"date":"2026-12-26"}`, `"asleepWithNaps":null,"sleep":null`},
+	} {
+		out, err := tools[tc.tool].Run(t.Context(), json.RawMessage(tc.args))
+		if err != nil {
+			t.Fatalf("%s %s: %v", tc.tool, tc.args, err)
+		}
+		if got := string(out.Value.(json.RawMessage)); !strings.Contains(got, tc.want) {
+			t.Errorf("%s %s has no %s: %s", tc.tool, tc.args, tc.want, got)
+		}
+	}
+}
+
+// 367.5 and 440.4 minutes: the change is that of the two averages as shown.
+func TestSleepAveragesAreHoursAndMinutes(t *testing.T) {
+	metric, err := metricOf("sleepMins")
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := periodChange(metric, toolSummary{Avg: metric.number(new(367.5))}, toolSummary{Avg: metric.number(new(440.4))})
+	got, err := json.Marshal(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"avg":"6 h 8 min"`, `"avg":"7 h 20 min"`, `"avgChange":"-1 h 12 min"`, `"min":null`} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("no %s in %s", want, got)
+		}
+	}
+}
+
 func TestRangeLabel(t *testing.T) {
 	today := health.DayOf(toolsNow)
 	for _, tc := range []struct{ from, to, want string }{

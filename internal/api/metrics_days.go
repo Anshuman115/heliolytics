@@ -74,6 +74,7 @@ type dayMetric struct {
 	SleepDebtMin        *int                  `json:"sleepDebtMin"`
 	HrvSdnn             *hrvSdnnSummary       `json:"hrvSdnn"`
 	StrapReadiness      *store.StrapReadiness `json:"strapReadiness"`
+	asleepWithNapsMins  *int
 }
 
 // nightReadings compares the night's readings with the prior nights. Its status
@@ -201,6 +202,7 @@ func dayMetricOf(row store.DayMetric, sdnnByDay map[string]store.SdnnDay, ctx da
 		SleepDebtMin:        ctx.sleepDebt(row.DayKey),
 		HrvSdnn:             sdnnSummary(row.DayKey, sdnnByDay),
 		StrapReadiness:      row.Strap,
+		asleepWithNapsMins:  ctx.asleepWithNaps(row.DayKey),
 	}
 }
 
@@ -228,11 +230,19 @@ func newDaysContext(rows []store.DayMetric, sleeps []store.SleepMetric, target *
 	return ctx
 }
 
-func (c daysContext) sleepDebt(dayKey string) *int {
-	if c.sleepTarget == nil || !c.hasSleep[dayKey] {
+func (c daysContext) asleepWithNaps(dayKey string) *int {
+	if !c.hasSleep[dayKey] {
 		return nil
 	}
-	debt := *c.sleepTarget - c.asleepMins[dayKey]
+	return new(c.asleepMins[dayKey])
+}
+
+func (c daysContext) sleepDebt(dayKey string) *int {
+	asleep := c.asleepWithNaps(dayKey)
+	if c.sleepTarget == nil || asleep == nil {
+		return nil
+	}
+	debt := *c.sleepTarget - *asleep
 	if debt < 0 {
 		debt = 0
 	}

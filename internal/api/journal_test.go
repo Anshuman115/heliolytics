@@ -151,8 +151,17 @@ func TestJournalTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if effects := out.Value.(journalEffectsResponse); len(effects.Effects) != 1 || out.Source.Kind != "journal" {
-		t.Fatalf("effects = %+v source = %+v", effects, out.Source)
+	effects, err := json.Marshal(out.Value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`{"metric":"hrv","with":40,"other":50.1,"change":-10,"unit":"ms"}`,
+		`{"metric":"sleepMins","with":"6 h 40 min","other":"7 h 17 min","change":"-37 min"}`,
+	} {
+		if !strings.Contains(string(effects), want) || out.Source.Kind != "journal" {
+			t.Errorf("no %s in %s, source = %+v", want, effects, out.Source)
+		}
 	}
 	for i := range 30 {
 		if err := st.PutJournal(t.Context(), health.Day(2026, time.October, 1+i), []string{"travel"}, strings.Repeat("n", 500)); err != nil {

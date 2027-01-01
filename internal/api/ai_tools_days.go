@@ -20,23 +20,23 @@ type toolProfile struct {
 	WeightKg         *float64   `json:"weightKg"`
 	PreferredUnits   *string    `json:"preferredUnits"`
 	WeekStart        *string    `json:"weekStart"`
-	SleepTargetMins  *int       `json:"sleepTargetMins"`
+	SleepTarget      *string    `json:"sleepTarget"`
 	Goals            *toolGoals `json:"goals"`
 	SleepTargetBasis *string    `json:"sleepTargetBasis"`
 }
 
 type toolGoals struct {
-	Steps           int32 `json:"stepsPerDay"`
-	SleepMins       int32 `json:"sleepMinsPerNight"`
-	ActiveHours     int32 `json:"activeHoursPerDay"`
-	WorkoutsPerWeek int32 `json:"workoutsPerWeek"`
-	ActiveKcal      int32 `json:"activeKcalPerDay"`
+	Steps           int32  `json:"stepsPerDay"`
+	Sleep           string `json:"sleepPerNight"`
+	ActiveHours     int32  `json:"activeHoursPerDay"`
+	WorkoutsPerWeek int32  `json:"workoutsPerWeek"`
+	ActiveKcal      int32  `json:"activeKcalPerDay"`
 }
 
 func (t *aiTools) profileTool() ai.Tool {
 	return readTool("get_profile",
 		"Who the owner is and what they aim for: today's date (IST), age, sex, height, weight, daily and weekly goals, "+
-			"and the sleep target in minutes that the sleep score uses. Use it first when you need today's date or a goal. It has no measurements.",
+			"and the sleep target that the sleep score uses. Use it first when you need today's date or a goal. It has no measurements.",
 		nil,
 		func(ctx context.Context, _ struct{}) (any, *ai.Source, error) {
 			profile, err := t.metrics.st.GetProfile(ctx)
@@ -53,13 +53,14 @@ func (t *aiTools) profileTool() ai.Tool {
 				Sex: profile.Sex, HeightCm: profile.HeightCm, WeightKg: profile.WeightKg,
 				PreferredUnits: profile.Units, WeekStart: profile.WeekStart,
 			}
-			out.SleepTargetMins, out.SleepTargetBasis = sleepTarget(goals, profile, today)
+			target, basis := sleepTarget(goals, profile, today)
+			out.SleepTarget, out.SleepTargetBasis = durationOf(target), basis
 			if profile.BirthDate != nil {
 				out.AgeYears = new(health.CompletedAge(today, *profile.BirthDate))
 			}
 			if goals != nil {
 				out.Goals = &toolGoals{
-					Steps: goals.Steps, SleepMins: goals.SleepMin, ActiveHours: goals.ActiveHours,
+					Steps: goals.Steps, Sleep: health.DurationText(int(goals.SleepMin)), ActiveHours: goals.ActiveHours,
 					WorkoutsPerWeek: goals.WorkoutsPerWeek, ActiveKcal: goals.ActiveKcal,
 				}
 			}
@@ -96,17 +97,18 @@ type toolReading struct {
 }
 
 type toolDaySleep struct {
-	Score             *int    `json:"score"`
-	Band              *string `json:"band"`
-	AsleepMins        *int    `json:"asleepMins"`
-	DeepMins          *int    `json:"deepMins"`
-	RemMins           *int    `json:"remMins"`
-	LightMins         *int    `json:"lightMins"`
-	AwakeMins         *int    `json:"awakeMins"`
-	InBedMins         *int    `json:"inBedMins"`
-	EfficiencyPct     *int    `json:"efficiencyPct"`
-	Naps              int     `json:"naps"`
-	ShortOfTargetMins *int    `json:"shortOfTargetMins"`
+	Score          *int    `json:"score"`
+	Band           *string `json:"band"`
+	AsleepWithNaps *string `json:"asleepWithNaps"`
+	AsleepAtNight  *string `json:"asleepAtNight"`
+	Deep           *string `json:"deep"`
+	Rem            *string `json:"rem"`
+	Light          *string `json:"light"`
+	Awake          *string `json:"awake"`
+	InBed          *string `json:"inBed"`
+	EfficiencyPct  *int    `json:"efficiencyPct"`
+	Naps           int     `json:"naps"`
+	ShortOfTarget  *string `json:"shortOfTargetWithNaps"`
 }
 
 type toolOvernight struct {
@@ -141,7 +143,7 @@ type dayArgs struct {
 func (t *aiTools) dayTool() ai.Tool {
 	return readTool("get_day",
 		"Everything about one day: recovery score with its verdict (Push, Train, Easy or Rest) and what holds it back, "+
-			"a sleep summary, overnight signals (HRV, resting heart rate, breathing, skin temperature) against the usual band, "+
+			"a sleep summary with the total including naps, overnight signals (HRV, resting heart rate, breathing, skin temperature) against the usual band, "+
 			"steps, load, calories, stress and the check-in (1 poor to 5 great). Use it for \"how am I today\" or \"why is my recovery low\". "+
 			"For several days use get_days. For bed times, wakes and sleep detail use get_night. "+
 			"The night belongs to the day you wake up.",
@@ -211,9 +213,10 @@ func (t *aiTools) readDay(ctx context.Context, day time.Time) (toolDay, error) {
 		}
 	}
 	out.Sleep = &toolDaySleep{
-		Score: row.SleepScore, AsleepMins: row.SleepMins, DeepMins: row.SleepDeepMins, RemMins: row.SleepRemMins,
-		LightMins: row.SleepLightMins, AwakeMins: row.SleepWakeMins, InBedMins: row.TimeInBedMins,
-		EfficiencyPct: row.SleepEfficiencyPct, Naps: row.NapCount, ShortOfTargetMins: row.SleepDebtMin,
+		Score: row.SleepScore, AsleepWithNaps: durationOf(row.asleepWithNapsMins), AsleepAtNight: durationOf(row.SleepMins),
+		Deep: durationOf(row.SleepDeepMins), Rem: durationOf(row.SleepRemMins), Light: durationOf(row.SleepLightMins),
+		Awake: durationOf(row.SleepWakeMins), InBed: durationOf(row.TimeInBedMins),
+		EfficiencyPct: row.SleepEfficiencyPct, Naps: row.NapCount, ShortOfTarget: durationOf(row.SleepDebtMin),
 	}
 	if row.SleepScore != nil {
 		out.Sleep.Band = new(sleepBand(*row.SleepScore))
@@ -237,16 +240,17 @@ func bandPosition(value, low, high *float64) *string {
 }
 
 type toolSummary struct {
-	Avg          *float64 `json:"avg"`
-	Min          *float64 `json:"min"`
-	MinDay       *string  `json:"minDay"`
-	Max          *float64 `json:"max"`
-	MaxDay       *string  `json:"maxDay"`
-	DaysWithData int      `json:"daysWithData"`
+	Avg          toolNumber `json:"avg"`
+	Min          toolNumber `json:"min"`
+	MinDay       *string    `json:"minDay"`
+	Max          toolNumber `json:"max"`
+	MaxDay       *string    `json:"maxDay"`
+	DaysWithData int        `json:"daysWithData"`
 }
 
 func summarize(metric aiMetric, from, to time.Time, values metricValues) toolSummary {
 	var out toolSummary
+	var avg, lowest, highest *float64
 	sum := 0.0
 	for day := from; !day.After(to); day = day.AddDate(0, 0, 1) {
 		key := formatDay(day)
@@ -256,17 +260,17 @@ func summarize(metric aiMetric, from, to time.Time, values metricValues) toolSum
 		}
 		sum += *value
 		out.DaysWithData++
-		if out.Min == nil || *value < *out.Min {
-			out.Min, out.MinDay = value, &key
+		if lowest == nil || *value < *lowest {
+			lowest, out.MinDay = value, &key
 		}
-		if out.Max == nil || *value > *out.Max {
-			out.Max, out.MaxDay = value, &key
+		if highest == nil || *value > *highest {
+			highest, out.MaxDay = value, &key
 		}
 	}
 	if out.DaysWithData > 0 {
-		out.Avg = metric.round(new(sum / float64(out.DaysWithData)))
+		avg = new(sum / float64(out.DaysWithData))
 	}
-	out.Min, out.Max = metric.round(out.Min), metric.round(out.Max)
+	out.Avg, out.Min, out.Max = metric.number(avg), metric.number(lowest), metric.number(highest)
 	return out
 }
 
@@ -320,7 +324,7 @@ func (t *aiTools) daysTool() ai.Tool {
 				key := formatDay(day)
 				row := []any{key}
 				for _, metric := range metrics {
-					row = append(row, metric.round(values(metric.id, key)))
+					row = append(row, metric.number(values(metric.id, key)))
 				}
 				out.Rows = append(out.Rows, row)
 			}
@@ -338,7 +342,7 @@ type toolChange struct {
 	Metric     string      `json:"metric"`
 	Period     toolSummary `json:"period"`
 	Comparison toolSummary `json:"comparison"`
-	Change     *float64    `json:"avgChange"`
+	Change     toolNumber  `json:"avgChange"`
 	ChangePct  *float64    `json:"avgChangePct"`
 }
 
@@ -416,14 +420,15 @@ func (t *aiTools) comparePeriodsTool() ai.Tool {
 // periodChange works on the rounded averages, so the shown numbers add up.
 func periodChange(metric aiMetric, period, comparison toolSummary) toolChange {
 	out := toolChange{Metric: metric.key, Period: period, Comparison: comparison}
-	if period.Avg == nil || comparison.Avg == nil {
+	now, before := period.Avg.value, comparison.Avg.value
+	if now == nil || before == nil {
 		return out
 	}
-	change := *period.Avg - *comparison.Avg
-	out.Change = metric.round(&change)
+	change := *now - *before
+	out.Change = metric.number(&change)
 	// A share of a deviation from usual has no meaning.
-	if *comparison.Avg != 0 && metric.id != "skinTempDeviationC" {
-		out.ChangePct = new(roundOne(100 * change / math.Abs(*comparison.Avg)))
+	if *before != 0 && metric.id != "skinTempDeviationC" {
+		out.ChangePct = new(roundOne(100 * change / math.Abs(*before)))
 	}
 	return out
 }
@@ -480,7 +485,7 @@ func (t *aiTools) trendTool() ai.Tool {
 				if point.DaysWithData > 0 {
 					out.WeeksWithData++
 				}
-				out.WeeksOldestFirst = append(out.WeeksOldestFirst, []any{point.WeekStart, point.Avg, point.DaysWithData})
+				out.WeeksOldestFirst = append(out.WeeksOldestFirst, []any{point.WeekStart, metric.number(point.Avg), point.DaysWithData})
 			}
 			return out, metricSource(ai.SourceTrend, []aiMetric{metric}, from, to, "52 weeks to "+dayLabel(to, today)), nil
 		})
@@ -554,7 +559,7 @@ func (t *aiTools) unusualDaysTool() ai.Tool {
 					continue
 				}
 				out.UnusualDays = append(out.UnusualDays,
-					[]any{formatDay(day), metric.round(value), metric.round(low), metric.round(high), side})
+					[]any{formatDay(day), metric.number(value), metric.number(low), metric.number(high), side})
 			}
 			return out, metricSource(ai.SourceMetric, []aiMetric{metric}, from, to, rangeLabel(from, to, today)), nil
 		})

@@ -91,6 +91,23 @@ func has(value any, key string) bool {
 	return ok
 }
 
+// sameTimes is sameValues for minutes, which a tool gives as hours and minutes.
+func sameTimes(t *testing.T, what string, tool, route any, present bool, pairs map[string]string) {
+	t.Helper()
+	for toolKey, routeKey := range pairs {
+		if got, want := dig(tool, toolKey), timeText(dig(route, routeKey)); !has(tool, toolKey) || got != want || present && got == nil {
+			t.Errorf("%s: %s = %v, the route's %s = %v", what, toolKey, got, routeKey, want)
+		}
+	}
+}
+
+func timeText(mins any) any {
+	if mins == nil {
+		return nil
+	}
+	return health.DurationText(int(mins.(float64)))
+}
+
 // sameValues checks pairs of a tool path and a route path. present demands a
 // value on both sides.
 func sameValues(t *testing.T, what string, tool, route any, present bool, pairs map[string]string) {
@@ -149,9 +166,11 @@ func seedToolDays(t *testing.T, s *stack) (runID string) {
 var (
 	dayRecoveryPairs = map[string]string{"score": "readiness", "band": "readinessBand", "verdict": "verdict"}
 	daySleepPairs    = map[string]string{
-		"score": "sleepScore", "asleepMins": "sleepMins", "deepMins": "sleepDeepMins", "remMins": "sleepRemMins",
-		"lightMins": "sleepLightMins", "awakeMins": "sleepWakeMins", "inBedMins": "timeInBedMins",
-		"efficiencyPct": "sleepEfficiencyPct",
+		"score": "sleepScore", "efficiencyPct": "sleepEfficiencyPct",
+	}
+	daySleepTimePairs = map[string]string{
+		"asleepAtNight": "sleepMins", "deep": "sleepDeepMins", "rem": "sleepRemMins",
+		"light": "sleepLightMins", "awake": "sleepWakeMins", "inBed": "timeInBedMins",
 	}
 	dayActivityPairs = map[string]string{
 		"steps": "steps", "dayCaloriesKcal": "dayCaloriesKcal", "trainingLoad": "trainingLoad",
@@ -184,6 +203,7 @@ func TestToolsMatchTheScreens(t *testing.T) {
 		sameValues(t, day+" recovery", got["recovery"], dig(row, "recoveryBaseline"), true,
 			map[string]string{"averageOf30DaysBefore": "average", "daysInAverage": "nightsScored"})
 		sameValues(t, day+" sleep", got["sleep"], row, full, daySleepPairs)
+		sameTimes(t, day+" sleep", got["sleep"], row, full, daySleepTimePairs)
 		sameValues(t, day+" activity", got["activity"], row, full, dayActivityPairs)
 		normal := route("/api/your-normal", "date="+day)
 		for i, signal := range dig(normal, "signals").([]any) {
@@ -206,13 +226,14 @@ func TestToolsMatchTheScreens(t *testing.T) {
 		factors := dig(score, "factors").([]any)
 		for i, factor := range factors {
 			sameValues(t, "night factor", dig(night, "scoreFactors", i), factor, true,
-				map[string]string{"factor": "key", "mins": "value", "rating": "rating"})
+				map[string]string{"factor": "key", "rating": "rating"})
+			sameTimes(t, "night factor", dig(night, "scoreFactors", i), factor, true, map[string]string{"time": "value"})
 		}
 		sameValues(t, "night vitals", night["vitals"], route("/api/nights/"+day+"/vitals", ""), true,
 			map[string]string{"hrvMs": "hrv", "avgHrAsleepBpm": "hrAvgAsleep", "lowestHrBpm": "hrMin"})
 		main := dig(route("/api/sleep", "from="+day+"&to="+day), "days", 0, "main")
-		sameValues(t, "night stages", night["sleep"], main, true,
-			map[string]string{"asleepMins": "totalMins", "deepMins": "deepMins", "remMins": "remMins", "lightMins": "lightMins", "awakeMins": "wakeMins"})
+		sameTimes(t, "night stages", night["sleep"], main, true,
+			map[string]string{"asleep": "totalMins", "deep": "deepMins", "rem": "remMins", "light": "lightMins", "awake": "wakeMins"})
 		if pct := dig(night, "sleep", "efficiencyPct"); pct == nil || pct != dig(got, "sleep", "efficiencyPct") {
 			t.Errorf("night efficiency = %v, the day has %v", pct, dig(got, "sleep", "efficiencyPct"))
 		}
@@ -230,7 +251,7 @@ func TestToolsMatchTheScreens(t *testing.T) {
 	sameValues(t, "profile", profile, route("/api/profile", ""), true,
 		map[string]string{"heightCm": "heightCm", "weightKg": "weightKg", "sex": "sex"})
 	// Only the target the sleep score uses, or a model quotes the wrong one.
-	if _, extra := profile["sleepNeedMins"]; extra || profile["sleepTargetMins"] != dig(route("/api/goals", ""), "sleepMin") {
+	if _, extra := profile["sleepNeed"]; extra || profile["sleepTarget"] != timeText(dig(route("/api/goals", ""), "sleepMin")) {
 		t.Errorf("profile sleep target = %v", profile)
 	}
 	if profile["ageYears"] == nil || dig(profile, "goals", "stepsPerDay") != 9000.0 {
@@ -261,7 +282,11 @@ func checkToolRanges(t *testing.T, tools *toolCaller, route func(path, query str
 		counted := 0.0
 		for _, entry := range listed {
 			day := dig(entry, 0).(string)
-			if got, want := dig(entry, 1), dig(rows[day], rowKey); !reflect.DeepEqual(got, want) {
+			got, want := dig(entry, 1), dig(rows[day], rowKey)
+			if strings.HasSuffix(metric, "Mins") {
+				want = timeText(want)
+			}
+			if !reflect.DeepEqual(got, want) {
 				t.Errorf("get_days %s on %s = %v, the day row has %v", metric, day, got, want)
 			}
 			if dig(entry, 1) != nil {

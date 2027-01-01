@@ -28,6 +28,28 @@ type journalToolResult struct {
 	Days         []journalDay `json:"days"`
 }
 
+type toolEffects struct {
+	From    string           `json:"from"`
+	To      string           `json:"to"`
+	Effects []toolEffect     `json:"effects"`
+	Waiting []journalWaiting `json:"waiting"`
+}
+
+type toolEffect struct {
+	Tag         string           `json:"tag"`
+	WithNights  int              `json:"withNights"`
+	OtherNights int              `json:"otherNights"`
+	Metrics     []toolDifference `json:"metrics"`
+}
+
+type toolDifference struct {
+	Metric string     `json:"metric"`
+	With   toolNumber `json:"with"`
+	Other  toolNumber `json:"other"`
+	Change toolNumber `json:"change"`
+	Unit   string     `json:"unit,omitempty"`
+}
+
 func journalTools(st *store.Store) []ai.Tool {
 	return (&journalHandler{st: st, now: time.Now}).tools()
 }
@@ -102,7 +124,29 @@ func (h *journalHandler) effectsTool(ctx context.Context, _ json.RawMessage) (ai
 	}
 	from, _ := health.ParseDay(out.From)
 	to, _ := health.ParseDay(out.To)
-	return ai.Output{Value: out, Source: journalSource("Journal effects", from, to)}, nil
+	return ai.Output{Value: toolEffectsOf(out), Source: journalSource("Journal effects", from, to)}, nil
+}
+
+func toolEffectsOf(in journalEffectsResponse) toolEffects {
+	out := toolEffects{From: in.From, To: in.To, Effects: []toolEffect{}, Waiting: in.Waiting}
+	for _, effect := range in.Effects {
+		item := toolEffect{Tag: effect.Tag, WithNights: effect.WithNights, OtherNights: effect.OtherNights}
+		for _, d := range effect.Metrics {
+			item.Metrics = append(item.Metrics, toolDifferenceOf(d))
+		}
+		out.Effects = append(out.Effects, item)
+	}
+	return out
+}
+
+func toolDifferenceOf(d journalDifference) toolDifference {
+	if d.Unit != "min" {
+		return toolDifference{d.Metric, toolNumber{value: d.With}, toolNumber{value: d.Other}, toolNumber{value: d.Change}, d.Unit}
+	}
+	with, other := wholeMins(d.With), wholeMins(d.Other)
+	return toolDifference{
+		Metric: d.Metric, With: toolNumber{with, true}, Other: toolNumber{other, true}, Change: toolNumber{new(*with - *other), true},
+	}
 }
 
 func journalSource(name string, from, to time.Time) *ai.Source {
