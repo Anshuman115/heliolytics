@@ -261,7 +261,8 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 	}
 	signIn := &chatgptHandler{client: chatgpt.New(st, secrets, now)}
 	background := newBackground()
-	tools := append(newAITools(metrics, yourNormal), journalTools(st)...)
+	tools := append(newAITools(metrics, yourNormal, forAsk), journalTools(st, forAsk)...)
+	mcpTools := append(newAITools(metrics, yourNormal, forMCP), journalTools(st, forMCP)...)
 	assistant := newAIHandler(st, tools, secrets, signIn.client, now, background)
 	briefWriter := briefs.New(st, assistant, &briefFacts{st: st, metrics: metrics, normal: yourNormal}, now)
 	assistant.passed = briefWriter.Resume
@@ -455,7 +456,7 @@ func newMux(st *store.Store, cfg config.Config, ingestFn IngestFunc, profileFn P
 		},
 		"/mcp": {
 			http.MethodPost: {protected: true, only: auth.ClientMCP, maxBody: maxMCPBody, quickBody: true, charset: true,
-				prepare: prepareMCP, handler: newMCPHandler(tools, cfg.Version)},
+				prepare: prepareMCP, handler: newMCPHandler(mcpTools, cfg.Version)},
 		},
 	}
 	maps.Copy(routes, signIn.routes())

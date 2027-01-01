@@ -1,6 +1,6 @@
 # AI settings and chats
 
-The owner picks an AI service and a model in the app. The server then answers questions about the owner's own data. The model reads the data with the same tools that `/mcp` serves, and it can never write. With AI off, the server writes no answer and no brief.
+The owner picks an AI service and a model in the app. The server then answers questions about the owner's own data. The model reads the data with the same tools that `/mcp` serves, and it can never write. A chat gets lengths of time as text, such as `2 h 5 min`; `/mcp` gives them as numbers. With AI off, the server writes no answer and no brief.
 
 A question, up to 20 earlier messages of the chat and the results of the tools go to the chosen service. They hold health values, and journal notes when the model reads the journal.
 
@@ -57,9 +57,16 @@ A question has 1 to 2000 characters. The first one gives the chat its title. A m
 
 ### How an answer reads
 
-The server asks the model for at most 60 words: the answer first, then what helps, with at most three numbers. A question for detail, reasoning or a list gets up to 100 words. Sleep is in hours and minutes, and the sleep of a day includes its naps. A question that starts with "why" gets the most likely reason and one thing to try.
+The server asks the model for at most 60 words: a short bold answer first, then what helps, with at most three numbers (a length of time counts as one, dates and day counts do not count). A question for detail, reasoning or a list gets up to 120 words. A follow-up does not repeat earlier evidence unless asked.
 
-These are instructions, not a limit: the server does not cut an answer. `cmd/ai-eval` checks the length and the wording with a real model.
+- Sleep is in hours and minutes, and the sleep of a day includes its naps. The time asleep at night counts every session of the night without naps. The stages, wakes and score of one night describe its longest session.
+- A "why" or a complaint of tiredness is read for the day or period asked about and what came before it, not for later days.
+- For tiredness, sleep with naps is compared with the sleep target over that day and the 14 days ending on it, and a short night is named apart. Other "why" questions use only what bears on them.
+- The answer gives one plausible reason with the fact behind it and, when useful, one thing to try. An association is not called a cause, and with no supported reason the answer says so.
+- An average that rests on fewer days than its range says how many.
+- A doctor is suggested for a diagnosis or medicine question, and for a complaint that is severe, lasting or worrying. An urgent symptom gets "get medical help now" and no data.
+
+These are instructions, not a limit: the server does not cut an answer. `cmd/ai-eval` asks a real model about made-up data and checks the length, the numbers, the wording and the days it read. The turns of its sleepiness chat follow the model's own earlier answers.
 
 ### How an answer runs
 

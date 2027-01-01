@@ -28,33 +28,11 @@ type journalToolResult struct {
 	Days         []journalDay `json:"days"`
 }
 
-type toolEffects struct {
-	From    string           `json:"from"`
-	To      string           `json:"to"`
-	Effects []toolEffect     `json:"effects"`
-	Waiting []journalWaiting `json:"waiting"`
+func journalTools(st *store.Store, reader toolReader) []ai.Tool {
+	return (&journalHandler{st: st, now: time.Now}).tools(reader)
 }
 
-type toolEffect struct {
-	Tag         string           `json:"tag"`
-	WithNights  int              `json:"withNights"`
-	OtherNights int              `json:"otherNights"`
-	Metrics     []toolDifference `json:"metrics"`
-}
-
-type toolDifference struct {
-	Metric string     `json:"metric"`
-	With   toolNumber `json:"with"`
-	Other  toolNumber `json:"other"`
-	Change toolNumber `json:"change"`
-	Unit   string     `json:"unit,omitempty"`
-}
-
-func journalTools(st *store.Store) []ai.Tool {
-	return (&journalHandler{st: st, now: time.Now}).tools()
-}
-
-func (h *journalHandler) tools() []ai.Tool {
+func (h *journalHandler) tools(reader toolReader) []ai.Tool {
 	text := func(name, about string) toolParam {
 		return toolParam{name: name, schema: map[string]any{"type": "string", "description": about}}
 	}
@@ -73,15 +51,16 @@ func (h *journalHandler) tools() []ai.Tool {
 		{
 			ToolSpec: ai.ToolSpec{
 				Name: "get_journal_effects",
-				Description: "What usually follows each journal tag: average HRV, resting heart rate, sleep, sleep score and readiness " +
-					"on the nights after a tagged day, against all other nights, with the number of nights. change is with minus other. " +
+				Description: "What usually follows each journal tag: average HRV, resting heart rate, sleep at night without naps, " +
+					"sleep score and readiness on the nights after a tagged day, against all other nights, with the number of nights. " +
+					"change is with minus other. " +
 					"Results are associations: say that something tends to follow a tag, never that the tag causes it. " +
 					"A tag in waiting has too few nights, so make no claim about it.",
 				Schema: map[string]any{
 					"type": "object", "properties": map[string]any{}, "additionalProperties": false,
 				},
 			},
-			Run: h.effectsTool,
+			Run: func(ctx context.Context, _ json.RawMessage) (ai.Output, error) { return h.effectsOutput(ctx, reader) },
 		},
 	}
 }
@@ -117,35 +96,32 @@ func (h *journalHandler) journalTool(ctx context.Context, args journalToolArgs) 
 	}, journalSource("Journal", from, to), nil
 }
 
-func (h *journalHandler) effectsTool(ctx context.Context, _ json.RawMessage) (ai.Output, error) {
+func (h *journalHandler) effectsOutput(ctx context.Context, reader toolReader) (ai.Output, error) {
 	out, err := h.effectsNow(ctx)
 	if err != nil {
 		return ai.Output{}, err
 	}
+	if reader == forAsk {
+		writeDurations(out.Effects)
+	}
 	from, _ := health.ParseDay(out.From)
 	to, _ := health.ParseDay(out.To)
-	return ai.Output{Value: toolEffectsOf(out), Source: journalSource("Journal effects", from, to)}, nil
+	return ai.Output{Value: out, Source: journalSource("Journal effects", from, to)}, nil
 }
 
-func toolEffectsOf(in journalEffectsResponse) toolEffects {
-	out := toolEffects{From: in.From, To: in.To, Effects: []toolEffect{}, Waiting: in.Waiting}
-	for _, effect := range in.Effects {
-		item := toolEffect{Tag: effect.Tag, WithNights: effect.WithNights, OtherNights: effect.OtherNights}
-		for _, d := range effect.Metrics {
-			item.Metrics = append(item.Metrics, toolDifferenceOf(d))
+// writeDurations renames and writes out the differences in minutes for Ask.
+func writeDurations(effects []journalEffect) {
+	for _, effect := range effects {
+		for i, d := range effect.Metrics {
+			name, ok := askDurations[d.Metric]
+			if !ok {
+				continue
+			}
+			with, other := durationNumber(d.With.value), durationNumber(d.Other.value)
+			// The change of the two shown values, so that they add up.
+			change := *with.value - *other.value
+			effect.Metrics[i] = journalDifference{Metric: name, With: with, Other: other, Change: durationNumber(&change)}
 		}
-		out.Effects = append(out.Effects, item)
-	}
-	return out
-}
-
-func toolDifferenceOf(d journalDifference) toolDifference {
-	if d.Unit != "min" {
-		return toolDifference{d.Metric, toolNumber{value: d.With}, toolNumber{value: d.Other}, toolNumber{value: d.Change}, d.Unit}
-	}
-	with, other := wholeMins(d.With), wholeMins(d.Other)
-	return toolDifference{
-		Metric: d.Metric, With: toolNumber{with, true}, Other: toolNumber{other, true}, Change: toolNumber{new(*with - *other), true},
 	}
 }
 

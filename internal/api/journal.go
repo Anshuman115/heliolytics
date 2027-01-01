@@ -34,11 +34,11 @@ type journalResponse struct {
 }
 
 type journalDifference struct {
-	Metric string   `json:"metric"`
-	With   *float64 `json:"with"`
-	Other  *float64 `json:"other"`
-	Change *float64 `json:"change"`
-	Unit   string   `json:"unit"`
+	Metric string     `json:"metric"`
+	With   toolNumber `json:"with"`
+	Other  toolNumber `json:"other"`
+	Change toolNumber `json:"change"`
+	Unit   string     `json:"unit,omitempty"`
 }
 
 type journalEffect struct {
@@ -200,7 +200,8 @@ func (h *journalHandler) effectsNow(ctx context.Context) (journalEffectsResponse
 		item := journalEffect{Tag: effect.Tag, WithNights: effect.WithNights, OtherNights: effect.OtherNights}
 		for _, d := range effect.Metrics {
 			item.Metrics = append(item.Metrics, journalDifference{
-				Metric: d.Metric, With: round1(&d.With), Other: round1(&d.Other), Change: changeOf(d.With, d.Other), Unit: d.Unit,
+				Metric: d.Metric, With: tenths(&d.With), Other: tenths(&d.Other),
+				Change: toolNumber{value: changeOf(d.With, d.Other)}, Unit: d.Unit,
 			})
 		}
 		out.Effects = append(out.Effects, item)

@@ -79,7 +79,7 @@ func TestJournalReadinessIsTheStrapScore(t *testing.T) {
 	}
 	metrics := out.Effects[0].Metrics
 	last := metrics[len(metrics)-1]
-	if last.Metric != "readiness" || *last.With != 62 || *last.Other != 67 || *last.Change != -5 || last.Unit != "points" {
+	if last.Metric != "readiness" || *last.With.value != 62 || *last.Other.value != 67 || *last.Change.value != -5 || last.Unit != "points" {
 		t.Fatalf("readiness = %+v", last)
 	}
 }
@@ -104,7 +104,7 @@ func TestJournalTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools := map[string]ai.Tool{}
-	for _, tool := range journalAt(st, health.Day(2026, time.December, 26)).tools() {
+	for _, tool := range journalAt(st, health.Day(2026, time.December, 26)).tools(forAsk) {
 		tools[tool.Name] = tool
 	}
 	journalTool := tools["get_journal"]
@@ -147,20 +147,22 @@ func TestJournalTools(t *testing.T) {
 		}
 	}
 
-	out, err = tools["get_journal_effects"].Run(t.Context(), json.RawMessage(`{}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	effects, err := json.Marshal(out.Value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{
-		`{"metric":"hrv","with":40,"other":50.1,"change":-10,"unit":"ms"}`,
-		`{"metric":"sleepMins","with":"6 h 40 min","other":"7 h 17 min","change":"-37 min"}`,
+	for reader, sleep := range map[toolReader]string{
+		forAsk: `{"metric":"asleepAtNight","with":"6 h 40 min","other":"7 h 17 min","change":"-37 min"}`,
+		forMCP: `{"metric":"sleepMins","with":400,"other":437,"change":-37,"unit":"min"}`,
 	} {
-		if !strings.Contains(string(effects), want) || out.Source.Kind != "journal" {
-			t.Errorf("no %s in %s, source = %+v", want, effects, out.Source)
+		out, err = journalAt(st, health.Day(2026, time.December, 26)).effectsOutput(t.Context(), reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		effects, err := json.Marshal(out.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{`{"metric":"hrv","with":40,"other":50.1,"change":-10,"unit":"ms"}`, sleep} {
+			if !strings.Contains(string(effects), want) || out.Source.Kind != "journal" {
+				t.Errorf("no %s in %s, source = %+v", want, effects, out.Source)
+			}
 		}
 	}
 	for i := range 30 {
